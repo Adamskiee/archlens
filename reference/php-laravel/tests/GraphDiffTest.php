@@ -102,9 +102,15 @@ final class GraphDiffTest extends TestCase
         $this->assertStringContainsString('signal uses_transaction', $renderer->renderText($diff));
         $this->assertStringContainsString('## Modified Nodes', $renderer->renderMarkdown($diff));
         $dot = $renderer->renderDot($diff, $base, $head);
-        $this->assertStringContainsString('#16a34a', $dot);
-        $this->assertStringContainsString('#dc2626', $dot);
-        $this->assertStringContainsString('#d97706', $dot);
+        $this->assertStringContainsString('subgraph cluster_domain_billing', $dot);
+        $this->assertStringContainsString('label="Billing Domain";', $dot);
+        $this->assertStringContainsString('subgraph cluster_legend', $dot);
+        $this->assertStringContainsString('«Action»', $dot);
+        $this->assertStringContainsString('tooltip="app/Shared.php:1"', $dot);
+        $this->assertStringContainsString('#16A34A', $dot);
+        $this->assertStringContainsString('#DC2626', $dot);
+        $this->assertStringContainsString('#D97706', $dot);
+        $this->assertStringContainsString('dashed', $dot);
     }
 
     public function test_viewer_renderer_labels_and_orders_diff_after_complete(): void

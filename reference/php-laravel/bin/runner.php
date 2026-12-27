@@ -290,6 +290,7 @@ if ($command === 'diff') {
             $headOutputRoot.'/graphs/diff.dot',
             'Architecture Diff',
             $renderSvg,
+            $headRoot !== null ? basename($headRoot) : null,
         );
 
         if ($dotResult['svg_error'] !== null) {

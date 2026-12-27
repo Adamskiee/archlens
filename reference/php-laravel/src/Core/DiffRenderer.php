@@ -7,6 +7,44 @@ use Symfony\Component\Process\Process;
 
 class DiffRenderer
 {
+    /**
+     * Layer order, tags, and shapes mirroring DotRenderer (Complete Architecture).
+     *
+     * @var array<string, array{tag: string, shape: string}>
+     */
+    private const LAYER_STYLES = [
+        'route' => ['tag' => 'Route', 'shape' => 'box'],
+        'middleware' => ['tag' => 'Middleware', 'shape' => 'box'],
+        'controller' => ['tag' => 'Controller', 'shape' => 'box'],
+        'request' => ['tag' => 'Request', 'shape' => 'box'],
+        'action' => ['tag' => 'Action', 'shape' => 'box'],
+        'policy' => ['tag' => 'Policy', 'shape' => 'box'],
+        'query' => ['tag' => 'Query', 'shape' => 'box'],
+        'service' => ['tag' => 'Service', 'shape' => 'box'],
+        'model' => ['tag' => 'Model', 'shape' => 'component'],
+        'event' => ['tag' => 'Event', 'shape' => 'box'],
+        'listener' => ['tag' => 'Listener', 'shape' => 'box'],
+        'job' => ['tag' => 'Job', 'shape' => 'box'],
+        'notification' => ['tag' => 'Notification', 'shape' => 'box'],
+        'mail' => ['tag' => 'Mail', 'shape' => 'box'],
+        'provider' => ['tag' => 'Provider', 'shape' => 'box'],
+        'command' => ['tag' => 'Command', 'shape' => 'box'],
+        'page' => ['tag' => 'Page', 'shape' => 'note'],
+        'view' => ['tag' => 'View', 'shape' => 'note'],
+        'table' => ['tag' => 'Table', 'shape' => 'cylinder'],
+        'other' => ['tag' => 'Class', 'shape' => 'box'],
+    ];
+
+    /**
+     * @var array<string, array{fill: string, border: string, font: string, prefix: string}>
+     */
+    private const STATUS_PALETTE = [
+        'added' => ['fill' => '#DCFCE7', 'border' => '#16A34A', 'font' => '#14532D', 'prefix' => '+ '],
+        'removed' => ['fill' => '#FEE2E2', 'border' => '#DC2626', 'font' => '#7F1D1D', 'prefix' => '- '],
+        'modified' => ['fill' => '#FEF3C7', 'border' => '#D97706', 'font' => '#78350F', 'prefix' => '~ '],
+        'context' => ['fill' => '#F1F5F9', 'border' => '#94A3B8', 'font' => '#475569', 'prefix' => ''],
+    ];
+
     public function renderText(GraphDiff $diff): string
     {
         if ($diff->isEmpty()) {
@@ -140,10 +178,21 @@ class DiffRenderer
         return implode("\n", $lines);
     }
 
-    public function renderDot(GraphDiff $diff, ArchitectureGraph $base, ArchitectureGraph $head, string $title = 'Architecture Diff'): string
-    {
+    /**
+     * Renders diff.dot organized with the same domain clusters, shared Models &
+     * Database Tables cluster, layer ordering, shapes, and legend style as
+     * Complete Architecture (`DotRenderer`).
+     */
+    public function renderDot(
+        GraphDiff $diff,
+        ArchitectureGraph $base,
+        ArchitectureGraph $head,
+        string $title = 'Architecture Diff',
+        string $rankdir = 'LR',
+    ): string {
         $data = $diff->toArray();
         $statusById = [];
+        $changedFieldsById = [];
         $nodeData = [];
 
         foreach ($base->nodes() as $node) {
@@ -160,12 +209,12 @@ class DiffRenderer
             $statusById[(string) $node['id']] = 'removed';
         }
         foreach ($data['nodes']['modified'] as $change) {
-            $statusById[(string) $change['id']] = 'modified';
+            $id = (string) $change['id'];
+            $statusById[$id] = 'modified';
+            $changedFieldsById[$id] = $change['changed_fields'] ?? [];
         }
 
-        $changedIds = array_keys($statusById);
-        $includedIds = array_fill_keys($changedIds, true);
-
+        $includedIds = array_fill_keys(array_keys($statusById), true);
         foreach ([$base, $head] as $graph) {
             foreach ($graph->edges() as $edge) {
                 $from = (string) $edge['from'];
@@ -177,73 +226,248 @@ class DiffRenderer
             }
         }
 
-        $ids = array_keys($includedIds);
-        sort($ids, SORT_STRING);
-
         $lines = [
-            'digraph ArchDiff {',
-            '  rankdir=LR;',
-            '  label="'.$this->escapeDot($title).'";',
-            '  labelloc=t;',
-            '  fontname="Helvetica";',
-            '  node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=10];',
-            '  edge [fontname="Helvetica", fontsize=9];',
+            'digraph ArchLens {',
+            '    graph [',
+            '        label="'.$this->escapeDot($title).'",',
+            '        labelloc="t",',
+            '        fontsize=18,',
+            '        fontname="Helvetica",',
+            '        rankdir="'.$this->escapeDot($rankdir).'",',
+            '        compound=true,',
+            '        concentrate=true,',
+            '        pad="0.35",',
+            '        nodesep="0.35",',
+            '        ranksep="1.0",',
+            '        splines=true,',
+            '        bgcolor="#FFFFFF"',
+            '    ];',
+            '    node [fontname="Helvetica", fontsize=10, style="filled,rounded", margin="0.14,0.08"];',
+            '    edge [fontname="Helvetica", fontsize=9, arrowsize=0.72];',
+            '',
         ];
 
-        $palette = [
-            'added' => ['#dcfce7', '#16a34a', '#14532d'],
-            'removed' => ['#fee2e2', '#dc2626', '#7f1d1d'],
-            'modified' => ['#fef3c7', '#d97706', '#78350f'],
-            'context' => ['#f1f5f9', '#94a3b8', '#475569'],
-        ];
+        $this->appendDomainClusters($lines, $includedIds, $nodeData, $statusById, $changedFieldsById);
 
-        foreach ($ids as $id) {
+        foreach ($data['edges']['added'] as $edge) {
+            $this->appendEdgeLine($lines, $edge, 'added', $includedIds);
+        }
+        foreach ($data['edges']['removed'] as $edge) {
+            $this->appendEdgeLine($lines, $edge, 'removed', $includedIds);
+        }
+        foreach ($data['edges']['modified'] as $change) {
+            $this->appendEdgeLine($lines, $change['after'], 'modified', $includedIds);
+        }
+
+        $lines[] = '';
+        $lines[] = '    subgraph cluster_legend {';
+        $lines[] = '        label="Legend";';
+        $lines[] = '        style="rounded";';
+        $lines[] = '        color="#CBD5E1";';
+        $lines[] = '        fontsize=10;';
+        $lines[] = '        legend_a [label="Added", shape=plaintext, fillcolor="#FFFFFF"];';
+        $lines[] = '        legend_b [label="Removed", shape=plaintext, fillcolor="#FFFFFF"];';
+        $lines[] = '        legend_c [label="Modified", shape=plaintext, fillcolor="#FFFFFF"];';
+        $lines[] = '        legend_d [label="Context", shape=plaintext, fillcolor="#FFFFFF"];';
+        $lines[] = '        legend_a -> legend_b [style=solid, color="#16A34A", label="added"];';
+        $lines[] = '        legend_b -> legend_c [style=dashed, color="#DC2626", label="removed"];';
+        $lines[] = '        legend_c -> legend_d [style=bold, color="#D97706", label="modified"];';
+        $lines[] = '    }';
+        $lines[] = '}';
+
+        return implode(PHP_EOL, $lines).PHP_EOL;
+    }
+
+    /**
+     * @param  list<string>  $lines
+     * @param  array<string, bool>  $includedIds
+     * @param  array<string, array<string, mixed>>  $nodeData
+     * @param  array<string, string>  $statusById
+     * @param  array<string, list<string>>  $changedFieldsById
+     */
+    private function appendDomainClusters(
+        array &$lines,
+        array $includedIds,
+        array $nodeData,
+        array $statusById,
+        array $changedFieldsById,
+    ): void {
+        $domains = [];
+        $sharedData = [];
+
+        foreach (array_keys($includedIds) as $id) {
             if (! isset($nodeData[$id])) {
                 continue;
             }
             $node = $nodeData[$id];
-            $status = $statusById[$id] ?? 'context';
-            [$fill, $border, $font] = $palette[$status];
-            $label = "{$node['label']}\\n[{$node['layer']}]";
-            $lines[] = sprintf(
-                '  "%s" [label="%s", fillcolor="%s", color="%s", fontcolor="%s"];',
-                $this->escapeDot($id),
-                $this->escapeDot($label),
-                $fill,
-                $border,
-                $font,
-            );
+            if (in_array((string) $node['layer'], ['model', 'table'], true)) {
+                $sharedData[] = $node;
+
+                continue;
+            }
+
+            $domain = is_string($node['domain'] ?? null) && $node['domain'] !== '' ? $node['domain'] : 'Core';
+            $domains[$domain][] = $node;
         }
 
-        foreach ($data['edges']['added'] as $edge) {
-            $lines[] = sprintf(
-                '  "%s" -> "%s" [label="%s", color="#16a34a", fontcolor="#15803d"];',
-                $this->escapeDot((string) $edge['from']),
-                $this->escapeDot((string) $edge['to']),
-                $this->escapeDot((string) $edge['kind']),
-            );
-        }
-        foreach ($data['edges']['removed'] as $edge) {
-            $lines[] = sprintf(
-                '  "%s" -> "%s" [label="%s", color="#dc2626", fontcolor="#b91c1c", style="dashed"];',
-                $this->escapeDot((string) $edge['from']),
-                $this->escapeDot((string) $edge['to']),
-                $this->escapeDot((string) $edge['kind']),
-            );
-        }
-        foreach ($data['edges']['modified'] as $change) {
-            $edge = $change['after'];
-            $lines[] = sprintf(
-                '  "%s" -> "%s" [label="%s", color="#d97706", fontcolor="#b45309"];',
-                $this->escapeDot((string) $edge['from']),
-                $this->escapeDot((string) $edge['to']),
-                $this->escapeDot((string) $edge['kind']),
-            );
+        ksort($domains);
+        // Place Core/Web after named feature domains to match Complete Architecture.
+        foreach (['Core', 'Web'] as $trailing) {
+            if (isset($domains[$trailing])) {
+                $val = $domains[$trailing];
+                unset($domains[$trailing]);
+                $domains[$trailing] = $val;
+            }
         }
 
-        $lines[] = '}';
+        $layerRank = array_flip(array_keys(self::LAYER_STYLES));
+        $sortNodes = static function (array &$nodes) use ($layerRank): void {
+            usort($nodes, static function (array $a, array $b) use ($layerRank): int {
+                $ra = $layerRank[$a['layer']] ?? 99;
+                $rb = $layerRank[$b['layer']] ?? 99;
 
-        return implode("\n", $lines)."\n";
+                return $ra !== $rb ? $ra <=> $rb : strcmp((string) $a['label'], (string) $b['label']);
+            });
+        };
+
+        foreach ($domains as $domain => $nodes) {
+            $clusterName = 'cluster_domain_'.preg_replace('/[^a-zA-Z0-9_]/', '_', strtolower($domain));
+            $lines[] = "    subgraph {$clusterName} {";
+            $lines[] = '        label="'.$this->escapeDot($domain.' Domain').'";';
+            $lines[] = '        style="rounded,filled";';
+            $lines[] = '        color="#94A3B8";';
+            $lines[] = '        fillcolor="#F8FAFC";';
+            $lines[] = '        fontsize=13;';
+
+            $sortNodes($nodes);
+            foreach ($nodes as $node) {
+                $id = (string) $node['id'];
+                $lines[] = $this->formatNodeLine($node, $statusById[$id] ?? 'context', $changedFieldsById[$id] ?? []);
+            }
+
+            $lines[] = '    }';
+            $lines[] = '';
+        }
+
+        if ($sharedData !== []) {
+            $lines[] = '    subgraph cluster_shared_data {';
+            $lines[] = '        label="Models & Database Tables";';
+            $lines[] = '        style="rounded,filled";';
+            $lines[] = '        color="#D97706";';
+            $lines[] = '        fillcolor="#FFFBEB";';
+            $lines[] = '        fontsize=13;';
+
+            $sortNodes($sharedData);
+            foreach ($sharedData as $node) {
+                $id = (string) $node['id'];
+                $lines[] = $this->formatNodeLine($node, $statusById[$id] ?? 'context', $changedFieldsById[$id] ?? []);
+            }
+
+            $lines[] = '    }';
+            $lines[] = '';
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $node
+     * @param  list<string>  $changedFields
+     */
+    private function formatNodeLine(array $node, string $status, array $changedFields): string
+    {
+        $layer = (string) ($node['layer'] ?? 'other');
+        $style = self::LAYER_STYLES[$layer] ?? self::LAYER_STYLES['other'];
+        $palette = self::STATUS_PALETTE[$status] ?? self::STATUS_PALETTE['context'];
+
+        $nodeStyle = $style['shape'] === 'cylinder' ? 'filled' : 'filled,rounded';
+        if ($status === 'removed') {
+            $nodeStyle .= ',dashed';
+        }
+
+        $label = $this->formatNodeLabel($node, $style['tag'], $palette['prefix'], $changedFields);
+        $file = is_string($node['file'] ?? null) ? $node['file'] : null;
+        $line = isset($node['line']) ? (int) $node['line'] : null;
+        $tooltip = $file !== null ? $file.($line !== null ? ':'.$line : '') : (string) $node['id'];
+
+        return sprintf(
+            '        %s [label="%s", shape="%s", style="%s", fillcolor="%s", color="%s", fontcolor="%s", tooltip="%s"];',
+            $this->dotId((string) $node['id']),
+            $this->escapeDot($label),
+            $style['shape'],
+            $nodeStyle,
+            $palette['fill'],
+            $palette['border'],
+            $palette['font'],
+            $this->escapeDot($tooltip),
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>  $node
+     * @param  list<string>  $changedFields
+     */
+    private function formatNodeLabel(array $node, string $layerTag, string $prefix, array $changedFields): string
+    {
+        $layer = (string) ($node['layer'] ?? 'other');
+        if ($layer === 'route') {
+            $methods = is_array($node['meta']['methods'] ?? null) ? implode('|', $node['meta']['methods']) : '';
+            $uri = (string) ($node['meta']['uri'] ?? $node['label']);
+            $routeName = is_string($node['meta']['name'] ?? null) ? $node['meta']['name'] : null;
+            $headline = $prefix.trim($methods !== '' ? "{$methods} {$uri}" : $uri);
+
+            $subParts = [];
+            if ($routeName !== null && $routeName !== '') {
+                $subParts[] = $routeName;
+            }
+            if ($changedFields !== []) {
+                $subParts[] = '['.implode(', ', $changedFields).']';
+            }
+
+            return $subParts !== [] ? $headline."\n".implode(' · ', $subParts) : $headline;
+        }
+
+        $header = "{$prefix}«{$layerTag}»\n{$node['label']}";
+        if ($changedFields !== []) {
+            $header .= "\n[".implode(', ', $changedFields).']';
+        }
+
+        return $header;
+    }
+
+    /**
+     * @param  list<string>  $lines
+     * @param  array<string, mixed>  $edge
+     * @param  array<string, bool>  $includedIds
+     */
+    private function appendEdgeLine(array &$lines, array $edge, string $status, array $includedIds): void
+    {
+        $from = (string) ($edge['from'] ?? '');
+        $to = (string) ($edge['to'] ?? '');
+        if (! isset($includedIds[$from]) || ! isset($includedIds[$to])) {
+            return;
+        }
+
+        [$style, $color] = match ($status) {
+            'added' => ['solid', '#16A34A'],
+            'removed' => ['dashed', '#DC2626'],
+            'modified' => ['bold', '#D97706'],
+            default => ['solid', '#CBD5E1'],
+        };
+
+        $label = (string) ($edge['kind'] ?? '');
+        $rawLabel = is_string($edge['label'] ?? null) ? $edge['label'] : '';
+        if ($label === 'route_action' && $rawLabel !== '') {
+            $label = $rawLabel.'()';
+        }
+
+        $lines[] = sprintf(
+            '    %s -> %s [style="%s", color="%s", fontcolor="%s", label="%s"];',
+            $this->dotId($from),
+            $this->dotId($to),
+            $style,
+            $color,
+            $color,
+            $this->escapeDot($label),
+        );
     }
 
     /**
@@ -256,13 +480,15 @@ class DiffRenderer
         string $dotPath,
         string $title = 'Architecture Diff',
         bool $renderSvg = true,
+        ?string $projectLabel = null,
+        string $rankdir = 'LR',
     ): array {
         $dir = dirname($dotPath);
         if (! is_dir($dir) && ! mkdir($dir, 0755, true) && ! is_dir($dir)) {
             throw new RuntimeException("Unable to create graphs directory: {$dir}");
         }
 
-        $this->atomicWrite($dotPath, $this->renderDot($diff, $base, $head, $title));
+        $this->atomicWrite($dotPath, $this->renderDot($diff, $base, $head, $title, $rankdir));
 
         $svgPath = null;
         $svgError = null;
@@ -274,6 +500,7 @@ class DiffRenderer
                 $process->run();
                 if ($process->isSuccessful() && is_file($candidate)) {
                     $svgPath = $candidate;
+                    (new ViewerRenderer)->writeViewer($dir, $projectLabel);
                 } else {
                     $err = trim($process->getErrorOutput());
                     $svgError = $err !== '' ? "Graphviz dot failed: {$err}" : 'Graphviz `dot` not found or failed to render SVG.';
@@ -288,6 +515,11 @@ class DiffRenderer
             'svg' => $svgPath,
             'svg_error' => $svgError,
         ];
+    }
+
+    private function dotId(string $id): string
+    {
+        return 'n_'.substr(md5($id), 0, 12);
     }
 
     private function escapeDot(string $value): string
