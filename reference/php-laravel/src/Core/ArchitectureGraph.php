@@ -515,7 +515,20 @@ class ArchitectureGraph
             throw new RuntimeException('Failed to encode architecture graph to JSON.');
         }
 
-        file_put_contents($path, $json.PHP_EOL);
+        $tmp = tempnam($dir, '.archlens-');
+        if ($tmp === false) {
+            throw new RuntimeException("Unable to create temporary file in: {$dir}");
+        }
+
+        if (file_put_contents($tmp, $json.PHP_EOL) === false) {
+            @unlink($tmp);
+            throw new RuntimeException("Failed to write temporary JSON file: {$tmp}");
+        }
+
+        if (! rename($tmp, $path)) {
+            @unlink($tmp);
+            throw new RuntimeException("Failed to replace architecture graph file: {$path}");
+        }
     }
 
     public static function loadJson(string $path): self

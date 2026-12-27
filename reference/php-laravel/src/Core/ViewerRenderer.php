@@ -28,12 +28,12 @@ class ViewerRenderer
             throw new RuntimeException('Failed to encode viewer manifest JSON.');
         }
 
-        file_put_contents($manifestPath, $encoded.PHP_EOL);
+        $this->atomicWrite($manifestPath, $encoded.PHP_EOL);
 
         $indexPath = $graphsDir.'/index.html';
         $html = $this->htmlTemplate();
         if (! is_file($indexPath) || file_get_contents($indexPath) !== $html) {
-            file_put_contents($indexPath, $html);
+            $this->atomicWrite($indexPath, $html);
         }
 
         return [
@@ -41,6 +41,25 @@ class ViewerRenderer
             'manifest' => $manifestPath,
             'graphs_count' => count($graphs),
         ];
+    }
+
+    private function atomicWrite(string $path, string $contents): void
+    {
+        $dir = dirname($path);
+        $tmp = tempnam($dir, '.archlens-');
+        if ($tmp === false) {
+            throw new RuntimeException("Unable to create temporary file in: {$dir}");
+        }
+
+        if (file_put_contents($tmp, $contents) === false) {
+            @unlink($tmp);
+            throw new RuntimeException("Failed to write temporary file: {$tmp}");
+        }
+
+        if (! rename($tmp, $path)) {
+            @unlink($tmp);
+            throw new RuntimeException("Failed to replace file: {$path}");
+        }
     }
 
     /**
@@ -582,6 +601,36 @@ class ViewerRenderer
         focusNode(hits[searchIndex].id, true);
     }
 
+    function sanitizeSvg(svgText) {
+        const doc = new DOMParser().parseFromString(svgText, 'image/svg+xml');
+        if (doc.querySelector('parsererror')) {
+            return null;
+        }
+        const root = doc.documentElement;
+        if (!root || root.tagName.toLowerCase() !== 'svg') {
+            return null;
+        }
+
+        root.querySelectorAll('script, foreignObject').forEach((el) => el.remove());
+
+        const elements = [root, ...root.querySelectorAll('*')];
+        for (const el of elements) {
+            for (const attr of Array.from(el.attributes)) {
+                const name = attr.name.toLowerCase();
+                if (name.startsWith('on')) {
+                    el.removeAttribute(attr.name);
+                } else if (name === 'href' || name === 'xlink:href') {
+                    const value = attr.value.trim().toLowerCase();
+                    if (value.startsWith('javascript:')) {
+                        el.removeAttribute(attr.name);
+                    }
+                }
+            }
+        }
+
+        return document.importNode(root, true);
+    }
+
     async function loadGraph(graphId) {
         const graph = graphs.find((g) => g.id === graphId) || graphs[0];
         if (!graph) {
@@ -601,8 +650,15 @@ class ViewerRenderer
         clearFocus();
         const res = await fetch(`${graph.file}?t=${Date.now()}`);
         const svgText = await res.text();
-        stageEl.innerHTML = svgText;
-        svgEl = stageEl.querySelector('svg');
+        const sanitizedSvg = sanitizeSvg(svgText);
+        stageEl.innerHTML = '';
+        if (!sanitizedSvg) {
+            stageEl.innerHTML = '<div class="empty">Invalid SVG diagram.</div>';
+            svgEl = null;
+            return;
+        }
+        stageEl.appendChild(sanitizedSvg);
+        svgEl = sanitizedSvg;
 
         if (!svgEl) return;
         const { w, h } = getSvgDimensions();
@@ -745,8 +801,13 @@ class ViewerRenderer
     copyNvimBtn.addEventListener('click', async () => {
         const node = focusedNodeId && nodeMap.get(focusedNodeId);
         if (!node || !node.tooltip) return;
-        const [file, line] = node.tooltip.split(':');
-        const cmd = line ? `nvim +${line} ${file}` : `nvim ${file}`;
+        const shellQuote = (value) => `'${String(value).replace(/'/g, "'\\''")}'`;
+        const lastColon = node.tooltip.lastIndexOf(':');
+        const possibleLine = lastColon > 0 ? node.tooltip.slice(lastColon + 1) : '';
+        const hasLine = /^\d+$/.test(possibleLine);
+        const file = hasLine ? node.tooltip.slice(0, lastColon) : node.tooltip;
+        const line = hasLine ? possibleLine : '';
+        const cmd = line ? `nvim +${line} ${shellQuote(file)}` : `nvim ${shellQuote(file)}`;
         try {
             await navigator.clipboard.writeText(cmd);
             copyNvimBtn.textContent = 'Copied!';

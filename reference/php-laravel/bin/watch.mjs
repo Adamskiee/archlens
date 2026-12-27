@@ -158,17 +158,30 @@ function startWatchers() {
         const fullPath = path.join(projectRoot, target);
         if (!fs.existsSync(fullPath)) continue;
 
-        const watcher = fs.watch(fullPath, { recursive: true }, (_eventType, filename) => {
-            if (!filename) return;
-            const normalized = path.posix.join(target, filename.toString().replace(/\\/g, '/'));
-            if (!normalized.endsWith('.php')) return;
-            scheduleRebuild(normalized);
-        });
-
-        watchers.push(watcher);
+        try {
+            const watcher = fs.watch(fullPath, { recursive: true }, (_eventType, filename) => {
+                if (!filename) return;
+                const normalized = path.posix.join(target, filename.toString().replace(/\\/g, '/'));
+                if (!normalized.endsWith('.php')) return;
+                scheduleRebuild(normalized);
+            });
+            watcher.on('error', (err) => {
+                log(`Watcher error on ${target}: ${err.message}`);
+            });
+            watchers.push(watcher);
+        } catch (err) {
+            if (err && err.code === 'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM') {
+                log(`Warning: Recursive file watching is not supported on this platform/Node version (${process.version}). Upgrade to Node.js 19.1+ on Linux for watch mode, or run \`archlens view\` instead.`);
+                return;
+            }
+            log(`Warning: Unable to watch ${target}: ${err.message}`);
+            return;
+        }
     }
 
-    log(`Watching PHP changes in: ${watchTargets.join(', ')}`);
+    if (watchers.length > 0) {
+        log(`Watching PHP changes in: ${watchTargets.join(', ')}`);
+    }
 }
 
 const mimeTypes = {
@@ -180,10 +193,19 @@ const mimeTypes = {
     '.js': 'text/javascript; charset=utf-8',
 };
 
+const contentSecurityPolicy = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'";
+
 function createHttpServer() {
     return http.createServer((req, res) => {
         const urlObj = new URL(req.url || '/', 'http://127.0.0.1');
-        const pathname = decodeURIComponent(urlObj.pathname);
+        let pathname;
+        try {
+            pathname = decodeURIComponent(urlObj.pathname);
+        } catch {
+            res.writeHead(400);
+            res.end('Bad Request');
+            return;
+        }
 
         if (pathname === '/__events') {
             res.writeHead(200, {
@@ -197,26 +219,65 @@ function createHttpServer() {
             return;
         }
 
-        const requested = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
-        const resolved = path.resolve(graphsDir, requested);
-        if (!resolved.startsWith(path.resolve(graphsDir))) {
-            res.writeHead(403);
-            res.end('Forbidden');
-            return;
-        }
-
-        if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
+        let graphsRoot;
+        try {
+            graphsRoot = fs.realpathSync(graphsDir);
+        } catch {
             res.writeHead(404);
             res.end('Not found');
             return;
         }
 
-        const ext = path.extname(resolved).toLowerCase();
+        const requested = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
+        const resolved = path.resolve(graphsRoot, requested);
+        if (!resolved.startsWith(graphsRoot + path.sep)) {
+            res.writeHead(403);
+            res.end('Forbidden');
+            return;
+        }
+
+        let realResolved;
+        try {
+            realResolved = fs.realpathSync(resolved);
+        } catch (err) {
+            if (err && (err.code === 'ENOENT' || err.code === 'ENOTDIR')) {
+                res.writeHead(404);
+                res.end('Not found');
+                return;
+            }
+            res.writeHead(403);
+            res.end('Forbidden');
+            return;
+        }
+
+        if (!realResolved.startsWith(graphsRoot + path.sep)) {
+            res.writeHead(403);
+            res.end('Forbidden');
+            return;
+        }
+
+        let stat;
+        try {
+            stat = fs.statSync(realResolved);
+        } catch {
+            res.writeHead(404);
+            res.end('Not found');
+            return;
+        }
+
+        if (!stat.isFile()) {
+            res.writeHead(404);
+            res.end('Not found');
+            return;
+        }
+
+        const ext = path.extname(realResolved).toLowerCase();
         res.writeHead(200, {
             'Content-Type': mimeTypes[ext] || 'application/octet-stream',
             'Cache-Control': 'no-cache, no-store, must-revalidate',
+            'Content-Security-Policy': contentSecurityPolicy,
         });
-        fs.createReadStream(resolved).pipe(res);
+        fs.createReadStream(realResolved).pipe(res);
     });
 }
 
@@ -266,6 +327,9 @@ function openBrowser(url) {
     }
 
     const child = spawn(cmd, cmdArgs, { stdio: 'ignore', detached: true });
+    child.on('error', (err) => {
+        log(`Warning: Could not open browser with \`${cmd}\`: ${err.message}. Open ${url} manually.`);
+    });
     child.unref();
 }
 

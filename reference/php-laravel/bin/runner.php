@@ -3,13 +3,21 @@
 
 declare(strict_types=1);
 
+/**
+ * ArchLens PHP reference runner for Laravel projects.
+ *
+ * SECURITY WARNING: Scanning executes target project PHP code by loading
+ * `vendor/autoload.php` and bootstrapping `bootstrap/app.php`. Only run
+ * scanning commands on trusted repositories. Passing `--no-scan` when a
+ * cached `graph.json` exists skips loading target project code.
+ */
+
 use ArchLens\Adapters\Laravel\LaravelScanner;
 use ArchLens\Core\ArchitectureGraph;
 use ArchLens\Core\DotRenderer;
 use ArchLens\Core\TerminalTreeRenderer;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Routing\Router;
-use Illuminate\Support\Str;
 
 $toolRoot = dirname(__DIR__);
 
@@ -167,38 +175,50 @@ if ($command === 'path') {
     exit(0);
 }
 
-$autoloadPath = $projectRoot.'/vendor/autoload.php';
-if (! is_file($autoloadPath)) {
-    fwrite(STDERR, "Error: {$autoloadPath} not found. Run `composer install` in {$projectRoot} first.\n");
-    exit(1);
-}
-
-require_once $autoloadPath;
-
-if (! class_exists(\PhpParser\ParserFactory::class) || ! method_exists(\PhpParser\ParserFactory::class, 'createForNewestSupportedVersion')) {
-    fwrite(STDERR, "Error: nikic/php-parser ^5.0 is required. Run `composer install` in {$toolRoot} or in {$projectRoot}.\n");
-    exit(1);
-}
-
-$app = require $projectRoot.'/bootstrap/app.php';
-/** @var Kernel $kernel */
-$kernel = $app->make(Kernel::class);
-$kernel->bootstrap();
-
-/** @var Router $router */
-$router = $app->make(Router::class);
-$projectLabel = basename($projectRoot).' ('.config('app.name', 'Laravel').')';
-$scanner = new LaravelScanner($router, $projectRoot, $app->version());
+$projectLabel = basename($projectRoot);
+$scanner = null;
 $dotRenderer = new DotRenderer;
 $treeRenderer = new TerminalTreeRenderer;
 
-$loadOrScan = static function () use ($options, $reportPath, $scanner, $reportsDir): ArchitectureGraph {
+$bootstrapScanner = static function () use ($projectRoot, $toolRoot, &$scanner, &$projectLabel): LaravelScanner {
+    if ($scanner instanceof LaravelScanner) {
+        return $scanner;
+    }
+
+    $autoloadPath = $projectRoot.'/vendor/autoload.php';
+    if (! is_file($autoloadPath)) {
+        fwrite(STDERR, "Error: {$autoloadPath} not found. Run `composer install` in {$projectRoot} first.\n");
+        exit(1);
+    }
+
+    require_once $autoloadPath;
+
+    if (! class_exists(\PhpParser\ParserFactory::class) || ! method_exists(\PhpParser\ParserFactory::class, 'createForNewestSupportedVersion')) {
+        fwrite(STDERR, "Error: nikic/php-parser ^5.0 is required. Run `composer install` in {$toolRoot} or in {$projectRoot}.\n");
+        exit(1);
+    }
+
+    $app = require $projectRoot.'/bootstrap/app.php';
+    /** @var Kernel $kernel */
+    $kernel = $app->make(Kernel::class);
+    $kernel->bootstrap();
+
+    /** @var Router $router */
+    $router = $app->make(Router::class);
+    $projectLabel = basename($projectRoot).' ('.config('app.name', 'Laravel').')';
+    $scanner = new LaravelScanner($router, $projectRoot, $app->version());
+
+    return $scanner;
+};
+
+$loadOrScan = static function () use ($options, $reportPath, $bootstrapScanner, $reportsDir): ArchitectureGraph {
     if (isset($options['no-scan']) && is_file($reportPath)) {
         return ArchitectureGraph::loadJson($reportPath);
     }
 
-    $graph = $scanner->scan();
-    $scanner->writeReports($graph, $reportsDir);
+    $activeScanner = $bootstrapScanner();
+    $graph = $activeScanner->scan();
+    $activeScanner->writeReports($graph, $reportsDir);
 
     return $graph;
 };
@@ -206,8 +226,9 @@ $loadOrScan = static function () use ($options, $reportPath, $scanner, $reportsD
 try {
     switch ($command) {
         case 'scan':
-            $graph = $scanner->scan();
-            $scanner->writeReports($graph, $reportsDir);
+            $activeScanner = $bootstrapScanner();
+            $graph = $activeScanner->scan();
+            $activeScanner->writeReports($graph, $reportsDir);
             $summary = $graph->summary();
             echo "Architecture scan complete for {$projectRoot}\n";
             echo "Reports: {$reportsDir}\n\n";
@@ -298,12 +319,13 @@ try {
                 echo $line."\n";
             }
 
-            $slug = Str::slug($feature) ?: 'feature';
+            $slug = strtolower(trim((string) preg_replace('/[^a-zA-Z0-9]+/', '-', $feature), '-')) ?: 'feature';
+            $headline = ucwords(str_replace(['-', '_'], ' ', $feature));
             $clean = ! isset($options['raw']);
             $result = $dotRenderer->writeFiles(
                 graph: $subgraph,
                 dotPath: "{$graphsDir}/{$slug}.dot",
-                title: Str::headline($feature).' Feature — '.basename($projectRoot),
+                title: $headline.' Feature — '.basename($projectRoot),
                 renderSvg: ! isset($options['dot-only']),
                 rankdir: 'TB',
                 projectLabel: $projectLabel,
