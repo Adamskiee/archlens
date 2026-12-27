@@ -7,6 +7,8 @@ name = "archlens-adapters"
 version = "0.1.0"
 dependencies = [
  "archlens-core",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
