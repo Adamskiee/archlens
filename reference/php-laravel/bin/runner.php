@@ -170,6 +170,11 @@ if (! is_file($autoloadPath)) {
 
 require_once $autoloadPath;
 
+if (! class_exists(\PhpParser\ParserFactory::class) || ! method_exists(\PhpParser\ParserFactory::class, 'createForNewestSupportedVersion')) {
+    fwrite(STDERR, "Error: nikic/php-parser ^5.0 is required. Run `composer install` in {$toolRoot} or in {$projectRoot}.\n");
+    exit(1);
+}
+
 $app = require $projectRoot.'/bootstrap/app.php';
 /** @var Kernel $kernel */
 $kernel = $app->make(Kernel::class);
