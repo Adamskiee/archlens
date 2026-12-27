@@ -1,10 +1,8 @@
-use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
 use std::path::Path;
 
-use archlens_core::{ArchGraph, Edge, Node};
-use serde::{Deserialize, Serialize};
+pub use archlens_core::{ArchGraph, DiagnosticSeverity, FileFacts, LinkRef, ScanDiagnostic};
 
 /// Fatal errors returned when an adapter scan cannot proceed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,56 +47,12 @@ impl fmt::Display for ScanError {
 
 impl std::error::Error for ScanError {}
 
-/// Severity level for non-fatal scan diagnostics.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DiagnosticSeverity {
-    Warning,
-    Error,
-}
-
-/// Non-fatal diagnostic reported for unreadable, unparseable, or partially resolved files.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ScanDiagnostic {
-    pub severity: DiagnosticSeverity,
-    pub adapter: String,
-    #[serde(default)]
-    pub path: Option<String>,
-    pub message: String,
-}
-
 /// Source file passed into Stage 1 per-file extraction.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileInput {
     pub path: String,
     pub content: String,
     pub content_hash: String,
-}
-
-/// Unresolved reference emitted during per-file extraction for Stage 2 cross-adapter linking.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct LinkRef {
-    pub from_node_id: String,
-    pub kind: String,
-    pub target: String,
-    #[serde(default)]
-    pub metadata: BTreeMap<String, serde_json::Value>,
-}
-
-/// Normalized, cacheable per-file facts keyed by adapter, relative POSIX path, and content hash.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct FileFacts {
-    pub adapter: String,
-    pub path: String,
-    pub content_hash: String,
-    #[serde(default)]
-    pub nodes: Vec<Node>,
-    #[serde(default)]
-    pub edges: Vec<Edge>,
-    #[serde(default)]
-    pub link_refs: Vec<LinkRef>,
-    #[serde(default)]
-    pub diagnostics: Vec<ScanDiagnostic>,
 }
 
 /// Output produced by running the two-stage adapter and linker pipeline.
@@ -256,8 +210,10 @@ pub fn run_pipeline(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::*;
-    use archlens_core::{Confidence, EdgeKind, Layer, RuntimeSignals};
+    use archlens_core::{Confidence, Edge, EdgeKind, Layer, Node, RuntimeSignals};
     use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
 
