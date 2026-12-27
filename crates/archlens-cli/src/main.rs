@@ -7,7 +7,10 @@ fn main() {
             println!("archlens {}", env!("CARGO_PKG_VERSION"));
         }
         _ => {
-            println!("ArchLens v{} — Framework-Aware Architecture Explorer", env!("CARGO_PKG_VERSION"));
+            println!(
+                "ArchLens v{} — Framework-Aware Architecture Explorer",
+                env!("CARGO_PKG_VERSION")
+            );
             println!();
             println!("Rust workspace scaffold is ready (Milestone 1).");
             println!("Planned commands: scan, impact, feature, context, watch, mcp");
