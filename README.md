@@ -24,7 +24,7 @@ ArchLens is structured as a Rust workspace with a planned Tauri v2 desktop appli
 ### Rust Workspace
 
 - Rust stable toolchain installed via rustup is recommended for Milestones 2 and 3.
-- Milestone 1 compiles with Rust 1.75 or newer with zero external crate dependencies.
+- Milestone 1 compiles with Rust 1.75 or newer using serde and serde_json.
 
 ### Desktop App in Milestone 3
 
@@ -34,8 +34,10 @@ ArchLens is structured as a Rust workspace with a planned Tauri v2 desktop appli
 ### Working PHP Reference Scanner
 
 - PHP 8.2 or newer
-- Node.js 18 or newer for live watching and the browser viewer
+- Node.js 18 or newer on macOS and Windows, or Node.js 19.1 or newer on Linux for live recursive watching and the browser viewer
 - Graphviz for SVG output
+
+> **Security note:** Scanning loads and executes PHP code from the target repository, including `vendor/autoload.php` and `bootstrap/app.php`. Run the PHP reference scanner only on trusted repositories.
 
 ## Running Tests
 
