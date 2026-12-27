@@ -10,3 +10,5 @@ description = "Language and framework scanner adapters emitting ArchLens Graph I
 archlens-core = { path = "../archlens-core" }
 serde.workspace = true
 serde_json.workspace = true
+tree-sitter.workspace = true
+tree-sitter-php.workspace = true

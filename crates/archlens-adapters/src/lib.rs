@@ -2,6 +2,8 @@ use std::fmt;
 use std::fs;
 use std::path::Path;
 
+pub mod walk;
+
 pub use archlens_core::{ArchGraph, DiagnosticSeverity, FileFacts, LinkRef, ScanDiagnostic};
 
 /// Fatal errors returned when an adapter scan cannot proceed.
