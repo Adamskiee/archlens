@@ -4,6 +4,12 @@ use std::fmt;
 use serde::ser::SerializeSeq;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+pub mod diff;
+pub use diff::{
+    DiffCounts, DiffImpact, DiffOptions, DiffSummary, EdgeChange, EdgeDiff, GraphDiff, NodeChange,
+    NodeDiff, SignalChange,
+};
+
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Confidence {

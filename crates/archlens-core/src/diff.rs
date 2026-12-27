@@ -1,0 +1,745 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::{ArchGraph, Edge, ImpactHit, Node, RuntimeSignals};
+
+/// Options controlling architecture diff computation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DiffOptions {
+    pub include_impact: bool,
+    pub max_depth: usize,
+}
+
+impl Default for DiffOptions {
+    fn default() -> Self {
+        Self {
+            include_impact: false,
+            max_depth: 5,
+        }
+    }
+}
+
+/// Added/removed/modified counter triple used in summary breakdowns.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiffCounts {
+    pub added: usize,
+    pub removed: usize,
+    pub modified: usize,
+}
+
+/// Single runtime signal or namespaced extension field change.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SignalChange {
+    pub field: String,
+    pub before: Value,
+    pub after: Value,
+}
+
+/// Semantic change to a node existing in both `base` and `head`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NodeChange {
+    pub id: String,
+    pub before: Node,
+    pub after: Node,
+    pub changed_fields: Vec<String>,
+    #[serde(default)]
+    pub signal_changes: Vec<SignalChange>,
+}
+
+/// Semantic change to an edge existing in both `base` and `head`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EdgeChange {
+    pub before: Edge,
+    pub after: Edge,
+    pub changed_fields: Vec<String>,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NodeDiff {
+    pub added: Vec<Node>,
+    pub removed: Vec<Node>,
+    pub modified: Vec<NodeChange>,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EdgeDiff {
+    pub added: Vec<Edge>,
+    pub removed: Vec<Edge>,
+    pub modified: Vec<EdgeChange>,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiffSummary {
+    pub added_nodes: usize,
+    pub removed_nodes: usize,
+    pub modified_nodes: usize,
+    pub added_edges: usize,
+    pub removed_edges: usize,
+    pub modified_edges: usize,
+    pub by_layer: BTreeMap<String, DiffCounts>,
+    pub by_domain: BTreeMap<String, DiffCounts>,
+    pub by_edge_kind: BTreeMap<String, DiffCounts>,
+}
+
+/// Optional method-aware reverse dependents for removed (on `base`) and modified (on `head`) nodes.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiffImpact {
+    pub removed_on_base: Vec<ImpactHit>,
+    pub modified_on_head: Vec<ImpactHit>,
+}
+
+/// Canonical architecture diff between a `base` and `head` `ArchGraph`.
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GraphDiff {
+    pub nodes: NodeDiff,
+    pub edges: EdgeDiff,
+    pub summary: DiffSummary,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub impact: Option<DiffImpact>,
+}
+
+type EdgeSortKey<'a> = (&'a str, &'a str, &'a str, &'a str, &'a str);
+
+fn edge_sort_key(edge: &Edge) -> EdgeSortKey<'_> {
+    (
+        edge.from.as_str(),
+        edge.to.as_str(),
+        edge.kind.as_str(),
+        edge.label.as_deref().unwrap_or(""),
+        edge.from_method.as_deref().unwrap_or(""),
+    )
+}
+
+fn edge_owned_key(edge: &Edge) -> (String, String, String, String, String) {
+    (
+        edge.from.clone(),
+        edge.to.clone(),
+        edge.kind.as_str().to_string(),
+        edge.label.clone().unwrap_or_default(),
+        edge.from_method.clone().unwrap_or_default(),
+    )
+}
+
+fn diff_signals(before: &RuntimeSignals, after: &RuntimeSignals) -> Vec<SignalChange> {
+    let mut changes = Vec::new();
+
+    for (field, b, a) in [
+        (
+            "has_lifecycle_hook",
+            before.has_lifecycle_hook,
+            after.has_lifecycle_hook,
+        ),
+        (
+            "uses_transaction",
+            before.uses_transaction,
+            after.uses_transaction,
+        ),
+        ("uses_row_lock", before.uses_row_lock, after.uses_row_lock),
+        (
+            "uses_after_commit",
+            before.uses_after_commit,
+            after.uses_after_commit,
+        ),
+    ] {
+        if b != a {
+            changes.push(SignalChange {
+                field: field.to_string(),
+                before: Value::Bool(b),
+                after: Value::Bool(a),
+            });
+        }
+    }
+
+    let namespaces: BTreeSet<&String> = before
+        .extensions
+        .keys()
+        .chain(after.extensions.keys())
+        .collect();
+
+    for ns in namespaces {
+        let before_map = before.extensions.get(ns);
+        let after_map = after.extensions.get(ns);
+
+        let keys: BTreeSet<&String> = before_map
+            .into_iter()
+            .flat_map(|m| m.keys())
+            .chain(after_map.into_iter().flat_map(|m| m.keys()))
+            .collect();
+
+        for key in keys {
+            let b_val = before_map
+                .and_then(|m| m.get(key))
+                .cloned()
+                .unwrap_or(Value::Null);
+            let a_val = after_map
+                .and_then(|m| m.get(key))
+                .cloned()
+                .unwrap_or(Value::Null);
+
+            if b_val != a_val {
+                changes.push(SignalChange {
+                    field: format!("extensions.{ns}.{key}"),
+                    before: b_val,
+                    after: a_val,
+                });
+            }
+        }
+    }
+
+    changes.sort_by(|a, b| a.field.cmp(&b.field));
+    changes
+}
+
+fn diff_node(before: &Node, after: &Node) -> Option<NodeChange> {
+    let mut changed_fields = Vec::new();
+    if before.layer != after.layer {
+        changed_fields.push("layer".to_string());
+    }
+    if before.domain != after.domain {
+        changed_fields.push("domain".to_string());
+    }
+    if before.label != after.label {
+        changed_fields.push("label".to_string());
+    }
+    if before.file != after.file {
+        changed_fields.push("file".to_string());
+    }
+
+    let signal_changes = diff_signals(&before.signals, &after.signals);
+    if !signal_changes.is_empty() {
+        changed_fields.push("signals".to_string());
+    }
+
+    if changed_fields.is_empty() {
+        return None;
+    }
+
+    Some(NodeChange {
+        id: after.id.clone(),
+        before: before.clone(),
+        after: after.clone(),
+        changed_fields,
+        signal_changes,
+    })
+}
+
+fn flatten_impact(graph: &ArchGraph, target_ids: &[&str], max_depth: usize) -> Vec<ImpactHit> {
+    if target_ids.is_empty() {
+        return Vec::new();
+    }
+    let mut hits: Vec<ImpactHit> = graph
+        .impact(target_ids, max_depth)
+        .into_values()
+        .flatten()
+        .collect();
+    hits.sort_by(|a, b| {
+        (
+            a.node_id.as_str(),
+            a.target_id.as_str(),
+            edge_sort_key(&a.edge),
+        )
+            .cmp(&(
+                b.node_id.as_str(),
+                b.target_id.as_str(),
+                edge_sort_key(&b.edge),
+            ))
+    });
+    hits
+}
+
+impl ArchGraph {
+    /// Computes the semantic architecture diff from `self` (`base`) to `other` (`head`).
+    /// Pure line number shifts on nodes and pure line/file shifts on edges are ignored.
+    pub fn diff(&self, other: &ArchGraph, options: DiffOptions) -> GraphDiff {
+        let mut nodes = NodeDiff::default();
+        let mut summary = DiffSummary::default();
+
+        let base_ids: BTreeSet<&str> = self.nodes().map(|n| n.id.as_str()).collect();
+        let head_ids: BTreeSet<&str> = other.nodes().map(|n| n.id.as_str()).collect();
+
+        for id in head_ids.difference(&base_ids) {
+            let node = other.node(id).expect("id present in head");
+            summary
+                .by_layer
+                .entry(node.layer.as_str().to_string())
+                .or_default()
+                .added += 1;
+            let domain = node.domain.as_deref().unwrap_or("unassigned").to_string();
+            summary.by_domain.entry(domain).or_default().added += 1;
+            nodes.added.push(node.clone());
+        }
+
+        for id in base_ids.difference(&head_ids) {
+            let node = self.node(id).expect("id present in base");
+            summary
+                .by_layer
+                .entry(node.layer.as_str().to_string())
+                .or_default()
+                .removed += 1;
+            let domain = node.domain.as_deref().unwrap_or("unassigned").to_string();
+            summary.by_domain.entry(domain).or_default().removed += 1;
+            nodes.removed.push(node.clone());
+        }
+
+        for id in base_ids.intersection(&head_ids) {
+            let before = self.node(id).expect("id present in base");
+            let after = other.node(id).expect("id present in head");
+            if let Some(change) = diff_node(before, after) {
+                summary
+                    .by_layer
+                    .entry(after.layer.as_str().to_string())
+                    .or_default()
+                    .modified += 1;
+                let domain = after.domain.as_deref().unwrap_or("unassigned").to_string();
+                summary.by_domain.entry(domain).or_default().modified += 1;
+                nodes.modified.push(change);
+            }
+        }
+
+        let base_edges: BTreeMap<_, &Edge> = self
+            .edges()
+            .iter()
+            .map(|e| (edge_owned_key(e), e))
+            .collect();
+        let head_edges: BTreeMap<_, &Edge> = other
+            .edges()
+            .iter()
+            .map(|e| (edge_owned_key(e), e))
+            .collect();
+
+        let mut edges = EdgeDiff::default();
+
+        for (key, edge) in &head_edges {
+            if !base_edges.contains_key(key) {
+                summary
+                    .by_edge_kind
+                    .entry(edge.kind.as_str().to_string())
+                    .or_default()
+                    .added += 1;
+                edges.added.push((*edge).clone());
+            }
+        }
+
+        for (key, edge) in &base_edges {
+            if !head_edges.contains_key(key) {
+                summary
+                    .by_edge_kind
+                    .entry(edge.kind.as_str().to_string())
+                    .or_default()
+                    .removed += 1;
+                edges.removed.push((*edge).clone());
+            }
+        }
+
+        for (key, before) in &base_edges {
+            if let Some(after) = head_edges.get(key) {
+                if before.confidence != after.confidence {
+                    summary
+                        .by_edge_kind
+                        .entry(after.kind.as_str().to_string())
+                        .or_default()
+                        .modified += 1;
+                    edges.modified.push(EdgeChange {
+                        before: (*before).clone(),
+                        after: (*after).clone(),
+                        changed_fields: vec!["confidence".to_string()],
+                    });
+                }
+            }
+        }
+
+        summary.added_nodes = nodes.added.len();
+        summary.removed_nodes = nodes.removed.len();
+        summary.modified_nodes = nodes.modified.len();
+        summary.added_edges = edges.added.len();
+        summary.removed_edges = edges.removed.len();
+        summary.modified_edges = edges.modified.len();
+
+        let impact = if options.include_impact {
+            let removed_ids: Vec<&str> = nodes.removed.iter().map(|n| n.id.as_str()).collect();
+            let modified_ids: Vec<&str> = nodes.modified.iter().map(|n| n.id.as_str()).collect();
+            Some(DiffImpact {
+                removed_on_base: flatten_impact(self, &removed_ids, options.max_depth),
+                modified_on_head: flatten_impact(other, &modified_ids, options.max_depth),
+            })
+        } else {
+            None
+        };
+
+        GraphDiff {
+            nodes,
+            edges,
+            summary,
+            impact,
+        }
+    }
+}
+
+impl GraphDiff {
+    pub fn is_empty(&self) -> bool {
+        self.summary.added_nodes == 0
+            && self.summary.removed_nodes == 0
+            && self.summary.modified_nodes == 0
+            && self.summary.added_edges == 0
+            && self.summary.removed_edges == 0
+            && self.summary.modified_edges == 0
+    }
+
+    pub fn render_text(&self) -> String {
+        if self.is_empty() {
+            return "No architectural changes detected.".to_string();
+        }
+
+        let mut lines = vec![
+            format!(
+                "Architecture Diff: +{} -{} ~{} nodes, +{} -{} ~{} edges",
+                self.summary.added_nodes,
+                self.summary.removed_nodes,
+                self.summary.modified_nodes,
+                self.summary.added_edges,
+                self.summary.removed_edges,
+                self.summary.modified_edges,
+            ),
+            String::new(),
+        ];
+
+        for node in &self.nodes.added {
+            lines.push(format!("+ [{}] {}", node.layer, node.id));
+        }
+        for node in &self.nodes.removed {
+            lines.push(format!("- [{}] {}", node.layer, node.id));
+        }
+        for change in &self.nodes.modified {
+            lines.push(format!(
+                "~ [{}] {} ({})",
+                change.after.layer,
+                change.id,
+                change.changed_fields.join(", ")
+            ));
+            for sig in &change.signal_changes {
+                lines.push(format!(
+                    "    signal {}: {} -> {}",
+                    sig.field, sig.before, sig.after
+                ));
+            }
+        }
+        for edge in &self.edges.added {
+            lines.push(format!(
+                "+ edge {} --{}--> {}",
+                edge.from, edge.kind, edge.to
+            ));
+        }
+        for edge in &self.edges.removed {
+            lines.push(format!(
+                "- edge {} --{}--> {}",
+                edge.from, edge.kind, edge.to
+            ));
+        }
+        for change in &self.edges.modified {
+            lines.push(format!(
+                "~ edge {} --{}--> {} ({})",
+                change.after.from,
+                change.after.kind,
+                change.after.to,
+                change.changed_fields.join(", ")
+            ));
+        }
+
+        if let Some(impact) = &self.impact {
+            if !impact.removed_on_base.is_empty() || !impact.modified_on_head.is_empty() {
+                lines.push(String::new());
+                lines.push("Impact:".to_string());
+                for hit in &impact.removed_on_base {
+                    lines.push(format!(
+                        "  [base removed] {} -> {} ({})",
+                        hit.node_id, hit.target_id, hit.edge.kind
+                    ));
+                }
+                for hit in &impact.modified_on_head {
+                    lines.push(format!(
+                        "  [head modified] {} -> {} ({})",
+                        hit.node_id, hit.target_id, hit.edge.kind
+                    ));
+                }
+            }
+        }
+
+        lines.join("\n")
+    }
+
+    pub fn render_markdown(&self) -> String {
+        if self.is_empty() {
+            return "# Architecture Diff\n\nNo architectural changes detected.".to_string();
+        }
+
+        let mut lines = vec![
+            "# Architecture Diff".to_string(),
+            String::new(),
+            format!(
+                "- **Nodes:** +{} added, -{} removed, ~{} modified",
+                self.summary.added_nodes, self.summary.removed_nodes, self.summary.modified_nodes
+            ),
+            format!(
+                "- **Edges:** +{} added, -{} removed, ~{} modified",
+                self.summary.added_edges, self.summary.removed_edges, self.summary.modified_edges
+            ),
+        ];
+
+        if !self.nodes.added.is_empty() {
+            lines.push(String::new());
+            lines.push("## Added Nodes".to_string());
+            for node in &self.nodes.added {
+                lines.push(format!("- `[{}]` `{}`", node.layer, node.id));
+            }
+        }
+        if !self.nodes.removed.is_empty() {
+            lines.push(String::new());
+            lines.push("## Removed Nodes".to_string());
+            for node in &self.nodes.removed {
+                lines.push(format!("- `[{}]` `{}`", node.layer, node.id));
+            }
+        }
+        if !self.nodes.modified.is_empty() {
+            lines.push(String::new());
+            lines.push("## Modified Nodes".to_string());
+            for change in &self.nodes.modified {
+                lines.push(format!(
+                    "- `[{}]` `{}` ({})",
+                    change.after.layer,
+                    change.id,
+                    change.changed_fields.join(", ")
+                ));
+                for sig in &change.signal_changes {
+                    lines.push(format!(
+                        "  - `{}`: `{}` → `{}`",
+                        sig.field, sig.before, sig.after
+                    ));
+                }
+            }
+        }
+        if !self.edges.added.is_empty() {
+            lines.push(String::new());
+            lines.push("## Added Edges".to_string());
+            for edge in &self.edges.added {
+                lines.push(format!("- `{}` —`{}`→ `{}`", edge.from, edge.kind, edge.to));
+            }
+        }
+        if !self.edges.removed.is_empty() {
+            lines.push(String::new());
+            lines.push("## Removed Edges".to_string());
+            for edge in &self.edges.removed {
+                lines.push(format!("- `{}` —`{}`→ `{}`", edge.from, edge.kind, edge.to));
+            }
+        }
+        if !self.edges.modified.is_empty() {
+            lines.push(String::new());
+            lines.push("## Modified Edges".to_string());
+            for change in &self.edges.modified {
+                lines.push(format!(
+                    "- `{}` —`{}`→ `{}` ({})",
+                    change.after.from,
+                    change.after.kind,
+                    change.after.to,
+                    change.changed_fields.join(", ")
+                ));
+            }
+        }
+
+        if let Some(impact) = &self.impact {
+            if !impact.removed_on_base.is_empty() || !impact.modified_on_head.is_empty() {
+                lines.push(String::new());
+                lines.push("## Impact".to_string());
+                for hit in &impact.removed_on_base {
+                    lines.push(format!(
+                        "- [base removed] `{}` → `{}` via `{}`",
+                        hit.node_id, hit.target_id, hit.edge.kind
+                    ));
+                }
+                for hit in &impact.modified_on_head {
+                    lines.push(format!(
+                        "- [head modified] `{}` → `{}` via `{}`",
+                        hit.node_id, hit.target_id, hit.edge.kind
+                    ));
+                }
+            }
+        }
+
+        lines.join("\n")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Confidence, EdgeKind, Layer};
+
+    fn make_node(id: &str, layer: Layer, domain: &str, line: u32) -> Node {
+        Node {
+            id: id.to_string(),
+            label: id.to_string(),
+            layer,
+            domain: Some(domain.to_string()),
+            file: Some(format!("app/{id}.php")),
+            line: Some(line),
+            signals: RuntimeSignals::default(),
+        }
+    }
+
+    #[test]
+    fn empty_diff_ignores_pure_line_and_edge_location_shifts() {
+        let mut base = ArchGraph::new();
+        base.add_node(make_node("a", Layer::Controller, "Users", 10));
+        base.add_node(make_node("b", Layer::Action, "Users", 20));
+        base.add_edge(Edge {
+            from: "a".into(),
+            to: "b".into(),
+            kind: EdgeKind::Calls,
+            confidence: Confidence::Detected,
+            label: None,
+            from_method: Some("store".into()),
+            file: Some("app/a.php".into()),
+            line: Some(15),
+        });
+
+        let mut head = ArchGraph::new();
+        head.add_node(make_node("a", Layer::Controller, "Users", 42));
+        head.add_node(make_node("b", Layer::Action, "Users", 99));
+        head.add_edge(Edge {
+            from: "a".into(),
+            to: "b".into(),
+            kind: EdgeKind::Calls,
+            confidence: Confidence::Detected,
+            label: None,
+            from_method: Some("store".into()),
+            file: Some("app/moved_a.php".into()),
+            line: Some(88),
+        });
+
+        let diff = base.diff(&head, DiffOptions::default());
+        assert!(diff.is_empty());
+        assert_eq!(diff.render_text(), "No architectural changes detected.");
+        assert!(diff
+            .render_markdown()
+            .contains("No architectural changes detected."));
+    }
+
+    #[test]
+    fn detects_added_removed_modified_nodes_edges_and_signal_deltas() {
+        let mut base = ArchGraph::new();
+        base.add_node(make_node("removed", Layer::Service, "Billing", 1));
+        let mut shared_before = make_node("shared", Layer::Action, "Billing", 10);
+        shared_before
+            .signals
+            .extensions
+            .entry("laravel".into())
+            .or_default()
+            .insert("route_key".into(), Value::String("id".into()));
+        base.add_node(shared_before);
+        base.add_node(make_node("caller", Layer::Controller, "Billing", 5));
+        base.add_edge(Edge {
+            from: "caller".into(),
+            to: "shared".into(),
+            kind: EdgeKind::Calls,
+            confidence: Confidence::Inferred,
+            label: None,
+            from_method: None,
+            file: None,
+            line: None,
+        });
+        base.add_edge(Edge {
+            from: "caller".into(),
+            to: "removed".into(),
+            kind: EdgeKind::Calls,
+            confidence: Confidence::Detected,
+            label: None,
+            from_method: None,
+            file: None,
+            line: None,
+        });
+
+        let mut head = ArchGraph::new();
+        head.add_node(make_node("added", Layer::Job, "Billing", 1));
+        let mut shared_after = make_node("shared", Layer::Action, "Billing", 10);
+        shared_after.signals.uses_transaction = true;
+        shared_after
+            .signals
+            .extensions
+            .entry("laravel".into())
+            .or_default()
+            .insert("route_key".into(), Value::String("uuid".into()));
+        head.add_node(shared_after);
+        head.add_node(make_node("caller", Layer::Controller, "Billing", 5));
+        head.add_edge(Edge {
+            from: "caller".into(),
+            to: "shared".into(),
+            kind: EdgeKind::Calls,
+            confidence: Confidence::Detected,
+            label: None,
+            from_method: None,
+            file: None,
+            line: None,
+        });
+        head.add_edge(Edge {
+            from: "shared".into(),
+            to: "added".into(),
+            kind: EdgeKind::DispatchesJob,
+            confidence: Confidence::Detected,
+            label: None,
+            from_method: None,
+            file: None,
+            line: None,
+        });
+
+        let diff = base.diff(
+            &head,
+            DiffOptions {
+                include_impact: true,
+                max_depth: 3,
+            },
+        );
+
+        assert!(!diff.is_empty());
+        assert_eq!(diff.summary.added_nodes, 1);
+        assert_eq!(diff.summary.removed_nodes, 1);
+        assert_eq!(diff.summary.modified_nodes, 1);
+        assert_eq!(diff.summary.added_edges, 1);
+        assert_eq!(diff.summary.removed_edges, 1);
+        assert_eq!(diff.summary.modified_edges, 1);
+
+        let change = &diff.nodes.modified[0];
+        assert_eq!(change.id, "shared");
+        assert_eq!(change.changed_fields, vec!["signals"]);
+        assert_eq!(change.signal_changes.len(), 2);
+        assert_eq!(
+            change.signal_changes[0].field,
+            "extensions.laravel.route_key"
+        );
+        assert_eq!(change.signal_changes[1].field, "uses_transaction");
+
+        let impact = diff.impact.as_ref().expect("impact included");
+        assert_eq!(impact.removed_on_base.len(), 1);
+        assert_eq!(impact.removed_on_base[0].node_id, "caller");
+        assert_eq!(impact.modified_on_head.len(), 1);
+        assert_eq!(impact.modified_on_head[0].node_id, "caller");
+
+        assert!(diff.render_text().contains("signal uses_transaction"));
+        assert!(diff.render_markdown().contains("## Modified Nodes"));
+
+        let json = serde_json::to_string(&diff).expect("serialize");
+        let parsed: GraphDiff = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(parsed, diff);
+    }
+
+    #[test]
+    fn omits_impact_from_json_when_disabled() {
+        let base = ArchGraph::new();
+        let mut head = ArchGraph::new();
+        head.add_node(make_node("new_node", Layer::Model, "Core", 1));
+
+        let diff = base.diff(&head, DiffOptions::default());
+        let json = serde_json::to_string(&diff).expect("serialize");
+        assert!(!json.contains("\"impact\""));
+    }
+}

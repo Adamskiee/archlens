@@ -76,6 +76,7 @@ class ViewerRenderer
 
             $title = match ($id) {
                 'complete' => 'Complete Architecture',
+                'diff' => 'Architecture Diff',
                 'dependencies' => 'Dependencies',
                 default => ucwords(str_replace(['-', '_'], ' ', $id)).' Feature',
             };
@@ -89,7 +90,7 @@ class ViewerRenderer
         }
 
         usort($entries, static function (array $a, array $b): int {
-            $priority = ['complete' => 0, 'dependencies' => 1];
+            $priority = ['complete' => 0, 'diff' => 1, 'dependencies' => 2];
             $pa = $priority[$a['id']] ?? 10;
             $pb = $priority[$b['id']] ?? 10;
 
