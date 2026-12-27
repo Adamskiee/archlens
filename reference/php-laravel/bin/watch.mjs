@@ -94,7 +94,7 @@ function detectExistingFeatures() {
         .readdirSync(graphsDir)
         .filter((file) => file.endsWith('.svg'))
         .map((file) => file.slice(0, -4))
-        .filter((name) => name !== 'complete' && name !== 'dependencies');
+        .filter((name) => name !== 'complete' && name !== 'dependencies' && name !== 'diff');
 }
 
 function broadcastReload() {

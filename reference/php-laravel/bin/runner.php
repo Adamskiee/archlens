@@ -14,10 +14,13 @@ declare(strict_types=1);
 
 use ArchLens\Adapters\Laravel\LaravelScanner;
 use ArchLens\Core\ArchitectureGraph;
+use ArchLens\Core\DiffRenderer;
 use ArchLens\Core\DotRenderer;
+use ArchLens\Core\GraphDiff;
 use ArchLens\Core\TerminalTreeRenderer;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Routing\Router;
+use Symfony\Component\Process\Process;
 
 $toolRoot = dirname(__DIR__);
 
@@ -124,6 +127,64 @@ function printSummaryTable(string $title, array $counts): void
     echo "\n";
 }
 
+function detectPrimaryWorktree(string $headRoot): ?string
+{
+    $process = new Process(['git', 'worktree', 'list', '--porcelain'], $headRoot);
+    $process->run();
+    if (! $process->isSuccessful()) {
+        return null;
+    }
+
+    $realHead = realpath($headRoot) ?: $headRoot;
+    foreach (preg_split('/\R/', $process->getOutput()) ?: [] as $line) {
+        if (str_starts_with($line, 'worktree ')) {
+            $candidate = trim(substr($line, strlen('worktree ')));
+            $realCandidate = realpath($candidate) ?: $candidate;
+            if ($realCandidate !== '' && $realCandidate !== $realHead && is_dir($realCandidate)) {
+                return $realCandidate;
+            }
+            // The first entry is the primary worktree; if it matches head, we are not in a linked worktree.
+            return null;
+        }
+    }
+
+    return null;
+}
+
+function scanProjectAt(string $projectRoot, string $toolRoot, string $reportsDir, bool $noScan): ArchitectureGraph
+{
+    $reportPath = $reportsDir.'/graph.json';
+    if ($noScan && is_file($reportPath)) {
+        return ArchitectureGraph::loadJson($reportPath);
+    }
+
+    $autoloadPath = $projectRoot.'/vendor/autoload.php';
+    if (! is_file($autoloadPath)) {
+        fwrite(STDERR, "Error: {$autoloadPath} not found. Run `composer install` in {$projectRoot} or pass --base=<graph.json>.\n");
+        exit(1);
+    }
+
+    require_once $autoloadPath;
+
+    if (! class_exists(\PhpParser\ParserFactory::class) || ! method_exists(\PhpParser\ParserFactory::class, 'createForNewestSupportedVersion')) {
+        fwrite(STDERR, "Error: nikic/php-parser ^5.0 is required. Run `composer install` in {$toolRoot} or in {$projectRoot}.\n");
+        exit(1);
+    }
+
+    $app = require $projectRoot.'/bootstrap/app.php';
+    /** @var Kernel $kernel */
+    $kernel = $app->make(Kernel::class);
+    $kernel->bootstrap();
+
+    /** @var Router $router */
+    $router = $app->make(Router::class);
+    $scanner = new LaravelScanner($router, $projectRoot, $app->version());
+    $graph = $scanner->scan();
+    $scanner->writeReports($graph, $reportsDir);
+
+    return $graph;
+}
+
 $parsed = parseCliArgs($argv);
 $command = $parsed['command'];
 $positionals = $parsed['positionals'];
@@ -143,6 +204,7 @@ Commands:
   feature <name>             Isolate a feature/domain into terminal tree + SVG diagram
   impact <target>            Show direct & indirect reverse dependents of a target
   context <target>           Print compact Markdown context packet for AI design review
+  diff                       Compare architecture graphs across git worktrees or JSON reports
   watch                      Auto-rebuild on source changes + live-reload browser viewer
   view                       Start live viewer without file watching
   path                       Print the isolated output cache directory for this worktree
@@ -152,9 +214,14 @@ Common Options:
   --out=DIR                  Override output directory (defaults to ~/.cache/archlens/<slug>)
   --no-scan                  Reuse cached graph.json instead of rescanning
   --dot-only                 Only write .dot file without invoking Graphviz dot
+  --no-svg                   Alias for --dot-only on `diff`
+  --base=DIR|GRAPH.JSON      Base worktree or graph.json for `diff` (auto-detects primary worktree)
+  --head=DIR|GRAPH.JSON      Head worktree or graph.json for `diff` (defaults to current worktree)
+  --format=text|markdown|json Output format for `diff` (default: text)
+  --impact                   Include reverse-dependent impact analysis in `diff`
   --raw                      Include framework middleware/base Controller edges in diagrams
   --rankdir=LR|TB            Graphviz layout direction for `map` (default: LR)
-  --depth=N                  Traversal depth for `feature` (3) or `impact`/`context` (5)
+  --depth=N                  Traversal depth for `feature` (3) or `impact`/`context`/`diff` (5)
   --quickfix                 Format `impact` output for Neovim quickfix (file:line:col:msg)
   --port=PORT                Viewer HTTP port for `watch`/`view` (default: 5179, auto-bumps if busy)
   --feature=NAME             Extra feature diagram(s) to keep rebuilt during `watch`
@@ -162,6 +229,86 @@ Common Options:
 
 TXT;
     exit(0);
+}
+
+if ($command === 'diff') {
+    try {
+        $headArg = is_string($options['head'] ?? null) ? $options['head'] : (is_string($options['project'] ?? null) ? $options['project'] : null);
+        $baseArg = is_string($options['base'] ?? null) ? $options['base'] : null;
+        $format = strtolower(is_string($options['format'] ?? null) ? $options['format'] : 'text');
+        $noScan = isset($options['no-scan']);
+        $includeImpact = isset($options['impact']);
+        $depth = max(1, (int) (is_string($options['depth'] ?? null) ? $options['depth'] : 5));
+        $renderSvg = ! isset($options['dot-only']) && ! isset($options['no-svg']);
+
+        if (! in_array($format, ['text', 'markdown', 'json'], true)) {
+            fwrite(STDERR, "Error: Invalid --format='{$format}'. Expected text, markdown, or json.\n");
+            exit(1);
+        }
+
+        if ($headArg !== null && is_file($headArg)) {
+            $headGraph = ArchitectureGraph::loadJson($headArg);
+            $headOutputRoot = resolveOutputRoot(dirname(realpath($headArg) ?: $headArg), is_string($options['out'] ?? null) ? $options['out'] : null);
+            $headRoot = null;
+        } else {
+            $headRoot = resolveProjectRoot($headArg);
+            $headOutputRoot = resolveOutputRoot($headRoot, is_string($options['out'] ?? null) ? $options['out'] : null);
+            $headGraph = scanProjectAt($headRoot, $toolRoot, $headOutputRoot.'/reports', $noScan);
+        }
+
+        if ($baseArg === null) {
+            if ($headRoot === null) {
+                fwrite(STDERR, "Error: --base=<dir|graph.json> is required when --head is a JSON file.\n");
+                exit(1);
+            }
+            $baseArg = detectPrimaryWorktree($headRoot);
+            if ($baseArg === null) {
+                fwrite(STDERR, "Error: Could not auto-detect primary git worktree. Pass --base=<dir|graph.json>.\n");
+                exit(1);
+            }
+        }
+
+        if (is_file($baseArg)) {
+            $baseGraph = ArchitectureGraph::loadJson($baseArg);
+        } elseif (is_dir($baseArg)) {
+            $baseRoot = resolveProjectRoot($baseArg);
+            $baseOutputRoot = resolveOutputRoot($baseRoot, null);
+            $baseGraph = scanProjectAt($baseRoot, $toolRoot, $baseOutputRoot.'/reports', $noScan);
+        } else {
+            fwrite(STDERR, "Error: Base path not found: {$baseArg}\n");
+            exit(1);
+        }
+
+        $diff = GraphDiff::compute($baseGraph, $headGraph, $includeImpact, $depth);
+        $diff->saveJson($headOutputRoot.'/reports/diff.json');
+
+        $diffRenderer = new DiffRenderer;
+        $dotResult = $diffRenderer->writeFiles(
+            $diff,
+            $baseGraph,
+            $headGraph,
+            $headOutputRoot.'/graphs/diff.dot',
+            'Architecture Diff',
+            $renderSvg,
+            $headRoot !== null ? basename($headRoot) : null,
+        );
+
+        if ($dotResult['svg_error'] !== null) {
+            fwrite(STDERR, "Warning: {$dotResult['svg_error']}\n");
+        }
+
+        if ($format === 'json') {
+            echo $diff->toJson()."\n";
+        } elseif ($format === 'markdown') {
+            echo $diffRenderer->renderMarkdown($diff)."\n";
+        } else {
+            echo $diffRenderer->renderText($diff)."\n";
+        }
+        exit(0);
+    } catch (Throwable $e) {
+        fwrite(STDERR, "Error: {$e->getMessage()}\n");
+        exit(1);
+    }
 }
 
 $projectRoot = resolveProjectRoot(is_string($options['project'] ?? null) ? $options['project'] : null);
