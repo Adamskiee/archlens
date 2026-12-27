@@ -8,7 +8,9 @@ use ArchLens\Adapters\Laravel\LaravelScanner;
 use ArchLens\Adapters\Laravel\MigrationVisitor;
 use ArchLens\Adapters\Laravel\PhpClassVisitor;
 use ArchLens\Core\ArchitectureGraph;
+use ArchLens\Core\DotRenderer;
 use ArchLens\Core\TerminalTreeRenderer;
+use ArchLens\Core\ViewerRenderer;
 use Illuminate\Routing\Route;
 use Illuminate\Routing\RouteCollection;
 use Illuminate\Routing\Router;
@@ -358,6 +360,77 @@ PHP;
             @rmdir($tmpDir.'/app');
             @rmdir($tmpDir.'/database/migrations');
             @rmdir($tmpDir.'/database');
+            @rmdir($tmpDir);
+        }
+    }
+
+    public function test_atomic_writes_produce_valid_output_without_temp_files(): void
+    {
+        $tmpDir = sys_get_temp_dir().'/archlens-atomic-'.uniqid('', true);
+        mkdir($tmpDir, 0755, true);
+
+        try {
+            $graph = new ArchitectureGraph;
+            $graph->addNode('class:App\Models\Item', 'Item', 'model', 'App\Models\Item', 'app/Models/Item.php', 5);
+
+            $jsonPath = $tmpDir.'/graph.json';
+            $graph->saveJson($jsonPath);
+            $this->assertFileExists($jsonPath);
+            $loaded = ArchitectureGraph::loadJson($jsonPath);
+            $this->assertTrue($loaded->hasNode('class:App\Models\Item'));
+
+            $dotPath = $tmpDir.'/complete.dot';
+            $dotResult = (new DotRenderer)->writeFiles(
+                graph: $graph,
+                dotPath: $dotPath,
+                title: 'Atomic Test',
+                renderSvg: false,
+            );
+            $this->assertSame($dotPath, $dotResult['dot']);
+            $this->assertFileExists($dotPath);
+            $this->assertStringContainsString('digraph ArchLens', (string) file_get_contents($dotPath));
+
+            $viewerResult = (new ViewerRenderer)->writeViewer($tmpDir, 'Atomic Test');
+            $this->assertFileExists($viewerResult['manifest']);
+            $this->assertFileExists($viewerResult['index']);
+            $manifest = json_decode((string) file_get_contents($viewerResult['manifest']), true);
+            $this->assertIsArray($manifest);
+            $this->assertSame('Atomic Test', $manifest['app']);
+
+            $leftovers = glob($tmpDir.'/.archlens-*') ?: [];
+            $this->assertSame([], $leftovers);
+        } finally {
+            foreach (glob($tmpDir.'/*') ?: [] as $file) {
+                @unlink($file);
+            }
+            foreach (glob($tmpDir.'/.archlens-*') ?: [] as $file) {
+                @unlink($file);
+            }
+            @rmdir($tmpDir);
+        }
+    }
+
+    public function test_viewer_html_includes_svg_sanitization_and_safe_nvim_quoting(): void
+    {
+        $tmpDir = sys_get_temp_dir().'/archlens-viewer-'.uniqid('', true);
+        mkdir($tmpDir, 0755, true);
+
+        try {
+            $result = (new ViewerRenderer)->writeViewer($tmpDir, 'Security Test');
+            $html = (string) file_get_contents($result['index']);
+
+            $this->assertStringContainsString('new DOMParser()', $html);
+            $this->assertStringContainsString("'image/svg+xml'", $html);
+            $this->assertStringContainsString("querySelectorAll('script, foreignObject')", $html);
+            $this->assertStringContainsString("name.startsWith('on')", $html);
+            $this->assertStringContainsString("value.startsWith('javascript:')", $html);
+            $this->assertStringContainsString("lastIndexOf(':')", $html);
+            $this->assertStringContainsString("replace(/'/g, \"'\\\\''\")", $html);
+            $this->assertStringContainsString('shellQuote(file)', $html);
+        } finally {
+            foreach (glob($tmpDir.'/*') ?: [] as $file) {
+                @unlink($file);
+            }
             @rmdir($tmpDir);
         }
     }

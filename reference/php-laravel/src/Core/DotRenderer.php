@@ -120,7 +120,21 @@ class DotRenderer
             throw new RuntimeException("Unable to create graphs directory: {$dir}");
         }
 
-        file_put_contents($dotPath, $this->render($graph, $title, $rankdir, $clean, $groupByDomain));
+        $dotContent = $this->render($graph, $title, $rankdir, $clean, $groupByDomain);
+        $tmp = tempnam($dir, '.archlens-');
+        if ($tmp === false) {
+            throw new RuntimeException("Unable to create temporary file in: {$dir}");
+        }
+
+        if (file_put_contents($tmp, $dotContent) === false) {
+            @unlink($tmp);
+            throw new RuntimeException("Failed to write temporary DOT file: {$tmp}");
+        }
+
+        if (! rename($tmp, $dotPath)) {
+            @unlink($tmp);
+            throw new RuntimeException("Failed to replace DOT file: {$dotPath}");
+        }
 
         if (! $renderSvg) {
             return ['dot' => $dotPath, 'svg' => null, 'svg_error' => null];
