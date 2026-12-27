@@ -150,10 +150,13 @@ fn confidence_to_str(confidence: Confidence) -> &'static str {
     }
 }
 
-fn confidence_from_str(raw: &str) -> Confidence {
+fn confidence_from_str(raw: &str) -> Result<Confidence, StoreError> {
     match raw {
-        "inferred" => Confidence::Inferred,
-        _ => Confidence::Detected,
+        "detected" => Ok(Confidence::Detected),
+        "inferred" => Ok(Confidence::Inferred),
+        other => Err(StoreError::Serialization {
+            message: format!("unknown confidence value: {other}"),
+        }),
     }
 }
 
@@ -164,11 +167,23 @@ fn severity_to_str(severity: DiagnosticSeverity) -> &'static str {
     }
 }
 
-fn severity_from_str(raw: &str) -> DiagnosticSeverity {
+fn severity_from_str(raw: &str) -> Result<DiagnosticSeverity, StoreError> {
     match raw {
-        "error" => DiagnosticSeverity::Error,
-        _ => DiagnosticSeverity::Warning,
+        "warning" => Ok(DiagnosticSeverity::Warning),
+        "error" => Ok(DiagnosticSeverity::Error),
+        other => Err(StoreError::Serialization {
+            message: format!("unknown diagnostic severity: {other}"),
+        }),
     }
+}
+
+fn parse_line_number(line: Option<i64>) -> Result<Option<u32>, StoreError> {
+    line.map(|v| {
+        u32::try_from(v).map_err(|_| StoreError::Serialization {
+            message: format!("invalid line number: {v}"),
+        })
+    })
+    .transpose()
 }
 
 impl GraphStore {
@@ -326,9 +341,11 @@ impl GraphStore {
     /// Loads the materialized `ArchGraph` from the `nodes` and `edges` tables.
     pub fn load_graph(&self) -> Result<ArchGraph, StoreError> {
         let mut graph = ArchGraph::new();
+        // Deferred read-only transaction pins both SELECTs to the same WAL snapshot.
+        let tx = self.conn.unchecked_transaction()?;
 
         {
-            let mut stmt = self.conn.prepare(
+            let mut stmt = tx.prepare(
                 "SELECT id, label, layer, domain, file, line, signals_json
                  FROM nodes
                  ORDER BY id ASC",
@@ -344,15 +361,17 @@ impl GraphStore {
                         layer: Layer::from_raw(layer_raw),
                         domain: row.get(3)?,
                         file: row.get(4)?,
-                        line: line.map(|v| v as u32),
+                        line: None,
                         signals: RuntimeSignals::default(),
                     },
+                    line,
                     signals_json,
                 ))
             })?;
 
             for row in rows {
-                let (mut node, signals_json) = row?;
+                let (mut node, line, signals_json) = row?;
+                node.line = parse_line_number(line)?;
                 node.signals = serde_json::from_str(&signals_json).map_err(|err| {
                     StoreError::Serialization {
                         message: err.to_string(),
@@ -363,31 +382,40 @@ impl GraphStore {
         }
 
         {
-            let mut stmt = self.conn.prepare(
+            let mut stmt = tx.prepare(
                 "SELECT from_id, to_id, kind, confidence, label, from_method, file, line
-                 FROM edges",
+                 FROM edges
+                 ORDER BY rowid ASC",
             )?;
             let rows = stmt.query_map([], |row| {
                 let kind_raw: String = row.get(2)?;
                 let conf_raw: String = row.get(3)?;
                 let line: Option<i64> = row.get(7)?;
-                Ok(Edge {
-                    from: row.get(0)?,
-                    to: row.get(1)?,
-                    kind: EdgeKind::from_raw(kind_raw),
-                    confidence: confidence_from_str(&conf_raw),
-                    label: row.get(4)?,
-                    from_method: row.get(5)?,
-                    file: row.get(6)?,
-                    line: line.map(|v| v as u32),
-                })
+                Ok((
+                    Edge {
+                        from: row.get(0)?,
+                        to: row.get(1)?,
+                        kind: EdgeKind::from_raw(kind_raw),
+                        confidence: Confidence::Detected,
+                        label: row.get(4)?,
+                        from_method: row.get(5)?,
+                        file: row.get(6)?,
+                        line: None,
+                    },
+                    conf_raw,
+                    line,
+                ))
             })?;
 
             for row in rows {
-                graph.add_edge(row?);
+                let (mut edge, conf_raw, line) = row?;
+                edge.confidence = confidence_from_str(&conf_raw)?;
+                edge.line = parse_line_number(line)?;
+                graph.add_edge(edge);
             }
         }
 
+        drop(tx);
         Ok(graph)
     }
 
@@ -399,18 +427,23 @@ impl GraphStore {
              ORDER BY id ASC",
         )?;
         let rows = stmt.query_map([], |row| {
-            let sev_raw: String = row.get(0)?;
-            Ok(ScanDiagnostic {
-                severity: severity_from_str(&sev_raw),
-                adapter: row.get(1)?,
-                path: row.get(2)?,
-                message: row.get(3)?,
-            })
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, Option<String>>(2)?,
+                row.get::<_, String>(3)?,
+            ))
         })?;
 
         let mut out = Vec::new();
         for row in rows {
-            out.push(row?);
+            let (sev_raw, adapter, path, message) = row?;
+            out.push(ScanDiagnostic {
+                severity: severity_from_str(&sev_raw)?,
+                adapter,
+                path,
+                message,
+            });
         }
         Ok(out)
     }
@@ -495,12 +528,16 @@ fn upsert_facts(tx: &rusqlite::Transaction<'_>, facts: &[FileFacts]) -> Result<(
     )?;
     for fact in facts {
         let normalized_path = normalize_posix_path(&fact.path);
-        let mut normalized_fact = fact.clone();
-        normalized_fact.path = normalized_path.clone();
-        let json =
-            serde_json::to_string(&normalized_fact).map_err(|err| StoreError::Serialization {
-                message: err.to_string(),
-            })?;
+        let json = if normalized_path != fact.path {
+            let mut normalized_fact = fact.clone();
+            normalized_fact.path = normalized_path.clone();
+            serde_json::to_string(&normalized_fact)
+        } else {
+            serde_json::to_string(fact)
+        }
+        .map_err(|err| StoreError::Serialization {
+            message: err.to_string(),
+        })?;
         stmt.execute(params![
             fact.adapter,
             normalized_path,
@@ -724,9 +761,19 @@ mod tests {
 
     #[test]
     fn open_for_worktree_records_canonical_worktree_root() {
+        struct CacheDirGuard(Option<PathBuf>);
+        impl Drop for CacheDirGuard {
+            fn drop(&mut self) {
+                if let Some(dir) = &self.0 {
+                    let _ = fs::remove_dir_all(dir);
+                }
+            }
+        }
+
         let wt = TempDir::new("open-worktree");
         let canonical = fs::canonicalize(&wt.path).expect("canonicalize");
         let expected_db = default_cache_path(&wt.path).expect("expected db path");
+        let _cache_guard = CacheDirGuard(expected_db.parent().map(Path::to_path_buf));
 
         let store = GraphStore::open_for_worktree(&wt.path).expect("open_for_worktree");
         assert_eq!(store.db_path(), expected_db.as_path());
@@ -740,11 +787,6 @@ mod tests {
             )
             .expect("query worktree_root");
         assert_eq!(recorded_root, canonical.to_string_lossy());
-
-        drop(store);
-        if let Some(cache_dir) = expected_db.parent() {
-            let _ = fs::remove_dir_all(cache_dir);
-        }
     }
 
     fn make_node(id: &str, label: &str, layer: Layer, file: &str) -> Node {
@@ -1150,5 +1192,73 @@ mod tests {
             .list_cached_hashes("php")
             .expect("list after remove")
             .is_empty());
+    }
+
+    #[test]
+    fn load_graph_and_diagnostics_reject_corrupt_enums_and_line_numbers() {
+        let temp = TempDir::new("corrupt-decoding");
+        let db_path = temp.path.join("graph.db");
+        let store = GraphStore::open(&db_path).expect("open store");
+
+        store
+            .conn
+            .execute(
+                "INSERT INTO nodes (id, label, layer, domain, file, line, signals_json)
+                 VALUES ('n1', 'N1', 'service', NULL, 'a.php', -1, '{}')",
+                [],
+            )
+            .expect("insert negative node line");
+        assert!(matches!(
+            store.load_graph(),
+            Err(StoreError::Serialization { .. })
+        ));
+
+        store
+            .conn
+            .execute("UPDATE nodes SET line = 4294967296 WHERE id = 'n1'", [])
+            .expect("update overflow node line");
+        assert!(matches!(
+            store.load_graph(),
+            Err(StoreError::Serialization { .. })
+        ));
+
+        store
+            .conn
+            .execute("UPDATE nodes SET line = 10 WHERE id = 'n1'", [])
+            .expect("fix node line");
+        store
+            .conn
+            .execute(
+                "INSERT INTO edges (from_id, to_id, kind, confidence, label, from_method, file, line)
+                 VALUES ('n1', 'n1', 'calls', 'bogus', NULL, NULL, 'a.php', 10)",
+                [],
+            )
+            .expect("insert unknown confidence");
+        assert!(matches!(
+            store.load_graph(),
+            Err(StoreError::Serialization { .. })
+        ));
+
+        store
+            .conn
+            .execute("UPDATE edges SET confidence = 'detected', line = -5", [])
+            .expect("set negative edge line");
+        assert!(matches!(
+            store.load_graph(),
+            Err(StoreError::Serialization { .. })
+        ));
+
+        store
+            .conn
+            .execute(
+                "INSERT INTO diagnostics (severity, adapter, path, message)
+                 VALUES ('fatal', 'php', NULL, 'bad')",
+                [],
+            )
+            .expect("insert unknown severity");
+        assert!(matches!(
+            store.load_diagnostics(),
+            Err(StoreError::Serialization { .. })
+        ));
     }
 }
