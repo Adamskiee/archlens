@@ -26,6 +26,9 @@ class LaravelScanner implements ScannerInterface
     /** @var array<string, PhpClassVisitor> */
     private array $routeFileCache = [];
 
+    /** @var list<string> */
+    private array $warnings = [];
+
     public function __construct(
         private readonly Router $router,
         private readonly string $projectRoot,
@@ -53,6 +56,14 @@ class LaravelScanner implements ScannerInterface
         return ['app', 'routes', 'database/migrations'];
     }
 
+    /**
+     * @return list<string>
+     */
+    public function warnings(): array
+    {
+        return $this->warnings;
+    }
+
     public function scan(): ArchitectureGraph
     {
         $graph = new ArchitectureGraph;
@@ -65,6 +76,7 @@ class LaravelScanner implements ScannerInterface
         ]);
 
         $this->routeFileCache = [];
+        $this->warnings = [];
 
         $scannedClasses = $this->scanAppPhpFiles($graph);
         $this->scanMigrations($graph);
@@ -164,14 +176,18 @@ class LaravelScanner implements ScannerInterface
 
         foreach ($this->findPhpFiles($migrationsPath) as $absolutePath) {
             $relativePath = $this->relativePath($absolutePath);
-            $code = file_get_contents($absolutePath);
+            $code = @file_get_contents($absolutePath);
             if ($code === false) {
+                $this->warnings[] = "Failed to read migration file: {$relativePath}";
+
                 continue;
             }
 
             try {
                 $stmts = $this->parser->parse($code);
-            } catch (PhpParserError) {
+            } catch (PhpParserError $e) {
+                $this->warnings[] = "Failed to parse migration file {$relativePath}: {$e->getMessage()}";
+
                 continue;
             }
 
@@ -279,7 +295,11 @@ class LaravelScanner implements ScannerInterface
 
             $methods = array_values(array_diff($route->methods(), ['HEAD']));
             $methodLabel = implode('|', $methods !== [] ? $methods : $route->methods());
-            $routeId = "route:{$methodLabel} {$uri}";
+            $domainName = $route->getDomain();
+            $routeKey = $domainName !== null && $domainName !== ''
+                ? "{$domainName}{$uri}"
+                : $uri;
+            $routeId = "route:{$methodLabel} {$routeKey}";
             $routeName = $route->getName();
             $actionName = $route->getActionName();
             $uses = $route->getAction()['uses'] ?? null;
@@ -314,7 +334,7 @@ class LaravelScanner implements ScannerInterface
 
             $graph->addNode(
                 id: $routeId,
-                label: $routeName ? "{$methodLabel} {$uri} ({$routeName})" : "{$methodLabel} {$uri}",
+                label: $routeName ? "{$methodLabel} {$routeKey} ({$routeName})" : "{$methodLabel} {$routeKey}",
                 layer: 'route',
                 file: $routeFile,
                 line: $routeLine,
@@ -322,6 +342,7 @@ class LaravelScanner implements ScannerInterface
                 meta: [
                     'methods' => $methods,
                     'uri' => $uri,
+                    'domain' => $domainName,
                     'name' => $routeName,
                     'action' => $actionName,
                     'middleware' => $route->gatherMiddleware(),
@@ -690,14 +711,19 @@ class LaravelScanner implements ScannerInterface
 
     private function parsePhpFile(string $absolutePath): ?PhpClassVisitor
     {
-        $code = file_get_contents($absolutePath);
+        $relativePath = $this->relativePath($absolutePath);
+        $code = @file_get_contents($absolutePath);
         if ($code === false) {
+            $this->warnings[] = "Failed to read PHP file: {$relativePath}";
+
             return null;
         }
 
         try {
             $stmts = $this->parser->parse($code);
-        } catch (PhpParserError) {
+        } catch (PhpParserError $e) {
+            $this->warnings[] = "Failed to parse PHP file {$relativePath}: {$e->getMessage()}";
+
             return null;
         }
 

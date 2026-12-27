@@ -51,6 +51,16 @@ class PhpClassVisitor extends NodeVisitorAbstract
 
     private const USER_CAN_METHODS = ['can', 'cannot', 'cant'];
 
+    private const FACADE_ALIASES = [
+        'DB' => 'Illuminate\Support\Facades\DB',
+        'Gate' => 'Illuminate\Support\Facades\Gate',
+        'Event' => 'Illuminate\Support\Facades\Event',
+        'View' => 'Illuminate\Support\Facades\View',
+        'Redirect' => 'Illuminate\Support\Facades\Redirect',
+        'URL' => 'Illuminate\Support\Facades\URL',
+        'Schema' => 'Illuminate\Support\Facades\Schema',
+    ];
+
     /** @var list<array{fqcn: string, short_name: string, kind: string, line: int, extends: ?string, implements: list<string>, traits: list<string>, methods: list<string>, table: ?string, signals: array<string, mixed>}> */
     public array $classes = [];
 
@@ -81,6 +91,11 @@ class PhpClassVisitor extends NodeVisitorAbstract
     /** @var array<string, string> */
     private array $currentMethodVarTypes = [];
 
+    /** @var list<array{fqcn: string, index: int}> */
+    private array $classStack = [];
+
+    private int $anonymousClassDepth = 0;
+
     private ?string $currentClass = null;
 
     private ?int $currentClassIndex = null;
@@ -100,7 +115,13 @@ class PhpClassVisitor extends NodeVisitorAbstract
             return null;
         }
 
-        if ($node instanceof ClassLike && $node->namespacedName !== null) {
+        if ($node instanceof ClassLike) {
+            if ($node->namespacedName === null) {
+                $this->anonymousClassDepth++;
+
+                return null;
+            }
+
             $fqcn = $node->namespacedName->toString();
             $kind = match (true) {
                 $node instanceof Interface_ => 'interface',
@@ -158,8 +179,10 @@ class PhpClassVisitor extends NodeVisitorAbstract
                 ],
             ];
 
+            $index = array_key_last($this->classes);
+            $this->classStack[] = ['fqcn' => $fqcn, 'index' => $index];
             $this->currentClass = $fqcn;
-            $this->currentClassIndex = array_key_last($this->classes);
+            $this->currentClassIndex = $index;
 
             foreach ($node->attrGroups as $attrGroup) {
                 foreach ($attrGroup->attrs as $attr) {
@@ -187,7 +210,7 @@ class PhpClassVisitor extends NodeVisitorAbstract
             return null;
         }
 
-        if ($node instanceof TraitUse && $this->currentClass !== null && $this->currentClassIndex !== null) {
+        if ($node instanceof TraitUse && $this->anonymousClassDepth === 0 && $this->currentClass !== null && $this->currentClassIndex !== null) {
             foreach ($node->traits as $trait) {
                 $traitName = $trait->toString();
                 $this->classes[$this->currentClassIndex]['traits'][] = $traitName;
@@ -197,7 +220,7 @@ class PhpClassVisitor extends NodeVisitorAbstract
             return null;
         }
 
-        if ($node instanceof Property && $this->currentClass !== null) {
+        if ($node instanceof Property && $this->anonymousClassDepth === 0 && $this->currentClass !== null) {
             $this->extractTypeReferences($node->type, $node->getStartLine());
 
             if ($this->currentClassIndex !== null) {
@@ -220,7 +243,7 @@ class PhpClassVisitor extends NodeVisitorAbstract
             return null;
         }
 
-        if ($node instanceof ClassMethod && $this->currentClass !== null) {
+        if ($node instanceof ClassMethod && $this->anonymousClassDepth === 0 && $this->currentClass !== null) {
             $methodName = $node->name->toString();
             $this->currentMethod = $methodName;
             $this->currentMethodVarTypes = [];
@@ -284,12 +307,18 @@ class PhpClassVisitor extends NodeVisitorAbstract
 
     public function leaveNode(Node $node): null
     {
-        if ($node instanceof ClassMethod) {
+        if ($node instanceof ClassMethod && $this->anonymousClassDepth === 0) {
             $this->currentMethod = null;
             $this->currentMethodVarTypes = [];
         } elseif ($node instanceof ClassLike) {
-            $this->currentClass = null;
-            $this->currentClassIndex = null;
+            if ($this->anonymousClassDepth > 0) {
+                $this->anonymousClassDepth--;
+            } else {
+                array_pop($this->classStack);
+                $top = $this->classStack === [] ? null : $this->classStack[array_key_last($this->classStack)];
+                $this->currentClass = $top['fqcn'] ?? null;
+                $this->currentClassIndex = $top['index'] ?? null;
+            }
         }
 
         return null;
@@ -323,6 +352,7 @@ class PhpClassVisitor extends NodeVisitorAbstract
     private function inspectStaticCallForLaravelPatterns(string $targetClass, ?string $methodName, StaticCall $node): void
     {
         $normalizedTarget = ltrim($targetClass, '\\');
+        $normalizedTarget = self::FACADE_ALIASES[$normalizedTarget] ?? $normalizedTarget;
 
         if ($this->currentClassIndex !== null && $normalizedTarget === 'Illuminate\Support\Facades\DB') {
             if ($methodName === 'transaction') {

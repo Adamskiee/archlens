@@ -4,9 +4,14 @@ declare(strict_types=1);
 
 namespace ArchLens\Tests;
 
+use ArchLens\Adapters\Laravel\LaravelScanner;
+use ArchLens\Adapters\Laravel\MigrationVisitor;
 use ArchLens\Adapters\Laravel\PhpClassVisitor;
 use ArchLens\Core\ArchitectureGraph;
 use ArchLens\Core\TerminalTreeRenderer;
+use Illuminate\Routing\Route;
+use Illuminate\Routing\RouteCollection;
+use Illuminate\Routing\Router;
 use PhpParser\NodeTraverser;
 use PhpParser\NodeVisitor\NameResolver;
 use PhpParser\ParserFactory;
@@ -186,6 +191,177 @@ PHP;
         $this->assertStringContainsString('## Manual Verification Reminders', $markdown);
     }
 
+    public function test_context_renderer_omits_trailing_colon_when_line_is_null(): void
+    {
+        $graph = new ArchitectureGraph;
+        $graph->addNode('class:App\Models\Item', 'Item', 'model', 'App\Models\Item', 'app/Models/Item.php', null);
+
+        $markdown = implode("\n", (new TerminalTreeRenderer)->renderContext($graph, ['class:App\Models\Item'], []));
+
+        $this->assertStringContainsString('- **File:** `app/Models/Item.php`', $markdown);
+        $this->assertStringNotContainsString('app/Models/Item.php:`', $markdown);
+    }
+
+    public function test_php_class_visitor_preserves_enclosing_class_around_anonymous_class(): void
+    {
+        $code = <<<'PHP'
+<?php
+namespace App\Services;
+
+use App\Models\Item;
+use App\Support\Helper;
+use Illuminate\Support\Facades\Gate;
+
+class OrderService
+{
+    public function process(Item $item): void
+    {
+        $anon = new class {
+            public function helperMethod(): void {}
+        };
+
+        Gate::authorize('update', $item);
+    }
+
+    public function after(Helper $helper): void {}
+}
+PHP;
+
+        $visitor = $this->parseCode($code);
+
+        $this->assertCount(1, $visitor->classes);
+        $this->assertSame('App\Services\OrderService', $visitor->classes[0]['fqcn']);
+        $this->assertSame(['process', 'after'], $visitor->classes[0]['methods']);
+
+        $this->assertCount(1, $visitor->policyReferences);
+        $this->assertSame('App\Services\OrderService', $visitor->policyReferences[0]['from_fqcn']);
+        $this->assertSame('process', $visitor->policyReferences[0]['from_method']);
+        $this->assertSame('update', $visitor->policyReferences[0]['ability']);
+
+        $helperRefs = array_values(array_filter(
+            $visitor->classReferences,
+            static fn (array $ref): bool => $ref['to_fqcn'] === 'App\Support\Helper' && $ref['kind'] === 'type_hint',
+        ));
+        $this->assertCount(1, $helperRefs);
+        $this->assertSame('App\Services\OrderService', $helperRefs[0]['from_fqcn']);
+        $this->assertSame('after', $helperRefs[0]['from_method']);
+    }
+
+    public function test_php_class_visitor_handles_root_facade_aliases(): void
+    {
+        $code = <<<'PHP'
+<?php
+namespace App\Actions;
+
+use App\Events\OrderPlaced;
+use App\Models\Order;
+
+class PlaceOrderAction
+{
+    public function execute(Order $order): void
+    {
+        \Gate::authorize('create', $order);
+        \DB::transaction(function () use ($order): void {
+            \DB::afterCommit(fn () => \Event::dispatch(new OrderPlaced($order)));
+        });
+        \View::make('orders.show');
+        \Redirect::route('orders.index');
+        \URL::route('orders.show');
+    }
+}
+PHP;
+
+        $visitor = $this->parseCode($code);
+        $signals = $visitor->classes[0]['signals'];
+
+        $this->assertTrue($signals['uses_transaction']);
+        $this->assertTrue($signals['uses_after_commit']);
+        $this->assertCount(1, $visitor->policyReferences);
+        $this->assertSame('create', $visitor->policyReferences[0]['ability']);
+        $this->assertCount(1, $visitor->eventReferences);
+        $this->assertSame('App\Events\OrderPlaced', $visitor->eventReferences[0]['event_fqcn']);
+        $this->assertCount(1, $visitor->viewReferences);
+        $this->assertSame('orders.show', $visitor->viewReferences[0]['name']);
+        $this->assertCount(2, $visitor->routeReferences);
+        $this->assertSame(['orders.index', 'orders.show'], array_column($visitor->routeReferences, 'route_name'));
+    }
+
+    public function test_migration_visitor_extracts_foreign_keys_across_nested_closures(): void
+    {
+        require_once __DIR__.'/fixtures/laravel_stubs.php';
+
+        $code = <<<'PHP'
+<?php
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class {
+    public function up(): void
+    {
+        Schema::create('orders', function (Blueprint $table): void {
+            $table->id();
+            $table->after('id', function (Blueprint $table): void {
+                $table->string('code');
+            });
+            $table->foreignId('user_id')->constrained('users');
+            $table->foreign('account_id')->references('id')->on('accounts');
+        });
+    }
+};
+PHP;
+
+        $visitor = $this->parseMigration($code);
+
+        $this->assertArrayHasKey('orders', $visitor->tables);
+        $this->assertCount(2, $visitor->foreignKeys);
+        $this->assertSame('orders', $visitor->foreignKeys[0]['from_table']);
+        $this->assertSame('users', $visitor->foreignKeys[0]['to_table']);
+        $this->assertSame('user_id', $visitor->foreignKeys[0]['column']);
+        $this->assertSame('detected', $visitor->foreignKeys[0]['confidence']);
+        $this->assertSame('orders', $visitor->foreignKeys[1]['from_table']);
+        $this->assertSame('accounts', $visitor->foreignKeys[1]['to_table']);
+        $this->assertSame('account_id', $visitor->foreignKeys[1]['column']);
+    }
+
+    public function test_laravel_scanner_collects_parse_warnings_and_disambiguates_subdomain_routes(): void
+    {
+        require_once __DIR__.'/fixtures/laravel_stubs.php';
+
+        $tmpDir = sys_get_temp_dir().'/archlens-scanner-test-'.uniqid();
+        mkdir($tmpDir.'/app', 0755, true);
+        mkdir($tmpDir.'/database/migrations', 0755, true);
+
+        file_put_contents($tmpDir.'/app/Broken.php', "<?php\nclass Broken {");
+        file_put_contents($tmpDir.'/database/migrations/2026_01_01_broken.php', "<?php\nSchema::create(");
+
+        $router = new Router(new RouteCollection([
+            new Route(['GET', 'HEAD'], 'dashboard', 'admin.example.com', 'admin.dashboard'),
+            new Route(['GET', 'HEAD'], 'dashboard', 'app.example.com', 'app.dashboard'),
+            new Route(['GET', 'HEAD'], 'health', null, 'health'),
+        ]));
+
+        try {
+            $scanner = new LaravelScanner($router, $tmpDir);
+            $graph = $scanner->scan();
+
+            $warnings = $scanner->warnings();
+            $this->assertCount(2, $warnings);
+            $this->assertStringContainsString('app/Broken.php', $warnings[0]);
+            $this->assertStringContainsString('database/migrations/2026_01_01_broken.php', $warnings[1]);
+
+            $this->assertTrue($graph->hasNode('route:GET admin.example.com/dashboard'));
+            $this->assertTrue($graph->hasNode('route:GET app.example.com/dashboard'));
+            $this->assertTrue($graph->hasNode('route:GET /health'));
+        } finally {
+            @unlink($tmpDir.'/app/Broken.php');
+            @unlink($tmpDir.'/database/migrations/2026_01_01_broken.php');
+            @rmdir($tmpDir.'/app');
+            @rmdir($tmpDir.'/database/migrations');
+            @rmdir($tmpDir.'/database');
+            @rmdir($tmpDir);
+        }
+    }
+
     private function parseCode(string $code): PhpClassVisitor
     {
         $parser = (new ParserFactory)->createForNewestSupportedVersion();
@@ -194,6 +370,19 @@ PHP;
 
         $stmts = (new NodeTraverser(new NameResolver))->traverse($stmts);
         $visitor = new PhpClassVisitor;
+        (new NodeTraverser($visitor))->traverse($stmts);
+
+        return $visitor;
+    }
+
+    private function parseMigration(string $code): MigrationVisitor
+    {
+        $parser = (new ParserFactory)->createForNewestSupportedVersion();
+        $stmts = $parser->parse($code);
+        $this->assertNotNull($stmts);
+
+        $stmts = (new NodeTraverser(new NameResolver))->traverse($stmts);
+        $visitor = new MigrationVisitor;
         (new NodeTraverser($visitor))->traverse($stmts);
 
         return $visitor;

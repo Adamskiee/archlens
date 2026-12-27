@@ -26,6 +26,11 @@ spl_autoload_register(static function (string $class) use ($toolRoot): void {
     }
 });
 
+$toolAutoload = $toolRoot.'/vendor/autoload.php';
+if (is_file($toolAutoload)) {
+    require_once $toolAutoload;
+}
+
 /**
  * @param  list<string>  $argv
  * @return array{command: string, positionals: list<string>, options: array<string, string|bool>}
@@ -169,6 +174,11 @@ if (! is_file($autoloadPath)) {
 }
 
 require_once $autoloadPath;
+
+if (! class_exists(\PhpParser\ParserFactory::class) || ! method_exists(\PhpParser\ParserFactory::class, 'createForNewestSupportedVersion')) {
+    fwrite(STDERR, "Error: nikic/php-parser ^5.0 is required. Run `composer install` in {$toolRoot} or in {$projectRoot}.\n");
+    exit(1);
+}
 
 $app = require $projectRoot.'/bootstrap/app.php';
 /** @var Kernel $kernel */

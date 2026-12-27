@@ -29,7 +29,7 @@ class MigrationVisitor extends NodeVisitorAbstract
      */
     public array $foreignKeys = [];
 
-    /** @var list<string> */
+    /** @var list<array{table: string, closure_id: int}> */
     private array $tableStack = [];
 
     public function enterNode(Node $node): null
@@ -53,7 +53,13 @@ class MigrationVisitor extends NodeVisitorAbstract
                         ];
                     }
 
-                    $this->tableStack[] = $tableName;
+                    $secondArg = $node->args[1]->value ?? null;
+                    if ($secondArg instanceof Closure) {
+                        $this->tableStack[] = [
+                            'table' => $tableName,
+                            'closure_id' => spl_object_id($secondArg),
+                        ];
+                    }
                 }
             }
         }
@@ -68,7 +74,10 @@ class MigrationVisitor extends NodeVisitorAbstract
     public function leaveNode(Node $node): null
     {
         if ($node instanceof Closure && $this->tableStack !== []) {
-            array_pop($this->tableStack);
+            $top = $this->tableStack[array_key_last($this->tableStack)];
+            if ($top['closure_id'] === spl_object_id($node)) {
+                array_pop($this->tableStack);
+            }
         }
 
         return null;
@@ -80,7 +89,7 @@ class MigrationVisitor extends NodeVisitorAbstract
             return null;
         }
 
-        return $this->tableStack[array_key_last($this->tableStack)];
+        return $this->tableStack[array_key_last($this->tableStack)]['table'];
     }
 
     private function inspectBlueprintCall(MethodCall $node, string $table): void

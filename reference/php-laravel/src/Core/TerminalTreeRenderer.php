@@ -177,7 +177,8 @@ class TerminalTreeRenderer
 
             $lines[] = "## Target: `{$node['label']}` ({$node['layer']})";
             if ($node['file']) {
-                $lines[] = "- **File:** `{$node['file']}:{$node['line']}`";
+                $fileLocation = $node['line'] !== null ? "{$node['file']}:{$node['line']}" : $node['file'];
+                $lines[] = "- **File:** `{$fileLocation}`";
             }
 
             $signals = is_array($node['meta']['signals'] ?? null) ? $node['meta']['signals'] : [];
