@@ -1,0 +1,8 @@
+/target/
+/reference/php-laravel/vendor/
+/reference/php-laravel/.phpunit.cache/
+.phpunit.result.cache
+/apps/desktop/node_modules/
+/apps/desktop/dist/
+.DS_Store
+*.log

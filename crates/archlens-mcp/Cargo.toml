@@ -1,0 +1,10 @@
+[package]
+name = "archlens-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Model Context Protocol server exposing ArchLens graphs to AI coding agents."
+
+[dependencies]
+archlens-core = { path = "../archlens-core" }

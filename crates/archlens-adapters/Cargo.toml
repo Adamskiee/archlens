@@ -1,0 +1,10 @@
+[package]
+name = "archlens-adapters"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Language and framework scanner adapters emitting ArchLens Graph IR."
+
+[dependencies]
+archlens-core = { path = "../archlens-core" }

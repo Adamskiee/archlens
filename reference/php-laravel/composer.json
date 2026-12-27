@@ -1,0 +1,30 @@
+{
+    "name": "adamskieee/archlens",
+    "description": "Framework-aware architecture and dependency explorer for human review and AI coding agents.",
+    "type": "project",
+    "license": "MIT",
+    "bin": [
+        "bin/archlens"
+    ],
+    "require": {
+        "php": "^8.2"
+    },
+    "require-dev": {
+        "nikic/php-parser": "^5.0",
+        "phpunit/phpunit": "^11.0",
+        "symfony/process": "^7.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "ArchLens\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "ArchLens\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "test": "phpunit"
+    }
+}

@@ -1,0 +1,15 @@
+[package]
+name = "archlens-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Command-line interface for ArchLens."
+
+[[bin]]
+name = "archlens"
+path = "src/main.rs"
+
+[dependencies]
+archlens-adapters = { path = "../archlens-adapters" }
+archlens-core = { path = "../archlens-core" }

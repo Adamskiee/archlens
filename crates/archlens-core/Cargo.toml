@@ -1,0 +1,7 @@
+[package]
+name = "archlens-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Framework-agnostic Graph IR, method-aware impact analysis, and AI context packet generation."

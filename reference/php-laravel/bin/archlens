@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do
+    DIR="$(cd -P "$(dirname "$SOURCE")" >/dev/null 2>&1 && pwd)"
+    SOURCE="$(readlink "$SOURCE")"
+    [[ "$SOURCE" != /* ]] && SOURCE="$DIR/$SOURCE"
+done
+SCRIPT_DIR="$(cd -P "$(dirname "$SOURCE")" >/dev/null 2>&1 && pwd)"
+
+CMD="${1:-help}"
+
+case "$CMD" in
+    watch|view)
+        exec node "$SCRIPT_DIR/watch.mjs" "$@"
+        ;;
+    *)
+        exec php "$SCRIPT_DIR/runner.php" "$@"
+        ;;
+esac
