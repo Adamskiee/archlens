@@ -2,6 +2,7 @@ use std::fmt;
 use std::fs;
 use std::path::Path;
 
+pub mod laravel;
 pub mod walk;
 
 pub use archlens_core::{ArchGraph, DiagnosticSeverity, FileFacts, LinkRef, ScanDiagnostic};
