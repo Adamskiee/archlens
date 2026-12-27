@@ -9,3 +9,4 @@ description = "Framework-agnostic Graph IR, method-aware impact analysis, and AI
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+rusqlite.workspace = true

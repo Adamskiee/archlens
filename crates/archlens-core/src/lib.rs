@@ -11,6 +11,8 @@ pub use diff::{
 };
 pub mod facts;
 pub use facts::{DiagnosticSeverity, FileFacts, LinkRef, ScanDiagnostic};
+pub mod store;
+pub use store::{default_cache_path, GraphStore, IncrementalUpdate, StoreError};
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
