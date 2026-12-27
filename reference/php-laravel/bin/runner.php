@@ -26,6 +26,11 @@ spl_autoload_register(static function (string $class) use ($toolRoot): void {
     }
 });
 
+$toolAutoload = $toolRoot.'/vendor/autoload.php';
+if (is_file($toolAutoload)) {
+    require_once $toolAutoload;
+}
+
 /**
  * @param  list<string>  $argv
  * @return array{command: string, positionals: list<string>, options: array<string, string|bool>}
