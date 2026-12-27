@@ -5,3 +5,7 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Framework-agnostic Graph IR, method-aware impact analysis, and AI context packet generation."
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
