@@ -1,39 +1,216 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::fmt;
 
 use serde::ser::SerializeSeq;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Confidence {
+    #[default]
     Detected,
     Inferred,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Hash)]
+pub enum Layer {
+    Route,
+    Controller,
+    Action,
+    Service,
+    Model,
+    Event,
+    Listener,
+    Job,
+    Policy,
+    Middleware,
+    Migration,
+    Table,
+    Component,
+    Page,
+    Api,
+    #[default]
+    Other,
+    Custom(String),
+}
+
+impl Layer {
+    pub fn as_str(&self) -> &str {
+        match self {
+            Layer::Route => "route",
+            Layer::Controller => "controller",
+            Layer::Action => "action",
+            Layer::Service => "service",
+            Layer::Model => "model",
+            Layer::Event => "event",
+            Layer::Listener => "listener",
+            Layer::Job => "job",
+            Layer::Policy => "policy",
+            Layer::Middleware => "middleware",
+            Layer::Migration => "migration",
+            Layer::Table => "table",
+            Layer::Component => "component",
+            Layer::Page => "page",
+            Layer::Api => "api",
+            Layer::Other => "other",
+            Layer::Custom(s) => s.as_str(),
+        }
+    }
+
+    pub fn from_raw(raw: String) -> Self {
+        match raw.as_str() {
+            "route" => Layer::Route,
+            "controller" => Layer::Controller,
+            "action" => Layer::Action,
+            "service" => Layer::Service,
+            "model" => Layer::Model,
+            "event" => Layer::Event,
+            "listener" => Layer::Listener,
+            "job" => Layer::Job,
+            "policy" => Layer::Policy,
+            "middleware" => Layer::Middleware,
+            "migration" => Layer::Migration,
+            "table" => Layer::Table,
+            "component" => Layer::Component,
+            "page" => Layer::Page,
+            "api" => Layer::Api,
+            "other" => Layer::Other,
+            _ => Layer::Custom(raw),
+        }
+    }
+}
+
+impl AsRef<str> for Layer {
+    fn as_ref(&self) -> &str {
+        self.as_str()
+    }
+}
+
+impl fmt::Display for Layer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl Serialize for Layer {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for Layer {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let raw = String::deserialize(deserializer)?;
+        Ok(Layer::from_raw(raw))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum EdgeKind {
+    RouteAction,
+    TypeHint,
+    DispatchesEvent,
+    HandlesEvent,
+    DispatchesJob,
+    Reads,
+    Writes,
+    Calls,
+    Imports,
+    Extends,
+    Implements,
+    Custom(String),
+}
+
+impl EdgeKind {
+    pub fn as_str(&self) -> &str {
+        match self {
+            EdgeKind::RouteAction => "route_action",
+            EdgeKind::TypeHint => "type_hint",
+            EdgeKind::DispatchesEvent => "dispatches_event",
+            EdgeKind::HandlesEvent => "handles_event",
+            EdgeKind::DispatchesJob => "dispatches_job",
+            EdgeKind::Reads => "reads",
+            EdgeKind::Writes => "writes",
+            EdgeKind::Calls => "calls",
+            EdgeKind::Imports => "imports",
+            EdgeKind::Extends => "extends",
+            EdgeKind::Implements => "implements",
+            EdgeKind::Custom(s) => s.as_str(),
+        }
+    }
+
+    pub fn from_raw(raw: String) -> Self {
+        match raw.as_str() {
+            "route_action" => EdgeKind::RouteAction,
+            "type_hint" => EdgeKind::TypeHint,
+            "dispatches_event" => EdgeKind::DispatchesEvent,
+            "handles_event" => EdgeKind::HandlesEvent,
+            "dispatches_job" => EdgeKind::DispatchesJob,
+            "reads" => EdgeKind::Reads,
+            "writes" => EdgeKind::Writes,
+            "calls" => EdgeKind::Calls,
+            "imports" => EdgeKind::Imports,
+            "extends" => EdgeKind::Extends,
+            "implements" => EdgeKind::Implements,
+            _ => EdgeKind::Custom(raw),
+        }
+    }
+}
+
+impl AsRef<str> for EdgeKind {
+    fn as_ref(&self) -> &str {
+        self.as_str()
+    }
+}
+
+impl fmt::Display for EdgeKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl Serialize for EdgeKind {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for EdgeKind {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let raw = String::deserialize(deserializer)?;
+        Ok(EdgeKind::from_raw(raw))
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct RuntimeSignals {
-    pub fillable: Vec<String>,
-    pub hidden: Vec<String>,
-    pub route_key: Option<String>,
+    #[serde(default)]
     pub has_lifecycle_hook: bool,
+    #[serde(default)]
     pub uses_transaction: bool,
+    #[serde(default)]
     pub uses_row_lock: bool,
+    #[serde(default)]
     pub uses_after_commit: bool,
-    pub enforces_scope_bindings: bool,
+    #[serde(default)]
+    pub extensions: BTreeMap<String, BTreeMap<String, serde_json::Value>>,
 }
 
 impl RuntimeSignals {
     pub fn summaries(&self) -> Vec<String> {
         let mut out = Vec::new();
-        if !self.fillable.is_empty() {
-            out.push(format!("fillable=[{}]", self.fillable.join(", ")));
-        }
-        if !self.hidden.is_empty() {
-            out.push(format!("hidden=[{}]", self.hidden.join(", ")));
-        }
-        if let Some(key) = &self.route_key {
-            out.push(format!("routeKey={key}"));
-        }
         if self.has_lifecycle_hook {
             out.push("lifecycle hook".to_string());
         }
@@ -46,21 +223,40 @@ impl RuntimeSignals {
         if self.uses_after_commit {
             out.push("after-commit dispatch".to_string());
         }
-        if self.enforces_scope_bindings {
-            out.push("scoped bindings".to_string());
+        for (ns, entries) in &self.extensions {
+            for (key, value) in entries {
+                out.push(format!("{ns}.{key}={value}"));
+            }
         }
         out
     }
+
+    fn merge_from(&mut self, other: RuntimeSignals) {
+        self.has_lifecycle_hook |= other.has_lifecycle_hook;
+        self.uses_transaction |= other.uses_transaction;
+        self.uses_row_lock |= other.uses_row_lock;
+        self.uses_after_commit |= other.uses_after_commit;
+        for (ns, entries) in other.extensions {
+            let target = self.extensions.entry(ns).or_default();
+            for (key, value) in entries {
+                target.insert(key, value);
+            }
+        }
+    }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Node {
     pub id: String,
     pub label: String,
-    pub layer: String,
+    pub layer: Layer,
+    #[serde(default)]
     pub domain: Option<String>,
+    #[serde(default)]
     pub file: Option<String>,
+    #[serde(default)]
     pub line: Option<u32>,
+    #[serde(default)]
     pub signals: RuntimeSignals,
 }
 
@@ -68,11 +264,16 @@ pub struct Node {
 pub struct Edge {
     pub from: String,
     pub to: String,
-    pub kind: String,
+    pub kind: EdgeKind,
+    #[serde(default)]
     pub confidence: Confidence,
+    #[serde(default)]
     pub label: Option<String>,
+    #[serde(default)]
     pub from_method: Option<String>,
+    #[serde(default)]
     pub file: Option<String>,
+    #[serde(default)]
     pub line: Option<u32>,
 }
 
@@ -83,11 +284,75 @@ pub struct ImpactHit {
     pub edge: Edge,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ContextOptions {
+    pub max_depth: usize,
+    pub max_nodes: usize,
+}
+
+impl Default for ContextOptions {
+    fn default() -> Self {
+        Self {
+            max_depth: 5,
+            max_nodes: 100,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct EdgeKey {
+    from: String,
+    to: String,
+    kind: EdgeKind,
+    label: Option<String>,
+    from_method: Option<String>,
+}
+
+impl EdgeKey {
+    fn from_edge(edge: &Edge) -> Self {
+        Self {
+            from: edge.from.clone(),
+            to: edge.to.clone(),
+            kind: edge.kind.clone(),
+            label: edge.label.clone(),
+            from_method: edge.from_method.clone(),
+        }
+    }
+}
+
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
+#[serde(from = "RawArchGraph")]
 pub struct ArchGraph {
     #[serde(with = "nodes_as_vec")]
     nodes: BTreeMap<String, Node>,
     edges: Vec<Edge>,
+    #[serde(skip)]
+    edge_index: HashMap<EdgeKey, usize>,
+    #[serde(skip)]
+    incoming: HashMap<String, Vec<usize>>,
+    #[serde(skip)]
+    outgoing: HashMap<String, Vec<usize>>,
+}
+
+#[derive(Deserialize)]
+struct RawArchGraph {
+    #[serde(default, with = "nodes_as_vec")]
+    nodes: BTreeMap<String, Node>,
+    #[serde(default)]
+    edges: Vec<Edge>,
+}
+
+impl From<RawArchGraph> for ArchGraph {
+    fn from(raw: RawArchGraph) -> Self {
+        let mut graph = ArchGraph::new();
+        for node in raw.nodes.into_values() {
+            graph.add_node(node);
+        }
+        for edge in raw.edges {
+            graph.add_edge(edge);
+        }
+        graph
+    }
 }
 
 // Serialize nodes as a sorted array to match the PHP reference scanner and
@@ -124,23 +389,70 @@ impl ArchGraph {
         Self::default()
     }
 
+    /// Inserts a node, or merges metadata and runtime signals into an existing node with the same ID.
     pub fn add_node(&mut self, node: Node) {
+        if let Some(existing) = self.nodes.get_mut(&node.id) {
+            if existing.layer == Layer::Other {
+                existing.layer = node.layer;
+            }
+            if !node.label.is_empty() {
+                existing.label = node.label;
+            }
+            if node.domain.is_some() {
+                existing.domain = node.domain;
+            }
+            if node.file.is_some() {
+                existing.file = node.file;
+            }
+            if node.line.is_some() {
+                existing.line = node.line;
+            }
+            existing.signals.merge_from(node.signals);
+            return;
+        }
         self.nodes.insert(node.id.clone(), node);
     }
 
+    /// Inserts an edge, ignoring self-loops and deduplicating by `(from, to, kind, label, from_method)`.
+    /// Duplicate edges upgrade `Confidence::Inferred` to `Confidence::Detected` and fill missing `file`/`line`.
     pub fn add_edge(&mut self, edge: Edge) {
         if edge.from == edge.to {
             return;
         }
-        let exists = self.edges.iter().any(|e| {
-            e.from == edge.from
-                && e.to == edge.to
-                && e.kind == edge.kind
-                && e.label == edge.label
-                && e.from_method == edge.from_method
-        });
-        if !exists {
-            self.edges.push(edge);
+        let key = EdgeKey::from_edge(&edge);
+        if let Some(&idx) = self.edge_index.get(&key) {
+            let existing = &mut self.edges[idx];
+            if existing.confidence == Confidence::Inferred
+                && edge.confidence == Confidence::Detected
+            {
+                existing.confidence = Confidence::Detected;
+            }
+            if existing.file.is_none() {
+                existing.file = edge.file;
+            }
+            if existing.line.is_none() {
+                existing.line = edge.line;
+            }
+            return;
+        }
+
+        let idx = self.edges.len();
+        self.outgoing
+            .entry(edge.from.clone())
+            .or_default()
+            .push(idx);
+        self.incoming.entry(edge.to.clone()).or_default().push(idx);
+        self.edge_index.insert(key, idx);
+        self.edges.push(edge);
+    }
+
+    /// Merges all nodes and edges from `other` into `self`.
+    pub fn merge(&mut self, other: ArchGraph) {
+        for node in other.nodes.into_values() {
+            self.add_node(node);
+        }
+        for edge in other.edges {
+            self.add_edge(edge);
         }
     }
 
@@ -165,26 +477,124 @@ impl ArchGraph {
     }
 
     pub fn incoming_edges(&self, node_id: &str) -> Vec<&Edge> {
-        self.edges.iter().filter(|e| e.to == node_id).collect()
+        self.incoming
+            .get(node_id)
+            .map(|indices| indices.iter().map(|&idx| &self.edges[idx]).collect())
+            .unwrap_or_default()
     }
 
     pub fn outgoing_edges(&self, node_id: &str) -> Vec<&Edge> {
-        self.edges.iter().filter(|e| e.from == node_id).collect()
+        self.outgoing
+            .get(node_id)
+            .map(|indices| indices.iter().map(|&idx| &self.edges[idx]).collect())
+            .unwrap_or_default()
+    }
+
+    /// Case-insensitive substring search over `id`, `label`, `domain`, and `file`.
+    /// Results are returned sorted by node ID.
+    pub fn find_node_ids(&self, query: &str) -> Vec<String> {
+        let needle = query.to_lowercase();
+        self.nodes
+            .values()
+            .filter(|node| {
+                node.id.to_lowercase().contains(&needle)
+                    || node.label.to_lowercase().contains(&needle)
+                    || node
+                        .domain
+                        .as_deref()
+                        .is_some_and(|d| d.to_lowercase().contains(&needle))
+                    || node
+                        .file
+                        .as_deref()
+                        .is_some_and(|f| f.to_lowercase().contains(&needle))
+            })
+            .map(|node| node.id.clone())
+            .collect()
+    }
+
+    /// Returns a subgraph containing `seed_ids`, all nodes reachable within `max_depth`
+    /// along incoming and outgoing edges, and all edges between included nodes.
+    pub fn subgraph(&self, seed_ids: &[&str], max_depth: usize) -> ArchGraph {
+        let mut included: BTreeSet<String> = BTreeSet::new();
+        let mut frontier: BTreeSet<String> = BTreeSet::new();
+
+        for id in seed_ids {
+            if self.nodes.contains_key(*id) && included.insert((*id).to_string()) {
+                frontier.insert((*id).to_string());
+            }
+        }
+
+        for _ in 0..max_depth {
+            if frontier.is_empty() {
+                break;
+            }
+            let mut next_frontier: BTreeSet<String> = BTreeSet::new();
+            for current_id in &frontier {
+                for edge in self.incoming_edges(current_id) {
+                    if self.nodes.contains_key(&edge.from) && included.insert(edge.from.clone()) {
+                        next_frontier.insert(edge.from.clone());
+                    }
+                }
+                for edge in self.outgoing_edges(current_id) {
+                    if self.nodes.contains_key(&edge.to) && included.insert(edge.to.clone()) {
+                        next_frontier.insert(edge.to.clone());
+                    }
+                }
+            }
+            frontier = next_frontier;
+        }
+
+        let mut out = ArchGraph::new();
+        for id in &included {
+            if let Some(node) = self.nodes.get(id) {
+                out.add_node(node.clone());
+            }
+        }
+        for edge in &self.edges {
+            if included.contains(&edge.from) && included.contains(&edge.to) {
+                out.add_edge(edge.clone());
+            }
+        }
+        out
+    }
+
+    /// Selects nodes by exact case-insensitive `domain` match, falling back to
+    /// `find_node_ids`, and returns the bounded neighborhood subgraph.
+    pub fn feature_subgraph(&self, name: &str, max_depth: usize) -> ArchGraph {
+        let needle = name.to_lowercase();
+        let domain_matches: Vec<&str> = self
+            .nodes
+            .values()
+            .filter(|node| {
+                node.domain
+                    .as_deref()
+                    .is_some_and(|d| d.to_lowercase() == needle)
+            })
+            .map(|node| node.id.as_str())
+            .collect();
+
+        if !domain_matches.is_empty() {
+            return self.subgraph(&domain_matches, max_depth);
+        }
+
+        let fallback = self.find_node_ids(name);
+        let fallback_refs: Vec<&str> = fallback.iter().map(String::as_str).collect();
+        self.subgraph(&fallback_refs, max_depth)
     }
 
     /// Method-aware reverse-dependency traversal.
     /// When traversing from a controller method into a `route_action` edge,
     /// only routes matching the reached method label are included.
+    /// Nodes are re-queued whenever a later path widens their reached method set.
     pub fn impact(&self, target_ids: &[&str], max_depth: usize) -> BTreeMap<usize, Vec<ImpactHit>> {
-        let mut visited: HashSet<String> = HashSet::new();
-        let mut reached_methods: HashMap<String, Option<HashSet<String>>> = HashMap::new();
-        let mut frontier: Vec<String> = Vec::new();
+        let mut reached_methods: HashMap<String, Option<BTreeSet<String>>> = HashMap::new();
+        let mut frontier: BTreeSet<String> = BTreeSet::new();
 
         for id in target_ids {
             let owned = (*id).to_string();
-            if self.nodes.contains_key(&owned) && visited.insert(owned.clone()) {
+            if self.nodes.contains_key(&owned) {
                 reached_methods.insert(owned.clone(), None);
-                frontier.push(owned);
+                frontier.insert(owned);
             }
         }
 
@@ -196,22 +606,27 @@ impl ArchGraph {
             }
 
             let mut hits = Vec::new();
-            let mut next_frontier = Vec::new();
-            let mut discovered: HashSet<String> = HashSet::new();
+            let mut next_frontier: BTreeSet<String> = BTreeSet::new();
+            let frontier_methods: HashMap<&str, Option<BTreeSet<String>>> = frontier
+                .iter()
+                .map(|id| {
+                    let allowed = reached_methods.get(id).and_then(|m| m.clone());
+                    (id.as_str(), allowed)
+                })
+                .collect();
 
             for current_id in &frontier {
                 let current_node = self.nodes.get(current_id);
-                let allowed_methods = reached_methods.get(current_id).and_then(|m| m.clone());
+                let allowed_methods = frontier_methods
+                    .get(current_id.as_str())
+                    .and_then(|m| m.as_ref());
 
                 for edge in self.incoming_edges(current_id) {
-                    if visited.contains(&edge.from) {
-                        continue;
-                    }
-
-                    if edge.kind == "route_action"
-                        && current_node.map(|n| n.layer.as_str()) == Some("controller")
+                    if edge.kind == EdgeKind::RouteAction
+                        && current_node.map(|n| &n.layer) == Some(&Layer::Controller)
                     {
-                        if let (Some(methods), Some(label)) = (&allowed_methods, edge.label.as_ref()) {
+                        if let (Some(methods), Some(label)) = (allowed_methods, edge.label.as_ref())
+                        {
                             if !methods.contains(label) {
                                 continue;
                             }
@@ -222,38 +637,36 @@ impl ArchGraph {
                         continue;
                     }
 
-                    hits.push(ImpactHit {
-                        node_id: edge.from.clone(),
-                        target_id: current_id.clone(),
-                        edge: (*edge).clone(),
-                    });
-
-                    discovered.insert(edge.from.clone());
-
-                    match reached_methods.get_mut(&edge.from) {
+                    // Only re-queue when a path discovers a new method or widens Some(set) to None,
+                    // ensuring termination on cycles while preserving multi-path completeness.
+                    let widened = match reached_methods.get_mut(&edge.from) {
                         None => {
                             let initial = edge.from_method.as_ref().map(|m| {
-                                let mut set = HashSet::new();
+                                let mut set = BTreeSet::new();
                                 set.insert(m.clone());
                                 set
                             });
                             reached_methods.insert(edge.from.clone(), initial);
+                            true
                         }
-                        Some(Some(existing)) => {
-                            if let Some(m) = &edge.from_method {
-                                existing.insert(m.clone());
-                            } else {
+                        Some(Some(existing)) => match &edge.from_method {
+                            Some(m) => existing.insert(m.clone()),
+                            None => {
                                 reached_methods.insert(edge.from.clone(), None);
+                                true
                             }
-                        }
-                        Some(None) => {}
-                    }
-                }
-            }
+                        },
+                        Some(None) => false,
+                    };
 
-            for dep in discovered {
-                if visited.insert(dep.clone()) {
-                    next_frontier.push(dep);
+                    if widened {
+                        hits.push(ImpactHit {
+                            node_id: edge.from.clone(),
+                            target_id: current_id.clone(),
+                            edge: (*edge).clone(),
+                        });
+                        next_frontier.insert(edge.from.clone());
+                    }
                 }
             }
 
@@ -268,6 +681,20 @@ impl ArchGraph {
     }
 
     pub fn render_context_markdown(&self, target_ids: &[&str], max_depth: usize) -> String {
+        self.render_context_markdown_with_options(
+            target_ids,
+            ContextOptions {
+                max_depth,
+                max_nodes: 100,
+            },
+        )
+    }
+
+    pub fn render_context_markdown_with_options(
+        &self,
+        target_ids: &[&str],
+        options: ContextOptions,
+    ) -> String {
         let mut lines = vec!["# Architecture Context Packet".to_string(), String::new()];
 
         for id in target_ids {
@@ -287,12 +714,21 @@ impl ArchGraph {
             }
         }
 
-        let levels = self.impact(target_ids, max_depth);
+        let levels = self.impact(target_ids, options.max_depth);
         if !levels.is_empty() {
             lines.push("## Reverse Dependents".to_string());
+            let mut emitted = 0usize;
+            let mut truncated = 0usize;
+
             for (depth, hits) in levels {
-                lines.push(format!("### Depth {depth}"));
+                if emitted < options.max_nodes {
+                    lines.push(format!("### Depth {depth}"));
+                }
                 for hit in hits {
+                    if emitted >= options.max_nodes {
+                        truncated += 1;
+                        continue;
+                    }
                     if let Some(node) = self.node(&hit.node_id) {
                         let inferred = if hit.edge.confidence == Confidence::Inferred {
                             " [inferred]"
@@ -308,15 +744,29 @@ impl ArchGraph {
                             "- [{}] `{}` via `{}`{}{}",
                             node.layer, node.label, hit.edge.kind, inferred, loc
                         ));
+                        emitted += 1;
                     }
                 }
+            }
+
+            if truncated > 0 {
+                lines.push(format!(
+                    "- ... truncated {truncated} additional hit(s) (max_nodes={}).",
+                    options.max_nodes
+                ));
             }
             lines.push(String::new());
         }
 
         lines.push("## Manual Verification Reminders".to_string());
-        lines.push("- Verify dynamic hooks, closures, and DI bindings not visible to static parsing.".to_string());
-        lines.push("- Search the whole repository for readers and writers of any changed column or invariant.".to_string());
+        lines.push(
+            "- Verify dynamic hooks, closures, and DI bindings not visible to static parsing."
+                .to_string(),
+        );
+        lines.push(
+            "- Search the whole repository for readers and writers of any changed column or invariant."
+                .to_string(),
+        );
         lines.push("- Confirm test-versus-production database and contract parity.".to_string());
 
         lines.join("\n")
@@ -332,7 +782,7 @@ mod tests {
         graph.add_node(Node {
             id: "event:MemberRemoved".into(),
             label: "MemberRemoved".into(),
-            layer: "event".into(),
+            layer: Layer::Event,
             domain: Some("Groups".into()),
             file: Some("app/Events/MemberRemoved.php".into()),
             line: Some(10),
@@ -341,7 +791,7 @@ mod tests {
         graph.add_node(Node {
             id: "action:LeaveAction".into(),
             label: "LeaveAction".into(),
-            layer: "action".into(),
+            layer: Layer::Action,
             domain: Some("Groups".into()),
             file: Some("app/Actions/LeaveAction.php".into()),
             line: Some(12),
@@ -355,28 +805,35 @@ mod tests {
         graph.add_node(Node {
             id: "controller:MembershipController".into(),
             label: "MembershipController".into(),
-            layer: "controller".into(),
+            layer: Layer::Controller,
             domain: Some("Groups".into()),
             file: Some("app/Http/Controllers/MembershipController.php".into()),
             line: Some(15),
             signals: RuntimeSignals::default(),
         });
+        let mut route_ext = BTreeMap::new();
+        route_ext.insert(
+            "enforces_scope_bindings".to_string(),
+            serde_json::json!(true),
+        );
+        let mut extensions = BTreeMap::new();
+        extensions.insert("laravel".to_string(), route_ext);
         graph.add_node(Node {
             id: "route:POST /leave".into(),
             label: "POST /leave".into(),
-            layer: "route".into(),
+            layer: Layer::Route,
             domain: Some("Groups".into()),
             file: Some("routes/groups.php".into()),
             line: Some(20),
             signals: RuntimeSignals {
-                enforces_scope_bindings: true,
+                extensions,
                 ..RuntimeSignals::default()
             },
         });
         graph.add_node(Node {
             id: "route:POST /join".into(),
             label: "POST /join".into(),
-            layer: "route".into(),
+            layer: Layer::Route,
             domain: Some("Groups".into()),
             file: Some("routes/groups.php".into()),
             line: Some(12),
@@ -386,7 +843,7 @@ mod tests {
         graph.add_edge(Edge {
             from: "action:LeaveAction".into(),
             to: "event:MemberRemoved".into(),
-            kind: "dispatches_event".into(),
+            kind: EdgeKind::DispatchesEvent,
             confidence: Confidence::Detected,
             label: Some("dispatch".into()),
             from_method: Some("execute".into()),
@@ -396,7 +853,7 @@ mod tests {
         graph.add_edge(Edge {
             from: "controller:MembershipController".into(),
             to: "action:LeaveAction".into(),
-            kind: "type_hint".into(),
+            kind: EdgeKind::TypeHint,
             confidence: Confidence::Detected,
             label: Some("leave".into()),
             from_method: Some("leave".into()),
@@ -406,7 +863,7 @@ mod tests {
         graph.add_edge(Edge {
             from: "route:POST /leave".into(),
             to: "controller:MembershipController".into(),
-            kind: "route_action".into(),
+            kind: EdgeKind::RouteAction,
             confidence: Confidence::Detected,
             label: Some("leave".into()),
             from_method: None,
@@ -416,7 +873,7 @@ mod tests {
         graph.add_edge(Edge {
             from: "route:POST /join".into(),
             to: "controller:MembershipController".into(),
-            kind: "route_action".into(),
+            kind: EdgeKind::RouteAction,
             confidence: Confidence::Detected,
             label: Some("join".into()),
             from_method: None,
@@ -471,12 +928,459 @@ mod tests {
     }
 
     #[test]
+    fn layer_and_edge_kind_round_trip_known_and_custom() {
+        assert_eq!(
+            serde_json::to_string(&Layer::Controller).unwrap(),
+            "\"controller\""
+        );
+        assert_eq!(
+            serde_json::from_str::<Layer>("\"controller\"").unwrap(),
+            Layer::Controller
+        );
+        let custom_layer = Layer::Custom("presenter".into());
+        assert_eq!(
+            serde_json::to_string(&custom_layer).unwrap(),
+            "\"presenter\""
+        );
+        assert_eq!(
+            serde_json::from_str::<Layer>("\"presenter\"").unwrap(),
+            custom_layer
+        );
+        assert_eq!(custom_layer.as_ref(), "presenter");
+        assert_eq!(custom_layer.to_string(), "presenter");
+
+        assert_eq!(
+            serde_json::to_string(&EdgeKind::RouteAction).unwrap(),
+            "\"route_action\""
+        );
+        assert_eq!(
+            serde_json::from_str::<EdgeKind>("\"route_action\"").unwrap(),
+            EdgeKind::RouteAction
+        );
+        let custom_edge = EdgeKind::Custom("publishes_topic".into());
+        assert_eq!(
+            serde_json::to_string(&custom_edge).unwrap(),
+            "\"publishes_topic\""
+        );
+        assert_eq!(
+            serde_json::from_str::<EdgeKind>("\"publishes_topic\"").unwrap(),
+            custom_edge
+        );
+        assert_eq!(custom_edge.as_ref(), "publishes_topic");
+        assert_eq!(custom_edge.to_string(), "publishes_topic");
+    }
+
+    #[test]
+    fn runtime_signals_summaries_include_core_and_sorted_extensions() {
+        let mut laravel = BTreeMap::new();
+        laravel.insert("route_key".into(), serde_json::json!("slug"));
+        laravel.insert("fillable".into(), serde_json::json!(["name"]));
+
+        let mut custom = BTreeMap::new();
+        custom.insert("cache_ttl".into(), serde_json::json!(60));
+
+        let mut extensions = BTreeMap::new();
+        extensions.insert("laravel".into(), laravel);
+        extensions.insert("app".into(), custom);
+
+        let signals = RuntimeSignals {
+            has_lifecycle_hook: true,
+            uses_transaction: true,
+            uses_row_lock: false,
+            uses_after_commit: true,
+            extensions,
+        };
+
+        assert_eq!(
+            signals.summaries(),
+            vec![
+                "lifecycle hook",
+                "transaction",
+                "after-commit dispatch",
+                "app.cache_ttl=60",
+                "laravel.fillable=[\"name\"]",
+                "laravel.route_key=\"slug\"",
+            ]
+        );
+    }
+
+    #[test]
+    fn partial_json_deserializes_with_defaults_and_rebuilds_indexes() {
+        let json = r#"{
+            "nodes": [
+                { "id": "a", "label": "A", "layer": "service" },
+                { "id": "b", "label": "B", "layer": "model" }
+            ],
+            "edges": [
+                { "from": "a", "to": "b", "kind": "reads" },
+                { "from": "a", "to": "b", "kind": "reads", "confidence": "inferred" },
+                { "from": "a", "to": "a", "kind": "calls" }
+            ]
+        }"#;
+
+        let graph: ArchGraph = serde_json::from_str(json).expect("deserialize partial graph");
+        assert_eq!(graph.node_count(), 2);
+        assert_eq!(graph.edge_count(), 1);
+        assert_eq!(graph.incoming_edges("b").len(), 1);
+        assert_eq!(graph.outgoing_edges("a").len(), 1);
+
+        let edge = &graph.edges()[0];
+        assert_eq!(edge.confidence, Confidence::Detected);
+        assert_eq!(edge.label, None);
+        assert_eq!(edge.from_method, None);
+        assert_eq!(edge.file, None);
+        assert_eq!(edge.line, None);
+    }
+
+    #[test]
+    fn add_edge_ignores_self_loops_and_upgrades_inferred_to_detected() {
+        let mut graph = ArchGraph::new();
+        graph.add_node(Node {
+            id: "a".into(),
+            label: "A".into(),
+            layer: Layer::Service,
+            domain: None,
+            file: None,
+            line: None,
+            signals: RuntimeSignals::default(),
+        });
+        graph.add_node(Node {
+            id: "b".into(),
+            label: "B".into(),
+            layer: Layer::Model,
+            domain: None,
+            file: None,
+            line: None,
+            signals: RuntimeSignals::default(),
+        });
+
+        graph.add_edge(Edge {
+            from: "a".into(),
+            to: "a".into(),
+            kind: EdgeKind::Calls,
+            confidence: Confidence::Detected,
+            label: None,
+            from_method: None,
+            file: None,
+            line: None,
+        });
+        assert_eq!(graph.edge_count(), 0);
+
+        graph.add_edge(Edge {
+            from: "a".into(),
+            to: "b".into(),
+            kind: EdgeKind::Reads,
+            confidence: Confidence::Inferred,
+            label: Some("query".into()),
+            from_method: Some("load".into()),
+            file: None,
+            line: None,
+        });
+        graph.add_edge(Edge {
+            from: "a".into(),
+            to: "b".into(),
+            kind: EdgeKind::Reads,
+            confidence: Confidence::Detected,
+            label: Some("query".into()),
+            from_method: Some("load".into()),
+            file: Some("src/a.rs".into()),
+            line: Some(42),
+        });
+
+        assert_eq!(graph.edge_count(), 1);
+        let edge = &graph.edges()[0];
+        assert_eq!(edge.confidence, Confidence::Detected);
+        assert_eq!(edge.file.as_deref(), Some("src/a.rs"));
+        assert_eq!(edge.line, Some(42));
+        assert_eq!(graph.incoming_edges("b").len(), 1);
+        assert_eq!(graph.outgoing_edges("a").len(), 1);
+    }
+
+    #[test]
+    fn add_node_and_graph_merge_combine_metadata_and_extensions() {
+        let mut g1 = ArchGraph::new();
+        let mut ns1 = BTreeMap::new();
+        ns1.insert("k1".into(), serde_json::json!(1));
+        ns1.insert("k2".into(), serde_json::json!("old"));
+        let mut ext1 = BTreeMap::new();
+        ext1.insert("laravel".into(), ns1);
+
+        g1.add_node(Node {
+            id: "svc:A".into(),
+            label: "OldA".into(),
+            layer: Layer::Other,
+            domain: None,
+            file: Some("a.php".into()),
+            line: None,
+            signals: RuntimeSignals {
+                uses_transaction: true,
+                extensions: ext1,
+                ..RuntimeSignals::default()
+            },
+        });
+
+        let mut g2 = ArchGraph::new();
+        let mut ns2 = BTreeMap::new();
+        ns2.insert("k2".into(), serde_json::json!("new"));
+        ns2.insert("k3".into(), serde_json::json!(true));
+        let mut ext2 = BTreeMap::new();
+        ext2.insert("laravel".into(), ns2);
+
+        g2.add_node(Node {
+            id: "svc:A".into(),
+            label: "ServiceA".into(),
+            layer: Layer::Service,
+            domain: Some("Billing".into()),
+            file: None,
+            line: Some(15),
+            signals: RuntimeSignals {
+                uses_row_lock: true,
+                extensions: ext2,
+                ..RuntimeSignals::default()
+            },
+        });
+
+        g1.merge(g2);
+
+        let merged = g1.node("svc:A").expect("merged node");
+        assert_eq!(merged.layer, Layer::Service);
+        assert_eq!(merged.label, "ServiceA");
+        assert_eq!(merged.domain.as_deref(), Some("Billing"));
+        assert_eq!(merged.file.as_deref(), Some("a.php"));
+        assert_eq!(merged.line, Some(15));
+        assert!(merged.signals.uses_transaction);
+        assert!(merged.signals.uses_row_lock);
+        assert!(!merged.signals.uses_after_commit);
+        let laravel = merged.signals.extensions.get("laravel").unwrap();
+        assert_eq!(laravel.get("k1"), Some(&serde_json::json!(1)));
+        assert_eq!(laravel.get("k2"), Some(&serde_json::json!("new")));
+        assert_eq!(laravel.get("k3"), Some(&serde_json::json!(true)));
+    }
+
+    #[test]
+    fn impact_handles_cycles_without_infinite_loop() {
+        let mut graph = ArchGraph::new();
+        for id in ["a", "b", "c"] {
+            graph.add_node(Node {
+                id: id.into(),
+                label: id.into(),
+                layer: Layer::Service,
+                domain: None,
+                file: None,
+                line: None,
+                signals: RuntimeSignals::default(),
+            });
+        }
+        graph.add_edge(Edge {
+            from: "b".into(),
+            to: "a".into(),
+            kind: EdgeKind::Calls,
+            confidence: Confidence::Detected,
+            label: None,
+            from_method: Some("m1".into()),
+            file: None,
+            line: None,
+        });
+        graph.add_edge(Edge {
+            from: "c".into(),
+            to: "b".into(),
+            kind: EdgeKind::Calls,
+            confidence: Confidence::Detected,
+            label: None,
+            from_method: Some("m2".into()),
+            file: None,
+            line: None,
+        });
+        graph.add_edge(Edge {
+            from: "b".into(),
+            to: "c".into(),
+            kind: EdgeKind::Calls,
+            confidence: Confidence::Detected,
+            label: None,
+            from_method: Some("m1".into()),
+            file: None,
+            line: None,
+        });
+
+        let levels = graph.impact(&["a"], 10);
+        assert_eq!(levels.get(&1).map(Vec::len), Some(1));
+        assert_eq!(levels.get(&2).map(Vec::len), Some(1));
+        assert!(!levels.contains_key(&3));
+    }
+
+    #[test]
+    fn impact_requeues_node_when_later_path_widens_reached_methods() {
+        let mut graph = ArchGraph::new();
+        for (id, layer) in [
+            ("event:E", Layer::Event),
+            ("action:Fast", Layer::Action),
+            ("service:Mid", Layer::Service),
+            ("action:Slow", Layer::Action),
+            ("controller:C", Layer::Controller),
+            ("route:leave", Layer::Route),
+            ("route:join", Layer::Route),
+        ] {
+            graph.add_node(Node {
+                id: id.into(),
+                label: id.into(),
+                layer,
+                domain: None,
+                file: None,
+                line: None,
+                signals: RuntimeSignals::default(),
+            });
+        }
+
+        // Fast path: Controller#leave -> Fast -> E (depth 2)
+        graph.add_edge(Edge {
+            from: "action:Fast".into(),
+            to: "event:E".into(),
+            kind: EdgeKind::DispatchesEvent,
+            confidence: Confidence::Detected,
+            label: None,
+            from_method: Some("run".into()),
+            file: None,
+            line: None,
+        });
+        graph.add_edge(Edge {
+            from: "controller:C".into(),
+            to: "action:Fast".into(),
+            kind: EdgeKind::TypeHint,
+            confidence: Confidence::Detected,
+            label: None,
+            from_method: Some("leave".into()),
+            file: None,
+            line: None,
+        });
+
+        // Slow path: Controller#join -> Slow -> Mid -> E (depth 3)
+        graph.add_edge(Edge {
+            from: "service:Mid".into(),
+            to: "event:E".into(),
+            kind: EdgeKind::DispatchesEvent,
+            confidence: Confidence::Detected,
+            label: None,
+            from_method: Some("run".into()),
+            file: None,
+            line: None,
+        });
+        graph.add_edge(Edge {
+            from: "action:Slow".into(),
+            to: "service:Mid".into(),
+            kind: EdgeKind::Calls,
+            confidence: Confidence::Detected,
+            label: None,
+            from_method: Some("exec".into()),
+            file: None,
+            line: None,
+        });
+        graph.add_edge(Edge {
+            from: "controller:C".into(),
+            to: "action:Slow".into(),
+            kind: EdgeKind::TypeHint,
+            confidence: Confidence::Detected,
+            label: None,
+            from_method: Some("join".into()),
+            file: None,
+            line: None,
+        });
+
+        graph.add_edge(Edge {
+            from: "route:leave".into(),
+            to: "controller:C".into(),
+            kind: EdgeKind::RouteAction,
+            confidence: Confidence::Detected,
+            label: Some("leave".into()),
+            from_method: None,
+            file: None,
+            line: None,
+        });
+        graph.add_edge(Edge {
+            from: "route:join".into(),
+            to: "controller:C".into(),
+            kind: EdgeKind::RouteAction,
+            confidence: Confidence::Detected,
+            label: Some("join".into()),
+            from_method: None,
+            file: None,
+            line: None,
+        });
+
+        let levels = graph.impact(&["event:E"], 6);
+        let depth3_ids: Vec<&str> = levels
+            .get(&3)
+            .expect("depth 3")
+            .iter()
+            .map(|h| h.node_id.as_str())
+            .collect();
+        let depth4_ids: Vec<&str> = levels
+            .get(&4)
+            .expect("depth 4")
+            .iter()
+            .map(|h| h.node_id.as_str())
+            .collect();
+
+        assert!(depth3_ids.contains(&"route:leave"));
+        assert_eq!(depth4_ids, vec!["route:join"]);
+    }
+
+    #[test]
+    fn find_node_ids_and_subgraphs_work() {
+        let mut graph = sample_graph();
+        graph.add_node(Node {
+            id: "service:BillingService".into(),
+            label: "BillingService".into(),
+            layer: Layer::Service,
+            domain: Some("Billing".into()),
+            file: Some("app/Services/BillingService.php".into()),
+            line: Some(1),
+            signals: RuntimeSignals::default(),
+        });
+
+        assert_eq!(
+            graph.find_node_ids("billing"),
+            vec!["service:BillingService"]
+        );
+        assert_eq!(
+            graph.find_node_ids("routes/groups.php"),
+            vec!["route:POST /join", "route:POST /leave"]
+        );
+
+        let sub = graph.subgraph(&["action:LeaveAction"], 1);
+        assert_eq!(sub.node_count(), 3);
+        assert_eq!(sub.edge_count(), 2);
+
+        let feature = graph.feature_subgraph("groups", 0);
+        assert_eq!(feature.node_count(), 5);
+        assert_eq!(feature.edge_count(), 4);
+
+        let fallback = graph.feature_subgraph("BillingService", 0);
+        assert_eq!(fallback.node_count(), 1);
+    }
+
+    #[test]
+    fn render_context_markdown_with_options_truncates_with_summary() {
+        let graph = sample_graph();
+        let md = graph.render_context_markdown_with_options(
+            &["event:MemberRemoved"],
+            ContextOptions {
+                max_depth: 5,
+                max_nodes: 2,
+            },
+        );
+
+        assert!(md.contains("truncated 1 additional hit(s) (max_nodes=2)"));
+    }
+
+    #[test]
     fn arch_graph_round_trips_json_with_sorted_node_array() {
         let graph = sample_graph();
         let json = serde_json::to_string(&graph).expect("serialize graph");
         let value: serde_json::Value = serde_json::from_str(&json).expect("parse json value");
 
-        let nodes = value["nodes"].as_array().expect("nodes should be a JSON array");
+        let nodes = value["nodes"]
+            .as_array()
+            .expect("nodes should be a JSON array");
         assert_eq!(nodes.len(), graph.node_count());
         assert_eq!(nodes[0]["id"], "action:LeaveAction");
         assert_eq!(value["edges"][0]["confidence"], "detected");
