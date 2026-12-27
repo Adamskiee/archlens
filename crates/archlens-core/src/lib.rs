@@ -1,12 +1,16 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+use serde::ser::SerializeSeq;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Confidence {
     Detected,
     Inferred,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RuntimeSignals {
     pub fillable: Vec<String>,
     pub hidden: Vec<String>,
@@ -49,7 +53,7 @@ impl RuntimeSignals {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Node {
     pub id: String,
     pub label: String,
@@ -60,7 +64,7 @@ pub struct Node {
     pub signals: RuntimeSignals,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Edge {
     pub from: String,
     pub to: String,
@@ -72,17 +76,47 @@ pub struct Edge {
     pub line: Option<u32>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImpactHit {
     pub node_id: String,
     pub target_id: String,
     pub edge: Edge,
 }
 
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct ArchGraph {
+    #[serde(with = "nodes_as_vec")]
     nodes: BTreeMap<String, Node>,
     edges: Vec<Edge>,
+}
+
+// Serialize nodes as a sorted array to match the PHP reference scanner and
+// graph UI libraries (React Flow, ELKjs) while keeping O(log n) ID lookups in memory.
+mod nodes_as_vec {
+    use super::*;
+
+    pub fn serialize<S>(nodes: &BTreeMap<String, Node>, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        let mut seq = serializer.serialize_seq(Some(nodes.len()))?;
+        for node in nodes.values() {
+            seq.serialize_element(node)?;
+        }
+        seq.end()
+    }
+
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<BTreeMap<String, Node>, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let list = Vec::<Node>::deserialize(deserializer)?;
+        let mut map = BTreeMap::new();
+        for node in list {
+            map.insert(node.id.clone(), node);
+        }
+        Ok(map)
+    }
 }
 
 impl ArchGraph {
@@ -414,5 +448,46 @@ mod tests {
         assert!(md.contains("# Architecture Context Packet"));
         assert!(md.contains("transaction; row lock; after-commit dispatch"));
         assert!(md.contains("## Manual Verification Reminders"));
+    }
+
+    #[test]
+    fn confidence_serializes_as_snake_case() {
+        assert_eq!(
+            serde_json::to_string(&Confidence::Detected).unwrap(),
+            "\"detected\""
+        );
+        assert_eq!(
+            serde_json::to_string(&Confidence::Inferred).unwrap(),
+            "\"inferred\""
+        );
+        assert_eq!(
+            serde_json::from_str::<Confidence>("\"detected\"").unwrap(),
+            Confidence::Detected
+        );
+        assert_eq!(
+            serde_json::from_str::<Confidence>("\"inferred\"").unwrap(),
+            Confidence::Inferred
+        );
+    }
+
+    #[test]
+    fn arch_graph_round_trips_json_with_sorted_node_array() {
+        let graph = sample_graph();
+        let json = serde_json::to_string(&graph).expect("serialize graph");
+        let value: serde_json::Value = serde_json::from_str(&json).expect("parse json value");
+
+        let nodes = value["nodes"].as_array().expect("nodes should be a JSON array");
+        assert_eq!(nodes.len(), graph.node_count());
+        assert_eq!(nodes[0]["id"], "action:LeaveAction");
+        assert_eq!(value["edges"][0]["confidence"], "detected");
+
+        let restored: ArchGraph = serde_json::from_str(&json).expect("deserialize graph");
+        assert_eq!(restored.node_count(), graph.node_count());
+        assert_eq!(restored.edge_count(), graph.edge_count());
+        assert_eq!(
+            restored.node("action:LeaveAction"),
+            graph.node("action:LeaveAction")
+        );
+        assert_eq!(restored.edges(), graph.edges());
     }
 }
