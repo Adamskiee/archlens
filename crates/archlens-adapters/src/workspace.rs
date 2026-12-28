@@ -1,0 +1,428 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use archlens_core::{
+    default_cache_path, ArchGraph, DiagnosticSeverity, FileFacts, GraphStore, IncrementalUpdate,
+    ScanDiagnostic,
+};
+
+use crate::{
+    compute_content_hash, normalize_posix_path, Adapter, CrossAdapterLinker, FileInput,
+    InertiaPageLinker, LaravelAdapter, ScanError, TypeScriptAdapter,
+};
+
+/// Options controlling how [`scan_workspace`] resolves and updates the cached graph.
+#[derive(Debug, Default, Clone)]
+pub struct WorkspaceScanOptions {
+    pub no_scan: bool,
+    pub force_full: bool,
+    pub cache_path: Option<PathBuf>,
+}
+
+/// Result returned by [`scan_workspace`], including incremental cache statistics.
+#[derive(Debug, Clone)]
+pub struct WorkspaceScanResult {
+    pub graph: ArchGraph,
+    pub diagnostics: Vec<ScanDiagnostic>,
+    pub cache_path: PathBuf,
+    pub from_cache: bool,
+    pub updated_files: usize,
+    pub removed_files: usize,
+    pub reused_files: usize,
+}
+
+/// Returns the default set of language and framework adapters.
+pub fn default_adapters() -> Vec<Box<dyn Adapter>> {
+    vec![Box::new(LaravelAdapter), Box::new(TypeScriptAdapter)]
+}
+
+/// Returns the default set of cross-adapter linkers.
+pub fn default_linkers() -> Vec<Box<dyn CrossAdapterLinker>> {
+    vec![Box::new(InertiaPageLinker)]
+}
+
+/// Returns existing adapter watch directories under `project_root`, falling back to `project_root`.
+pub fn watch_paths(project_root: &Path) -> Vec<PathBuf> {
+    let adapters = default_adapters();
+    let mut seen = BTreeSet::new();
+    for adapter in &adapters {
+        if !adapter.supports(project_root) {
+            continue;
+        }
+        for rel in adapter.watch_paths() {
+            let candidate = project_root.join(rel);
+            if candidate.exists() {
+                seen.insert(candidate);
+            }
+        }
+    }
+    if seen.is_empty() {
+        seen.insert(project_root.to_path_buf());
+    }
+    seen.into_iter().collect()
+}
+
+/// Scans `project_root` incrementally using the SQLite [`GraphStore`] cache,
+/// or loads the cached graph directly when `options.no_scan` is set.
+pub fn scan_workspace(
+    project_root: &Path,
+    options: &WorkspaceScanOptions,
+) -> Result<WorkspaceScanResult, ScanError> {
+    let cache_path = match &options.cache_path {
+        Some(path) => path.clone(),
+        None => default_cache_path(project_root)?,
+    };
+
+    if options.no_scan {
+        if !cache_path.exists() {
+            return Err(ScanError::Store(format!(
+                "no cached graph found at {}; run `archlens scan` without --no-scan first",
+                cache_path.display()
+            )));
+        }
+        let store = GraphStore::open(&cache_path)?;
+        let graph = store.load_graph()?;
+        let diagnostics = store.load_diagnostics()?;
+        return Ok(WorkspaceScanResult {
+            graph,
+            diagnostics,
+            cache_path,
+            from_cache: true,
+            updated_files: 0,
+            removed_files: 0,
+            reused_files: 0,
+        });
+    }
+
+    let adapters = default_adapters();
+    let active: Vec<&dyn Adapter> = adapters
+        .iter()
+        .map(Box::as_ref)
+        .filter(|adapter| adapter.supports(project_root))
+        .collect();
+
+    if active.is_empty() {
+        return Err(ScanError::UnsupportedProject {
+            root: project_root.display().to_string(),
+            reason: "no registered adapter supports this project".to_string(),
+        });
+    }
+
+    let mut store = GraphStore::open(&cache_path)?;
+    let mut all_facts: BTreeMap<(String, String), FileFacts> = BTreeMap::new();
+    let mut upserted_facts: Vec<FileFacts> = Vec::new();
+    let mut removed_owned: Vec<(String, String)> = Vec::new();
+    let mut io_or_extract_diags: Vec<ScanDiagnostic> = Vec::new();
+    let mut updated_files = 0usize;
+    let mut reused_files = 0usize;
+
+    for adapter in &active {
+        let adapter_name = adapter.name().to_string();
+        let cached_hashes = store.list_cached_hashes(&adapter_name)?;
+        let discovered = adapter.discover_files(project_root)?;
+        let mut seen_paths: BTreeSet<String> = BTreeSet::new();
+
+        for raw_path in discovered {
+            let rel_path = normalize_posix_path(&raw_path);
+            seen_paths.insert(rel_path.clone());
+            let full_path = project_root.join(&rel_path);
+
+            let content = match fs::read_to_string(&full_path) {
+                Ok(content) => content,
+                Err(err) => {
+                    io_or_extract_diags.push(ScanDiagnostic {
+                        severity: DiagnosticSeverity::Error,
+                        adapter: adapter_name.clone(),
+                        path: Some(rel_path),
+                        message: format!("failed to read file: {err}"),
+                    });
+                    continue;
+                }
+            };
+
+            let content_hash = compute_content_hash(&content);
+            if !options.force_full && cached_hashes.get(&rel_path) == Some(&content_hash) {
+                if let Some(cached) =
+                    store.get_file_facts(&adapter_name, &rel_path, &content_hash)?
+                {
+                    all_facts.insert((adapter_name.clone(), rel_path), cached);
+                    reused_files += 1;
+                    continue;
+                }
+            }
+
+            let input = FileInput {
+                path: rel_path.clone(),
+                content,
+                content_hash,
+            };
+
+            match adapter.extract_file(project_root, &input) {
+                Ok(facts) => {
+                    all_facts.insert((adapter_name.clone(), rel_path), facts.clone());
+                    upserted_facts.push(facts);
+                    updated_files += 1;
+                }
+                Err(err) => {
+                    io_or_extract_diags.push(ScanDiagnostic {
+                        severity: DiagnosticSeverity::Error,
+                        adapter: adapter_name.clone(),
+                        path: Some(rel_path),
+                        message: err.to_string(),
+                    });
+                }
+            }
+        }
+
+        for cached_path in cached_hashes.keys() {
+            if !seen_paths.contains(cached_path) {
+                removed_owned.push((adapter_name.clone(), cached_path.clone()));
+            }
+        }
+    }
+
+    let ordered_facts: Vec<FileFacts> = all_facts.into_values().collect();
+    let mut diagnostics: Vec<ScanDiagnostic> = io_or_extract_diags;
+    for fact in &ordered_facts {
+        diagnostics.extend(fact.diagnostics.clone());
+    }
+
+    let mut graph = ArchGraph::new();
+    for adapter in &active {
+        diagnostics.extend(adapter.resolve(&ordered_facts, &mut graph));
+    }
+    let linkers = default_linkers();
+    for linker in &linkers {
+        diagnostics.extend(linker.link(&ordered_facts, &mut graph));
+    }
+
+    let removed_refs: Vec<(&str, &str)> = removed_owned
+        .iter()
+        .map(|(a, p)| (a.as_str(), p.as_str()))
+        .collect();
+
+    store.apply_incremental(&IncrementalUpdate {
+        upserted_facts: &upserted_facts,
+        removed_files: &removed_refs,
+        resolved_graph: &graph,
+        diagnostics: &diagnostics,
+    })?;
+
+    Ok(WorkspaceScanResult {
+        graph,
+        diagnostics,
+        cache_path,
+        from_cache: false,
+        updated_files,
+        removed_files: removed_owned.len(),
+        reused_files,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new(prefix: &str) -> Self {
+            let nanos = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("clock drift")
+                .as_nanos();
+            let path = std::env::temp_dir().join(format!(
+                "archlens-workspace-{prefix}-{}-{nanos}",
+                std::process::id()
+            ));
+            fs::create_dir_all(&path).expect("create temp dir");
+            Self(path)
+        }
+
+        fn write(&self, rel: &str, content: &str) {
+            let target = self.0.join(rel);
+            if let Some(parent) = target.parent() {
+                fs::create_dir_all(parent).expect("create parent");
+            }
+            fs::write(target, content).expect("write file");
+        }
+
+        fn remove(&self, rel: &str) {
+            fs::remove_file(self.0.join(rel)).expect("remove file");
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn no_scan_fails_when_cache_missing() {
+        let dir = TempDir::new("missing-cache");
+        let cache = dir.0.join("missing.db");
+        let err = scan_workspace(
+            &dir.0,
+            &WorkspaceScanOptions {
+                no_scan: true,
+                force_full: false,
+                cache_path: Some(cache),
+            },
+        )
+        .expect_err("expected cache missing error");
+        assert!(matches!(err, ScanError::Store(_)));
+    }
+
+    #[test]
+    fn scan_workspace_reuses_unchanged_files_and_supports_no_scan() {
+        let dir = TempDir::new("reuse");
+        dir.write("artisan", "<?php\n");
+        dir.write(
+            "app/Models/Order.php",
+            "<?php\nnamespace App\\Models;\nclass Order {}\n",
+        );
+        let cache = dir.0.join("graph.db");
+
+        let first = scan_workspace(
+            &dir.0,
+            &WorkspaceScanOptions {
+                no_scan: false,
+                force_full: false,
+                cache_path: Some(cache.clone()),
+            },
+        )
+        .expect("initial scan");
+        assert!(!first.from_cache);
+        assert!(first.updated_files >= 1);
+        assert_eq!(first.reused_files, 0);
+
+        let second = scan_workspace(
+            &dir.0,
+            &WorkspaceScanOptions {
+                no_scan: false,
+                force_full: false,
+                cache_path: Some(cache.clone()),
+            },
+        )
+        .expect("incremental no-change scan");
+        assert_eq!(second.updated_files, 0);
+        assert_eq!(second.removed_files, 0);
+        assert_eq!(second.reused_files, first.updated_files);
+
+        let cached = scan_workspace(
+            &dir.0,
+            &WorkspaceScanOptions {
+                no_scan: true,
+                force_full: false,
+                cache_path: Some(cache),
+            },
+        )
+        .expect("no-scan load");
+        assert!(cached.from_cache);
+        assert_eq!(cached.graph.node_count(), first.graph.node_count());
+        assert_eq!(cached.graph.edge_count(), first.graph.edge_count());
+    }
+
+    #[test]
+    fn scan_workspace_returns_unsupported_for_empty_dir() {
+        let dir = TempDir::new("unsupported");
+        let cache = dir.0.join("graph.db");
+        let err = scan_workspace(
+            &dir.0,
+            &WorkspaceScanOptions {
+                no_scan: false,
+                force_full: false,
+                cache_path: Some(cache.clone()),
+            },
+        )
+        .expect_err("expected unsupported project error");
+        assert!(matches!(err, ScanError::UnsupportedProject { .. }));
+        assert!(!cache.exists());
+    }
+
+    #[test]
+    fn watch_paths_returns_existing_adapter_dirs() {
+        let empty = TempDir::new("watch-empty");
+        assert_eq!(watch_paths(&empty.0), vec![empty.0.clone()]);
+
+        let project = TempDir::new("watch-project");
+        project.write("artisan", "<?php\n");
+        project.write("package.json", "{}\n");
+        project.write("app/Models/Order.php", "<?php\n");
+        project.write("routes/web.php", "<?php\n");
+        project.write("src/index.ts", "export {};\n");
+
+        let paths = watch_paths(&project.0);
+        assert_eq!(
+            paths,
+            vec![
+                project.0.join("app"),
+                project.0.join("routes"),
+                project.0.join("src"),
+            ]
+        );
+    }
+
+    #[test]
+    fn scan_workspace_handles_force_full_and_removed_files() {
+        let dir = TempDir::new("incremental-remove");
+        dir.write("artisan", "<?php\n");
+        dir.write(
+            "app/Models/Order.php",
+            "<?php\nnamespace App\\Models;\nclass Order {}\n",
+        );
+        dir.write(
+            "app/Models/Invoice.php",
+            "<?php\nnamespace App\\Models;\nclass Invoice {}\n",
+        );
+        let cache = dir.0.join("graph.db");
+
+        let initial = scan_workspace(
+            &dir.0,
+            &WorkspaceScanOptions {
+                no_scan: false,
+                force_full: false,
+                cache_path: Some(cache.clone()),
+            },
+        )
+        .expect("initial scan");
+        assert_eq!(initial.updated_files, 2);
+
+        let forced = scan_workspace(
+            &dir.0,
+            &WorkspaceScanOptions {
+                no_scan: false,
+                force_full: true,
+                cache_path: Some(cache.clone()),
+            },
+        )
+        .expect("force full scan");
+        assert_eq!(forced.updated_files, 2);
+        assert_eq!(forced.reused_files, 0);
+
+        dir.remove("app/Models/Invoice.php");
+        let after_delete = scan_workspace(
+            &dir.0,
+            &WorkspaceScanOptions {
+                no_scan: false,
+                force_full: false,
+                cache_path: Some(cache),
+            },
+        )
+        .expect("scan after delete");
+        assert_eq!(after_delete.updated_files, 0);
+        assert_eq!(after_delete.reused_files, 1);
+        assert_eq!(after_delete.removed_files, 1);
+        assert!(after_delete
+            .graph
+            .node("class:App\\Models\\Order")
+            .is_some());
+        assert!(after_delete
+            .graph
+            .node("class:App\\Models\\Invoice")
+            .is_none());
+    }
+}
