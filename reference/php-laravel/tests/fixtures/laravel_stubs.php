@@ -15,6 +15,18 @@ namespace Illuminate\Support {
             {
                 return str_ends_with($value, 's') ? $value : $value.'s';
             }
+
+            public static function snake(string $value, string $delimiter = '_'): string
+            {
+                $value = preg_replace('/\s+/u', '', ucwords($value)) ?? $value;
+
+                return strtolower(preg_replace('/(.)(?=[A-Z])/u', '$1'.$delimiter, $value) ?? $value);
+            }
+
+            public static function pluralStudly(string $value): string
+            {
+                return self::plural($value);
+            }
         }
     }
 }
@@ -35,6 +47,7 @@ if (! class_exists(Route::class)) {
             private readonly ?string $name = null,
             private readonly string $actionName = 'Closure',
             private readonly array $middleware = [],
+            private readonly bool $scopedBindings = false,
         ) {}
 
         /** @return list<string> */
@@ -77,7 +90,7 @@ if (! class_exists(Route::class)) {
 
         public function enforcesScopedBindings(): bool
         {
-            return false;
+            return $this->scopedBindings;
         }
     }
 }

@@ -1,0 +1,792 @@
+{
+    "summary": {
+        "total_nodes": 18,
+        "total_edges": 36,
+        "nodes_by_layer": {
+            "action": 1,
+            "controller": 2,
+            "event": 1,
+            "listener": 1,
+            "middleware": 2,
+            "model": 2,
+            "policy": 1,
+            "route": 5,
+            "table": 3
+        },
+        "edges_by_kind": {
+            "authorizes_policy": 2,
+            "dispatches_event": 1,
+            "eloquent_relation": 1,
+            "foreign_key": 2,
+            "listens_to_event": 1,
+            "model_table": 2,
+            "route_action": 5,
+            "route_middleware": 5,
+            "static_call": 5,
+            "type_hint": 12
+        }
+    },
+    "nodes": [
+        {
+            "id": "class:App\\Actions\\PlaceOrderAction",
+            "label": "PlaceOrderAction",
+            "layer": "action",
+            "fqcn": "App\\Actions\\PlaceOrderAction",
+            "file": "app/Actions/PlaceOrderAction.php",
+            "line": 13,
+            "domain": null,
+            "meta": {
+                "kind": "class",
+                "extends": null,
+                "implements": [],
+                "traits": [],
+                "methods": [
+                    "execute"
+                ],
+                "table": null,
+                "signals": {
+                    "fillable": [],
+                    "hidden": [],
+                    "route_key_name": null,
+                    "has_booted": false,
+                    "uses_transaction": true,
+                    "uses_lock_for_update": true,
+                    "uses_after_commit": true
+                }
+            }
+        },
+        {
+            "id": "class:App\\Events\\OrderPlaced",
+            "label": "OrderPlaced",
+            "layer": "event",
+            "fqcn": "App\\Events\\OrderPlaced",
+            "file": "app/Events/OrderPlaced.php",
+            "line": 9,
+            "domain": null,
+            "meta": {
+                "kind": "class",
+                "extends": null,
+                "implements": [],
+                "traits": [],
+                "methods": [
+                    "__construct"
+                ],
+                "table": null,
+                "signals": {
+                    "fillable": [],
+                    "hidden": [],
+                    "route_key_name": null,
+                    "has_booted": false,
+                    "uses_transaction": false,
+                    "uses_lock_for_update": false,
+                    "uses_after_commit": false
+                }
+            }
+        },
+        {
+            "id": "class:App\\Http\\Controllers\\Admin\\OrderController",
+            "label": "OrderController",
+            "layer": "controller",
+            "fqcn": "App\\Http\\Controllers\\Admin\\OrderController",
+            "file": "app/Http/Controllers/Admin/OrderController.php",
+            "line": 9,
+            "domain": "Admin",
+            "meta": {
+                "kind": "class",
+                "extends": null,
+                "implements": [],
+                "traits": [],
+                "methods": [
+                    "index",
+                    "show"
+                ],
+                "table": null,
+                "signals": {
+                    "fillable": [],
+                    "hidden": [],
+                    "route_key_name": null,
+                    "has_booted": false,
+                    "uses_transaction": false,
+                    "uses_lock_for_update": false,
+                    "uses_after_commit": false
+                }
+            }
+        },
+        {
+            "id": "class:App\\Http\\Controllers\\OrderController",
+            "label": "OrderController",
+            "layer": "controller",
+            "fqcn": "App\\Http\\Controllers\\OrderController",
+            "file": "app/Http/Controllers/OrderController.php",
+            "line": 11,
+            "domain": null,
+            "meta": {
+                "kind": "class",
+                "extends": null,
+                "implements": [],
+                "traits": [],
+                "methods": [
+                    "index",
+                    "store",
+                    "show"
+                ],
+                "table": null,
+                "signals": {
+                    "fillable": [],
+                    "hidden": [],
+                    "route_key_name": null,
+                    "has_booted": false,
+                    "uses_transaction": false,
+                    "uses_lock_for_update": false,
+                    "uses_after_commit": false
+                }
+            }
+        },
+        {
+            "id": "class:App\\Listeners\\SendOrderReceipt",
+            "label": "SendOrderReceipt",
+            "layer": "listener",
+            "fqcn": "App\\Listeners\\SendOrderReceipt",
+            "file": "app/Listeners/SendOrderReceipt.php",
+            "line": 9,
+            "domain": null,
+            "meta": {
+                "kind": "class",
+                "extends": null,
+                "implements": [],
+                "traits": [],
+                "methods": [
+                    "handle"
+                ],
+                "table": null,
+                "signals": {
+                    "fillable": [],
+                    "hidden": [],
+                    "route_key_name": null,
+                    "has_booted": false,
+                    "uses_transaction": false,
+                    "uses_lock_for_update": false,
+                    "uses_after_commit": false
+                }
+            }
+        },
+        {
+            "id": "class:App\\Models\\Order",
+            "label": "Order",
+            "layer": "model",
+            "fqcn": "App\\Models\\Order",
+            "file": "app/Models/Order.php",
+            "line": 10,
+            "domain": null,
+            "meta": {
+                "kind": "class",
+                "extends": "Illuminate\\Database\\Eloquent\\Model",
+                "implements": [],
+                "traits": [],
+                "methods": [
+                    "booted",
+                    "getRouteKeyName",
+                    "user"
+                ],
+                "table": "customer_orders",
+                "signals": {
+                    "fillable": [
+                        "public_id",
+                        "user_id",
+                        "total_cents"
+                    ],
+                    "hidden": [
+                        "internal_notes"
+                    ],
+                    "route_key_name": "public_id",
+                    "has_booted": true,
+                    "uses_transaction": false,
+                    "uses_lock_for_update": false,
+                    "uses_after_commit": false
+                }
+            }
+        },
+        {
+            "id": "class:App\\Models\\User",
+            "label": "User",
+            "layer": "model",
+            "fqcn": "App\\Models\\User",
+            "file": "app/Models/User.php",
+            "line": 9,
+            "domain": null,
+            "meta": {
+                "kind": "class",
+                "extends": "Illuminate\\Database\\Eloquent\\Model",
+                "implements": [],
+                "traits": [],
+                "methods": [],
+                "table": null,
+                "signals": {
+                    "fillable": [
+                        "name",
+                        "email"
+                    ],
+                    "hidden": [
+                        "password"
+                    ],
+                    "route_key_name": null,
+                    "has_booted": false,
+                    "uses_transaction": false,
+                    "uses_lock_for_update": false,
+                    "uses_after_commit": false
+                }
+            }
+        },
+        {
+            "id": "class:App\\Policies\\OrderPolicy",
+            "label": "OrderPolicy",
+            "layer": "policy",
+            "fqcn": "App\\Policies\\OrderPolicy",
+            "file": "app/Policies/OrderPolicy.php",
+            "line": 10,
+            "domain": null,
+            "meta": {
+                "kind": "class",
+                "extends": null,
+                "implements": [],
+                "traits": [],
+                "methods": [
+                    "view",
+                    "update"
+                ],
+                "table": null,
+                "signals": {
+                    "fillable": [],
+                    "hidden": [],
+                    "route_key_name": null,
+                    "has_booted": false,
+                    "uses_transaction": false,
+                    "uses_lock_for_update": false,
+                    "uses_after_commit": false
+                }
+            }
+        },
+        {
+            "id": "middleware:auth",
+            "label": "auth",
+            "layer": "middleware",
+            "fqcn": null,
+            "file": null,
+            "line": null,
+            "domain": null,
+            "meta": []
+        },
+        {
+            "id": "middleware:web",
+            "label": "web",
+            "layer": "middleware",
+            "fqcn": null,
+            "file": null,
+            "line": null,
+            "domain": null,
+            "meta": []
+        },
+        {
+            "id": "route:GET /orders",
+            "label": "GET /orders",
+            "layer": "route",
+            "fqcn": null,
+            "file": null,
+            "line": null,
+            "domain": "Orders",
+            "meta": {
+                "methods": [
+                    "GET"
+                ],
+                "uri": "/orders",
+                "domain": null,
+                "name": null,
+                "action": "App\\Http\\Controllers\\OrderController@index",
+                "middleware": [
+                    "web"
+                ],
+                "enforces_scope_bindings": false
+            }
+        },
+        {
+            "id": "route:GET /orders/{order}",
+            "label": "GET /orders/{order}",
+            "layer": "route",
+            "fqcn": null,
+            "file": null,
+            "line": null,
+            "domain": "Orders",
+            "meta": {
+                "methods": [
+                    "GET"
+                ],
+                "uri": "/orders/{order}",
+                "domain": null,
+                "name": null,
+                "action": "App\\Http\\Controllers\\OrderController@show",
+                "middleware": [
+                    "web",
+                    "auth"
+                ],
+                "enforces_scope_bindings": true
+            }
+        },
+        {
+            "id": "route:GET admin.example.com/dashboard",
+            "label": "GET admin.example.com/dashboard",
+            "layer": "route",
+            "fqcn": null,
+            "file": null,
+            "line": null,
+            "domain": "Admin",
+            "meta": {
+                "methods": [
+                    "GET"
+                ],
+                "uri": "/dashboard",
+                "domain": "admin.example.com",
+                "name": null,
+                "action": "App\\Http\\Controllers\\Admin\\OrderController@index",
+                "middleware": [],
+                "enforces_scope_bindings": false
+            }
+        },
+        {
+            "id": "route:GET app.example.com/dashboard",
+            "label": "GET app.example.com/dashboard",
+            "layer": "route",
+            "fqcn": null,
+            "file": null,
+            "line": null,
+            "domain": "Dashboard",
+            "meta": {
+                "methods": [
+                    "GET"
+                ],
+                "uri": "/dashboard",
+                "domain": "app.example.com",
+                "name": null,
+                "action": "App\\Http\\Controllers\\OrderController@index",
+                "middleware": [],
+                "enforces_scope_bindings": false
+            }
+        },
+        {
+            "id": "route:POST /orders",
+            "label": "POST /orders",
+            "layer": "route",
+            "fqcn": null,
+            "file": null,
+            "line": null,
+            "domain": "Orders",
+            "meta": {
+                "methods": [
+                    "POST"
+                ],
+                "uri": "/orders",
+                "domain": null,
+                "name": null,
+                "action": "App\\Http\\Controllers\\OrderController@store",
+                "middleware": [
+                    "web",
+                    "auth"
+                ],
+                "enforces_scope_bindings": false
+            }
+        },
+        {
+            "id": "table:accounts",
+            "label": "accounts",
+            "layer": "table",
+            "fqcn": null,
+            "file": null,
+            "line": null,
+            "domain": null,
+            "meta": []
+        },
+        {
+            "id": "table:customer_orders",
+            "label": "customer_orders",
+            "layer": "table",
+            "fqcn": null,
+            "file": "database/migrations/2026_01_01_000000_create_orders_table.php",
+            "line": 12,
+            "domain": null,
+            "meta": {
+                "operation": "create"
+            }
+        },
+        {
+            "id": "table:users",
+            "label": "users",
+            "layer": "table",
+            "fqcn": null,
+            "file": null,
+            "line": null,
+            "domain": "Identity",
+            "meta": []
+        }
+    ],
+    "edges": [
+        {
+            "from": "class:App\\Actions\\PlaceOrderAction",
+            "to": "class:App\\Events\\OrderPlaced",
+            "kind": "dispatches_event",
+            "confidence": "detected",
+            "label": "dispatch",
+            "file": "app/Actions/PlaceOrderAction.php",
+            "line": 22,
+            "from_method": "execute"
+        },
+        {
+            "from": "class:App\\Actions\\PlaceOrderAction",
+            "to": "class:App\\Events\\OrderPlaced",
+            "kind": "static_call",
+            "confidence": "detected",
+            "label": "dispatch",
+            "file": "app/Actions/PlaceOrderAction.php",
+            "line": 22,
+            "from_method": "execute"
+        },
+        {
+            "from": "class:App\\Actions\\PlaceOrderAction",
+            "to": "class:App\\Models\\Order",
+            "kind": "static_call",
+            "confidence": "detected",
+            "label": "::class",
+            "file": "app/Actions/PlaceOrderAction.php",
+            "line": 17,
+            "from_method": "execute"
+        },
+        {
+            "from": "class:App\\Actions\\PlaceOrderAction",
+            "to": "class:App\\Models\\Order",
+            "kind": "static_call",
+            "confidence": "detected",
+            "label": "whereKey",
+            "file": "app/Actions/PlaceOrderAction.php",
+            "line": 21,
+            "from_method": "execute"
+        },
+        {
+            "from": "class:App\\Actions\\PlaceOrderAction",
+            "to": "class:App\\Models\\Order",
+            "kind": "type_hint",
+            "confidence": "detected",
+            "label": "execute",
+            "file": "app/Actions/PlaceOrderAction.php",
+            "line": 15,
+            "from_method": "execute"
+        },
+        {
+            "from": "class:App\\Actions\\PlaceOrderAction",
+            "to": "class:App\\Policies\\OrderPolicy",
+            "kind": "authorizes_policy",
+            "confidence": "detected",
+            "label": "update",
+            "file": "app/Actions/PlaceOrderAction.php",
+            "line": 18,
+            "from_method": "execute"
+        },
+        {
+            "from": "class:App\\Actions\\PlaceOrderAction",
+            "to": "class:App\\Policies\\OrderPolicy",
+            "kind": "static_call",
+            "confidence": "detected",
+            "label": "::class",
+            "file": "app/Actions/PlaceOrderAction.php",
+            "line": 17,
+            "from_method": "execute"
+        },
+        {
+            "from": "class:App\\Events\\OrderPlaced",
+            "to": "class:App\\Models\\Order",
+            "kind": "type_hint",
+            "confidence": "detected",
+            "label": "__construct",
+            "file": "app/Events/OrderPlaced.php",
+            "line": 11,
+            "from_method": "__construct"
+        },
+        {
+            "from": "class:App\\Http\\Controllers\\Admin\\OrderController",
+            "to": "class:App\\Models\\Order",
+            "kind": "type_hint",
+            "confidence": "detected",
+            "label": "show",
+            "file": "app/Http/Controllers/Admin/OrderController.php",
+            "line": 13,
+            "from_method": "show"
+        },
+        {
+            "from": "class:App\\Http\\Controllers\\OrderController",
+            "to": "class:App\\Actions\\PlaceOrderAction",
+            "kind": "type_hint",
+            "confidence": "detected",
+            "label": "store",
+            "file": "app/Http/Controllers/OrderController.php",
+            "line": 15,
+            "from_method": "store"
+        },
+        {
+            "from": "class:App\\Http\\Controllers\\OrderController",
+            "to": "class:App\\Models\\Order",
+            "kind": "type_hint",
+            "confidence": "detected",
+            "label": "show",
+            "file": "app/Http/Controllers/OrderController.php",
+            "line": 20,
+            "from_method": "show"
+        },
+        {
+            "from": "class:App\\Http\\Controllers\\OrderController",
+            "to": "class:App\\Models\\Order",
+            "kind": "type_hint",
+            "confidence": "detected",
+            "label": "store",
+            "file": "app/Http/Controllers/OrderController.php",
+            "line": 15,
+            "from_method": "store"
+        },
+        {
+            "from": "class:App\\Http\\Controllers\\OrderController",
+            "to": "class:App\\Models\\User",
+            "kind": "type_hint",
+            "confidence": "detected",
+            "label": "show",
+            "file": "app/Http/Controllers/OrderController.php",
+            "line": 20,
+            "from_method": "show"
+        },
+        {
+            "from": "class:App\\Http\\Controllers\\OrderController",
+            "to": "class:App\\Policies\\OrderPolicy",
+            "kind": "authorizes_policy",
+            "confidence": "detected",
+            "label": "view",
+            "file": "app/Http/Controllers/OrderController.php",
+            "line": 22,
+            "from_method": "show"
+        },
+        {
+            "from": "class:App\\Listeners\\SendOrderReceipt",
+            "to": "class:App\\Events\\OrderPlaced",
+            "kind": "listens_to_event",
+            "confidence": "inferred",
+            "label": "handle()",
+            "file": "app/Listeners/SendOrderReceipt.php",
+            "line": 11,
+            "from_method": "handle"
+        },
+        {
+            "from": "class:App\\Listeners\\SendOrderReceipt",
+            "to": "class:App\\Events\\OrderPlaced",
+            "kind": "type_hint",
+            "confidence": "detected",
+            "label": "handle",
+            "file": "app/Listeners/SendOrderReceipt.php",
+            "line": 11,
+            "from_method": "handle"
+        },
+        {
+            "from": "class:App\\Models\\Order",
+            "to": "class:App\\Models\\User",
+            "kind": "eloquent_relation",
+            "confidence": "detected",
+            "label": "belongsTo:user()",
+            "file": "app/Models/Order.php",
+            "line": 25,
+            "from_method": null
+        },
+        {
+            "from": "class:App\\Models\\Order",
+            "to": "class:App\\Models\\User",
+            "kind": "static_call",
+            "confidence": "detected",
+            "label": "::class",
+            "file": "app/Models/Order.php",
+            "line": 25,
+            "from_method": "user"
+        },
+        {
+            "from": "class:App\\Models\\Order",
+            "to": "table:customer_orders",
+            "kind": "model_table",
+            "confidence": "detected",
+            "label": "customer_orders",
+            "file": "app/Models/Order.php",
+            "line": 10,
+            "from_method": null
+        },
+        {
+            "from": "class:App\\Models\\User",
+            "to": "table:users",
+            "kind": "model_table",
+            "confidence": "inferred",
+            "label": "users",
+            "file": "app/Models/User.php",
+            "line": 9,
+            "from_method": null
+        },
+        {
+            "from": "class:App\\Policies\\OrderPolicy",
+            "to": "class:App\\Models\\Order",
+            "kind": "type_hint",
+            "confidence": "detected",
+            "label": "update",
+            "file": "app/Policies/OrderPolicy.php",
+            "line": 17,
+            "from_method": "update"
+        },
+        {
+            "from": "class:App\\Policies\\OrderPolicy",
+            "to": "class:App\\Models\\Order",
+            "kind": "type_hint",
+            "confidence": "detected",
+            "label": "view",
+            "file": "app/Policies/OrderPolicy.php",
+            "line": 12,
+            "from_method": "view"
+        },
+        {
+            "from": "class:App\\Policies\\OrderPolicy",
+            "to": "class:App\\Models\\User",
+            "kind": "type_hint",
+            "confidence": "detected",
+            "label": "update",
+            "file": "app/Policies/OrderPolicy.php",
+            "line": 17,
+            "from_method": "update"
+        },
+        {
+            "from": "class:App\\Policies\\OrderPolicy",
+            "to": "class:App\\Models\\User",
+            "kind": "type_hint",
+            "confidence": "detected",
+            "label": "view",
+            "file": "app/Policies/OrderPolicy.php",
+            "line": 12,
+            "from_method": "view"
+        },
+        {
+            "from": "route:GET /orders/{order}",
+            "to": "class:App\\Http\\Controllers\\OrderController",
+            "kind": "route_action",
+            "confidence": "detected",
+            "label": "show",
+            "file": null,
+            "line": null,
+            "from_method": null
+        },
+        {
+            "from": "route:GET /orders/{order}",
+            "to": "middleware:auth",
+            "kind": "route_middleware",
+            "confidence": "detected",
+            "label": null,
+            "file": null,
+            "line": null,
+            "from_method": null
+        },
+        {
+            "from": "route:GET /orders/{order}",
+            "to": "middleware:web",
+            "kind": "route_middleware",
+            "confidence": "detected",
+            "label": null,
+            "file": null,
+            "line": null,
+            "from_method": null
+        },
+        {
+            "from": "route:GET /orders",
+            "to": "class:App\\Http\\Controllers\\OrderController",
+            "kind": "route_action",
+            "confidence": "detected",
+            "label": "index",
+            "file": null,
+            "line": null,
+            "from_method": null
+        },
+        {
+            "from": "route:GET /orders",
+            "to": "middleware:web",
+            "kind": "route_middleware",
+            "confidence": "detected",
+            "label": null,
+            "file": null,
+            "line": null,
+            "from_method": null
+        },
+        {
+            "from": "route:GET admin.example.com/dashboard",
+            "to": "class:App\\Http\\Controllers\\Admin\\OrderController",
+            "kind": "route_action",
+            "confidence": "detected",
+            "label": "index",
+            "file": null,
+            "line": null,
+            "from_method": null
+        },
+        {
+            "from": "route:GET app.example.com/dashboard",
+            "to": "class:App\\Http\\Controllers\\OrderController",
+            "kind": "route_action",
+            "confidence": "detected",
+            "label": "index",
+            "file": null,
+            "line": null,
+            "from_method": null
+        },
+        {
+            "from": "route:POST /orders",
+            "to": "class:App\\Http\\Controllers\\OrderController",
+            "kind": "route_action",
+            "confidence": "detected",
+            "label": "store",
+            "file": null,
+            "line": null,
+            "from_method": null
+        },
+        {
+            "from": "route:POST /orders",
+            "to": "middleware:auth",
+            "kind": "route_middleware",
+            "confidence": "detected",
+            "label": null,
+            "file": null,
+            "line": null,
+            "from_method": null
+        },
+        {
+            "from": "route:POST /orders",
+            "to": "middleware:web",
+            "kind": "route_middleware",
+            "confidence": "detected",
+            "label": null,
+            "file": null,
+            "line": null,
+            "from_method": null
+        },
+        {
+            "from": "table:customer_orders",
+            "to": "table:accounts",
+            "kind": "foreign_key",
+            "confidence": "detected",
+            "label": "account_id",
+            "file": "database/migrations/2026_01_01_000000_create_orders_table.php",
+            "line": 18,
+            "from_method": null
+        },
+        {
+            "from": "table:customer_orders",
+            "to": "table:users",
+            "kind": "foreign_key",
+            "confidence": "detected",
+            "label": "user_id",
+            "file": "database/migrations/2026_01_01_000000_create_orders_table.php",
+            "line": 17,
+            "from_method": null
+        }
+    ]
+}
