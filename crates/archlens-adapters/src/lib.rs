@@ -3,11 +3,13 @@ use std::fs;
 use std::path::Path;
 
 pub mod laravel;
+pub mod linkers;
 pub mod typescript;
 pub mod walk;
 
 pub use archlens_core::{ArchGraph, DiagnosticSeverity, FileFacts, LinkRef, ScanDiagnostic};
 pub use laravel::LaravelAdapter;
+pub use linkers::InertiaPageLinker;
 pub use typescript::TypeScriptAdapter;
 
 /// Fatal errors returned when an adapter scan cannot proceed.

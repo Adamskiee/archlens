@@ -305,12 +305,7 @@ fn classify_file(rel_posix: &str, ext: &str) -> (String, Layer, String, Option<S
         let domain = stem
             .rsplit_once('/')
             .map(|(dir, _)| dir.split('/').next().unwrap_or(dir).to_string());
-        return (
-            format!("page:{rel_posix}"),
-            Layer::Page,
-            stem,
-            domain,
-        );
+        return (format!("page:{rel_posix}"), Layer::Page, stem, domain);
     }
 
     let label = Path::new(rel_posix)
@@ -344,13 +339,12 @@ fn resolve_import_target<'a>(
             format!("{dir}/{specifier}")
         };
         normalize_posix_relative(&joined).into_iter().collect()
-    } else if let Some(rest) = specifier.strip_prefix("@/") {
+    } else {
+        let rest = specifier.strip_prefix("@/")?;
         ALIAS_ROOTS
             .iter()
             .filter_map(|root| normalize_posix_relative(&format!("{root}{rest}")))
             .collect::<Vec<String>>()
-    } else {
-        return None;
     };
 
     for base in candidates {
@@ -444,7 +438,7 @@ export const View = () => <div />;
         let adapter = TypeScriptAdapter;
         let root = Path::new(".");
 
-        let files = vec![
+        let files = [
             FileInput {
                 path: "resources/js/pages/Users/Index.tsx".to_string(),
                 content: r#"

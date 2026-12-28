@@ -284,10 +284,7 @@ Inertia.visit("/dashboard");
             .map(|r| {
                 (
                     r.target.as_str(),
-                    r.metadata
-                        .get("call")
-                        .and_then(Value::as_str)
-                        .unwrap_or(""),
+                    r.metadata.get("call").and_then(Value::as_str).unwrap_or(""),
                     r.metadata.get("line").and_then(Value::as_u64).unwrap_or(0),
                 )
             })
@@ -317,6 +314,10 @@ Inertia.visit("/dashboard");
 
         assert_eq!(diags.len(), 1);
         assert_eq!(diags[0].severity, DiagnosticSeverity::Warning);
-        assert!(diags[0].message.contains("line 5"), "got: {}", diags[0].message);
+        assert!(
+            diags[0].message.contains("line 5"),
+            "got: {}",
+            diags[0].message
+        );
     }
 }
