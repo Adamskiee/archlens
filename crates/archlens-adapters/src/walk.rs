@@ -29,7 +29,14 @@ pub fn walk_files(
         } else {
             root.join(subdir)
         };
-        if !start.is_dir() {
+        let is_safe_dir = if subdir.is_empty() || *subdir == "." {
+            start.is_dir()
+        } else {
+            fs::symlink_metadata(&start)
+                .map(|meta| meta.file_type().is_dir())
+                .unwrap_or(false)
+        };
+        if !is_safe_dir {
             continue;
         }
         visit_dir(root, &start, extensions, excluded_suffixes, &mut found)?;
@@ -63,18 +70,26 @@ fn visit_dir(
             path: Some(dir.display().to_string()),
             message: err.to_string(),
         })?;
+        let file_type = entry.file_type().map_err(|err| ScanError::Io {
+            path: Some(entry.path().display().to_string()),
+            message: err.to_string(),
+        })?;
+        if file_type.is_symlink() {
+            continue;
+        }
+
         let path = entry.path();
         let rel = path.strip_prefix(root).unwrap_or(&path);
         let rel_posix = rel.to_string_lossy().replace('\\', "/");
 
-        if path.is_dir() {
+        if file_type.is_dir() {
             if !should_skip_dir(&rel_posix) {
                 visit_dir(root, &path, extensions, excluded_suffixes, found)?;
             }
             continue;
         }
 
-        if !path.is_file() {
+        if !file_type.is_file() {
             continue;
         }
 
@@ -228,5 +243,34 @@ mod tests {
             files,
             vec!["resources/js/app.ts", "resources/js/components/Button.tsx",]
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn skips_symlinks_including_circular_directories() {
+        use std::os::unix::fs::symlink;
+
+        let temp = TempDir::new("symlinks");
+        temp.write("app/Models/User.php", "<?php");
+
+        let outside = TempDir::new("outside");
+        outside.write("Secret.php", "<?php");
+
+        // Symlinked file inside app/
+        symlink(
+            outside.path.join("Secret.php"),
+            temp.path.join("app/SecretLink.php"),
+        )
+        .expect("create file symlink");
+        // Circular directory symlink inside app/
+        symlink(temp.path.join("app"), temp.path.join("app/loop"))
+            .expect("create circular dir symlink");
+        // Top-level symlinked subdir escaping root
+        symlink(&outside.path, temp.path.join("routes")).expect("create subdir symlink");
+
+        let files = walk_files(&temp.path, &["app", "routes"], &["php"], &[])
+            .expect("walk skips symlinks without recursing");
+
+        assert_eq!(files, vec!["app/Models/User.php"]);
     }
 }

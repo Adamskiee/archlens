@@ -4,7 +4,8 @@ use archlens_core::{Confidence, Edge, EdgeKind, Layer, Node, RuntimeSignals};
 use tree_sitter::Node as TsNode;
 
 use crate::laravel::php::{
-    extract_namespace_and_imports, parse_php, resolve_fqcn, strip_class_const, unquote_php_string,
+    call_arguments, extract_namespace_and_imports, parse_php, resolve_fqcn, strip_class_const,
+    unquote_php_string,
 };
 use crate::{FileFacts, FileInput, ScanError};
 
@@ -165,9 +166,6 @@ fn is_schema_facade(
         return false;
     }
     let raw = node_text(scope, source).trim();
-    if raw == "Schema" || raw == "\\Schema" {
-        return true;
-    }
     resolve_fqcn(raw, namespace, imports) == SCHEMA_FACADE_FQCN
 }
 
@@ -411,27 +409,6 @@ fn first_string_arg(args: &[TsNode<'_>], source: &[u8]) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
-fn call_arguments<'a>(call_node: TsNode<'a>) -> Vec<TsNode<'a>> {
-    let Some(args_node) = call_node.child_by_field_name("arguments") else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    let mut cursor = args_node.walk();
-    for child in args_node.children(&mut cursor) {
-        if child.kind() == "argument" {
-            let mut arg_cursor = child.walk();
-            for inner in child.children(&mut arg_cursor) {
-                if !matches!(inner.kind(), "name" | ":" | ",") {
-                    out.push(inner);
-                }
-            }
-        } else if !matches!(child.kind(), "(" | ")" | ",") {
-            out.push(child);
-        }
-    }
-    out
-}
-
 fn node_text<'a>(node: TsNode<'_>, source: &'a [u8]) -> &'a str {
     node.utf8_text(source).unwrap_or("")
 }
@@ -673,5 +650,59 @@ Schema::table('invoices', function (Blueprint $table) {
         assert_eq!(pluralize("batch"), "batches");
         assert_eq!(pluralize("order_item"), "order_items");
         assert_eq!(pluralize("day"), "days");
+    }
+
+    #[test]
+    fn shadowing_schema_import_is_not_treated_as_laravel_facade() {
+        let source = r#"<?php
+use App\Models\Schema;
+use Illuminate\Database\Schema\Blueprint;
+
+Schema::create('shadowed', function (Blueprint $table) {
+    $table->id();
+});
+"#;
+        let facts = extract_migrations(&file_input(
+            "database/migrations/2026_01_04_000000_shadowed.php",
+            source,
+        ))
+        .expect("shadowed migration extraction should succeed");
+        assert!(facts.nodes.is_empty());
+        assert!(facts.edges.is_empty());
+    }
+
+    #[test]
+    fn extracts_foreign_keys_with_inline_comments_in_arguments() {
+        let source = r#"<?php
+use App\Models\User;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+Schema::create('comments', function (Blueprint $table) {
+    $table->foreignId(/* col */ 'user_id')->constrained();
+    $table->foreignIdFor(/* model */ User::class, /* custom */ 'author_id')->constrained('users');
+});
+"#;
+        let facts = extract_migrations(&file_input(
+            "database/migrations/2026_01_05_000000_comments.php",
+            source,
+        ))
+        .expect("commented migration extraction should succeed");
+
+        assert_eq!(facts.nodes.len(), 1);
+        assert_eq!(facts.nodes[0].id, "table:comments");
+
+        let fks: Vec<(&str, &str, Option<&str>)> = facts
+            .edges
+            .iter()
+            .map(|e| (e.from.as_str(), e.to.as_str(), e.label.as_deref()))
+            .collect();
+        assert_eq!(
+            fks,
+            vec![
+                ("table:comments", "table:users", Some("user_id")),
+                ("table:comments", "table:users", Some("author_id")),
+            ]
+        );
     }
 }

@@ -5,7 +5,8 @@ use serde_json::{json, Value};
 use tree_sitter::Node as TsNode;
 
 use crate::laravel::php::{
-    extract_namespace_and_imports, parse_php, resolve_fqcn, strip_class_const, unquote_php_string,
+    call_arguments, extract_namespace_and_imports, parse_php, resolve_fqcn, strip_class_const,
+    unquote_php_string,
 };
 use crate::{FileFacts, FileInput, ScanError};
 
@@ -142,9 +143,6 @@ fn is_route_facade(
         return false;
     }
     let raw = node_text(scope, source).trim();
-    if raw == "Route" || raw == "\\Route" {
-        return true;
-    }
     resolve_fqcn(raw, namespace, imports) == ROUTE_FACADE_FQCN
 }
 
@@ -565,26 +563,6 @@ fn singularize(segment: &str) -> String {
     }
 }
 
-fn call_arguments<'a>(call_node: TsNode<'a>) -> Vec<TsNode<'a>> {
-    let Some(args_node) = call_node.child_by_field_name("arguments") else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    let mut cursor = args_node.walk();
-    for child in args_node.children(&mut cursor) {
-        if child.kind() == "argument" {
-            let mut inner = child.walk();
-            for expr in child.named_children(&mut inner) {
-                if expr.kind() != "name" {
-                    out.push(expr);
-                    break;
-                }
-            }
-        }
-    }
-    out
-}
-
 fn array_elements<'a>(array_node: TsNode<'a>) -> Vec<TsNode<'a>> {
     let mut out = Vec::new();
     let mut cursor = array_node.walk();
@@ -778,5 +756,17 @@ Route::view('/about', 'About');
             Some(&json!("route_view"))
         );
         assert_eq!(facts.link_refs[0].metadata.get("line"), Some(&json!(4)));
+    }
+
+    #[test]
+    fn shadowing_route_import_is_not_treated_as_laravel_facade() {
+        let src = r#"<?php
+use App\Models\Route;
+
+Route::get('/shadowed', 'IndexController@index');
+"#;
+        let facts = extract_routes(&file(src)).expect("extract routes");
+        assert!(facts.nodes.is_empty());
+        assert!(facts.edges.is_empty());
     }
 }
