@@ -1,0 +1,121 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { ReactFlowProvider } from '@xyflow/react';
+import { describe, expect, it, vi } from 'vitest';
+import type { ClusterNodeData, EntityNodeData } from './layout';
+import { ClusterNode } from './ClusterNode';
+import { EntityNode } from './EntityNode';
+
+function makeNodeProps<TType extends string, TData extends Record<string, unknown>>(
+  id: string,
+  type: TType,
+  data: TData,
+) {
+  return {
+    id,
+    type,
+    data,
+    selected: false,
+    isConnectable: false,
+    zIndex: 0,
+    positionAbsoluteX: 0,
+    positionAbsoluteY: 0,
+    dragging: false,
+    draggable: false,
+    selectable: true,
+    deletable: false,
+  };
+}
+
+describe('ClusterNode and EntityNode rendering', () => {
+  it('renders ClusterNode with badges, accessible toggle button, and plain-text escaping', () => {
+    const data: ClusterNodeData = {
+      summary: {
+        id: 'domain:orders',
+        label: '<script>Orders</script>',
+        kind: 'domain',
+        expanded: false,
+        node_count: 4,
+        layer_counts: { action: 2, model: 1, controller: 1 },
+        signal_counts: { lifecycle_hook: 1, transaction: 2, row_lock: 0, after_commit: 1 },
+      },
+      onToggleCluster: vi.fn(),
+      dimmed: true,
+    };
+
+    const html = renderToStaticMarkup(
+      <ReactFlowProvider>
+        <ClusterNode {...makeNodeProps('domain:orders', 'cluster', data)} />
+      </ReactFlowProvider>,
+    );
+
+    expect(html).toContain('arch-cluster--collapsed');
+    expect(html).toContain('arch-node--dimmed');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('&lt;script&gt;Orders&lt;/script&gt;');
+    expect(html).not.toContain('<script>Orders</script>');
+    expect(html).toContain('action: 2');
+    expect(html).toContain('lifecycle: 1');
+    expect(html).toContain('tx: 2');
+    expect(html).toContain('after-commit: 1');
+  });
+
+  it('renders expanded ClusterNode frame without dimming when dimmed is false', () => {
+    const data: ClusterNodeData = {
+      summary: {
+        id: 'layer:route',
+        label: 'route',
+        kind: 'layer',
+        expanded: true,
+        node_count: 2,
+        layer_counts: { route: 2 },
+        signal_counts: { lifecycle_hook: 0, transaction: 0, row_lock: 0, after_commit: 0 },
+      },
+      dimmed: false,
+    };
+
+    const html = renderToStaticMarkup(
+      <ReactFlowProvider>
+        <ClusterNode {...makeNodeProps('layer:route', 'cluster', data)} />
+      </ReactFlowProvider>,
+    );
+
+    expect(html).toContain('arch-cluster--expanded');
+    expect(html).not.toContain('arch-node--dimmed');
+    expect(html).toContain('aria-expanded="true"');
+  });
+
+  it('renders EntityNode with layer badge, file:line hint, signal pills, and escaped label', () => {
+    const data: EntityNodeData = {
+      node: {
+        id: 'action:CreateOrder',
+        label: 'Create<Order>',
+        layer: 'action',
+        parent_cluster_id: 'domain:orders',
+        domain: 'Orders',
+        file: 'app/Actions/CreateOrder.php',
+        line: 14,
+        signals: {
+          has_lifecycle_hook: false,
+          uses_transaction: true,
+          uses_row_lock: true,
+          uses_after_commit: false,
+          extensions: {},
+        },
+      },
+      dimmed: false,
+    };
+
+    const html = renderToStaticMarkup(
+      <ReactFlowProvider>
+        <EntityNode {...makeNodeProps('action:CreateOrder', 'entity', data)} />
+      </ReactFlowProvider>,
+    );
+
+    expect(html).toContain('action');
+    expect(html).toContain('Create&lt;Order&gt;');
+    expect(html).not.toContain('Create<Order>');
+    expect(html).toContain('app/Actions/CreateOrder.php:14');
+    expect(html).toContain('tx');
+    expect(html).toContain('lock');
+  });
+});

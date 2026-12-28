@@ -4,6 +4,10 @@ use std::fmt;
 use serde::ser::SerializeSeq;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+pub mod cluster;
+pub use cluster::{
+    ClusterKind, ClusterSummary, ClusteredEdge, ClusteredGraphView, ClusteredNode, SignalCounts,
+};
 pub mod diff;
 pub use diff::{
     DiffCounts, DiffImpact, DiffOptions, DiffSummary, EdgeChange, EdgeDiff, GraphDiff, NodeChange,
