@@ -99,14 +99,15 @@ pub async fn open_project(
     // Serialize disk/SQLite scans while keeping the workspace RwLock free during blocking I/O.
     let guard = state.scan_lock.clone().lock_owned().await;
     let scan_root = project_root.clone();
-    let scan_result = tauri::async_runtime::spawn_blocking(move || {
-        // Hold scan_lock inside the blocking closure so cancelling the IPC future cannot release it mid-scan.
-        let _guard = guard;
-        scan_workspace(&scan_root, &options)
+    let (guard, scan_result) = tauri::async_runtime::spawn_blocking(move || {
+        // Hold scan_lock inside the blocking closure so cancelling the IPC future cannot release it mid-scan,
+        // and return it so the workspace swap below remains serialized with the scan.
+        let result = scan_workspace(&scan_root, &options);
+        (guard, result)
     })
     .await
-    .map_err(|err| format!("scan task failed: {err}"))?
-    .map_err(|err| err.to_string())?;
+    .map_err(|err| format!("scan task failed: {err}"))?;
+    let scan_result = scan_result.map_err(|err| err.to_string())?;
 
     let loaded = LoadedWorkspace {
         project_root,
@@ -124,6 +125,7 @@ pub async fn open_project(
         let mut workspace = state.workspace.write().await;
         *workspace = Some(loaded);
     }
+    drop(guard);
 
     Ok(summary)
 }
