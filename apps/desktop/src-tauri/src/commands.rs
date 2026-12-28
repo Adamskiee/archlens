@@ -5,7 +5,7 @@ use archlens_adapters::{scan_workspace, WorkspaceScanOptions};
 use archlens_core::{
     cluster_assignment, collect_git_changed_files, normalize_posix_rel_path,
     resolve_default_base_ref, ArchGraph, ClusteredGraphView, Confidence, ContextOptions,
-    GitDiffOverlay, ImpactHit, Node,
+    GitDiffOverlay, ImpactHit, Node, ScanDiagnostic,
 };
 use serde::{Deserialize, Serialize};
 use tauri::State;
@@ -62,6 +62,83 @@ pub struct NodeDetails {
     pub abs_file: Option<String>,
     pub incoming: Vec<EdgeDetail>,
     pub outgoing: Vec<EdgeDetail>,
+}
+
+/// Lightweight node match returned by global search across all clusters.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchNodeResult {
+    pub id: String,
+    pub label: String,
+    pub layer: String,
+    pub parent_cluster_id: String,
+    pub file: Option<String>,
+    pub line: Option<u32>,
+}
+
+const DEFAULT_SEARCH_LIMIT: usize = 50;
+const MAX_SEARCH_LIMIT: usize = 200;
+
+fn search_graph_nodes(
+    graph: &ArchGraph,
+    query: &str,
+    limit: Option<usize>,
+) -> Vec<SearchNodeResult> {
+    let needle = query.trim().to_lowercase();
+    let max_results = limit.unwrap_or(DEFAULT_SEARCH_LIMIT).clamp(1, MAX_SEARCH_LIMIT);
+
+    let mut ranked: Vec<(u8, &Node)> = graph
+        .nodes()
+        .filter_map(|node| {
+            if needle.is_empty() {
+                return Some((3, node));
+            }
+            let label_lower = node.label.to_lowercase();
+            if label_lower == needle {
+                return Some((0, node));
+            }
+            if label_lower.starts_with(&needle) {
+                return Some((1, node));
+            }
+            if label_lower.contains(&needle) {
+                return Some((2, node));
+            }
+            let id_match = node.id.to_lowercase().contains(&needle);
+            let layer_match = node.layer.as_str().to_lowercase().contains(&needle);
+            let file_match = node
+                .file
+                .as_deref()
+                .map(|f| f.to_lowercase().contains(&needle))
+                .unwrap_or(false);
+            if id_match || layer_match || file_match {
+                Some((3, node))
+            } else {
+                None
+            }
+        })
+        .collect();
+
+    ranked.sort_by(|(rank_a, a), (rank_b, b)| {
+        rank_a
+            .cmp(rank_b)
+            .then_with(|| a.label.to_lowercase().cmp(&b.label.to_lowercase()))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    ranked.truncate(max_results);
+
+    ranked
+        .into_iter()
+        .map(|(_, node)| {
+            let (parent_cluster_id, _, _) = cluster_assignment(node);
+            SearchNodeResult {
+                id: node.id.clone(),
+                label: node.label.clone(),
+                layer: node.layer.as_str().to_string(),
+                parent_cluster_id,
+                file: node.file.clone(),
+                line: node.line,
+            }
+        })
+        .collect()
 }
 
 fn build_cluster_diff_counts(
@@ -431,6 +508,30 @@ pub async fn get_node_details(
     build_node_details(&ws.graph, &ws.project_root, &node_id)
 }
 
+/// Searches all nodes in the loaded architecture graph, including collapsed clusters.
+#[tauri::command]
+pub async fn search_nodes(
+    query: String,
+    limit: Option<usize>,
+    state: State<'_, AppState>,
+) -> Result<Vec<SearchNodeResult>, String> {
+    let workspace = state.workspace.read().await;
+    let ws = workspace
+        .as_ref()
+        .ok_or_else(|| "no project is currently loaded".to_string())?;
+    Ok(search_graph_nodes(&ws.graph, &query, limit))
+}
+
+/// Returns all non-fatal scan diagnostics recorded for the currently loaded workspace.
+#[tauri::command]
+pub async fn get_diagnostics(state: State<'_, AppState>) -> Result<Vec<ScanDiagnostic>, String> {
+    let workspace = state.workspace.read().await;
+    let ws = workspace
+        .as_ref()
+        .ok_or_else(|| "no project is currently loaded".to_string())?;
+    Ok(ws.diagnostics.clone())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -601,5 +702,76 @@ mod tests {
                 impacted: 1,
             })
         );
+    }
+
+    #[test]
+    fn search_nodes_matches_collapsed_clusters_case_insensitively_and_limits() {
+        let graph = sample_graph();
+        // Verify all clusters are collapsed by default in clustered view.
+        let collapsed = build_clustered_graph(&graph, vec![]);
+        assert!(collapsed.nodes.is_empty());
+
+        let matches = search_graph_nodes(&graph, "createorder", None);
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].id, "action:CreateOrder");
+        assert_eq!(matches[0].label, "CreateOrder");
+        assert_eq!(matches[0].layer, "action");
+        assert_eq!(matches[0].parent_cluster_id, "domain:orders");
+        assert_eq!(
+            matches[0].file.as_deref(),
+            Some("app/Actions/CreateOrder.php")
+        );
+        assert_eq!(matches[0].line, Some(8));
+
+        let by_file = search_graph_nodes(&graph, "routes/web", None);
+        assert_eq!(by_file.len(), 1);
+        assert_eq!(by_file[0].id, "route:POST /orders");
+
+        let limited = search_graph_nodes(&graph, "order", Some(2));
+        assert_eq!(limited.len(), 2);
+        // Exact label match "Order" ranks ahead of "CreateOrder" and "POST /orders".
+        assert_eq!(limited[0].id, "model:Order");
+        assert_eq!(limited[1].id, "action:CreateOrder");
+
+        assert!(search_graph_nodes(&graph, "does-not-exist", None).is_empty());
+    }
+
+    #[test]
+    fn search_nodes_handles_empty_query() {
+        let graph = sample_graph();
+        let all = search_graph_nodes(&graph, "   ", Some(10));
+        assert_eq!(all.len(), 3);
+    }
+
+    #[test]
+    fn loaded_workspace_preserves_diagnostics() {
+        use archlens_core::DiagnosticSeverity;
+        use std::path::PathBuf;
+
+        let diagnostics = vec![
+            ScanDiagnostic {
+                severity: DiagnosticSeverity::Warning,
+                adapter: "laravel".into(),
+                path: Some("routes/web.php".into()),
+                message: "dynamic route skipped".into(),
+            },
+            ScanDiagnostic {
+                severity: DiagnosticSeverity::Error,
+                adapter: "typescript".into(),
+                path: Some("src/broken.ts".into()),
+                message: "syntax error".into(),
+            },
+        ];
+        let ws = LoadedWorkspace {
+            project_root: PathBuf::from("/repo"),
+            graph: sample_graph(),
+            diagnostics: diagnostics.clone(),
+            cache_path: PathBuf::from("/repo/.archlens/graph.db"),
+            from_cache: false,
+            updated_files: 0,
+            removed_files: 0,
+            reused_files: 0,
+        };
+        assert_eq!(ws.diagnostics, diagnostics);
     }
 }

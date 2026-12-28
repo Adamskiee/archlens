@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Background,
   BackgroundVariant,
@@ -12,6 +12,8 @@ import {
   type NodeTypes,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
+import type { ClusteredEdge } from '../api/tauri';
+import { GraphLegend } from '../components/GraphLegend';
 import { ClusterNode } from './ClusterNode';
 import { EntityNode } from './EntityNode';
 
@@ -20,74 +22,210 @@ const nodeTypes: NodeTypes = {
   entity: EntityNode,
 };
 
+const MAX_FOCUS_RETRIES = 30;
+
+export interface FocusTarget {
+  nodeId: string;
+  nonce: number;
+}
+
 export interface CanvasProps {
   nodes: Node[];
   edges: Edge[];
+  focusTarget?: FocusTarget | null;
   onSelectEntity?: (nodeId: string | null) => void;
+  onSelectEdge?: (edgeId: string | null) => void;
 }
 
-function CanvasInner({ nodes, edges, onSelectEntity }: CanvasProps) {
-  const { fitView } = useReactFlow();
+interface EdgeTooltipState {
+  id: string;
+  kinds: string[];
+  confidence: string;
+  weight: number;
+}
 
-  // Only re-fit viewport when layout geometry changes, not on filter, diff, or selection updates.
+function getEdgeTooltip(edge: Edge): EdgeTooltipState | null {
+  const data = edge.data as { edge?: ClusteredEdge } | undefined;
+  if (!data?.edge) {
+    return null;
+  }
+  return {
+    id: data.edge.id,
+    kinds: data.edge.kinds,
+    confidence: data.edge.confidence,
+    weight: data.edge.weight,
+  };
+}
+
+function CanvasInner({
+  nodes,
+  edges,
+  focusTarget,
+  onSelectEntity,
+  onSelectEdge,
+}: CanvasProps) {
+  const { fitView, setCenter, getZoom } = useReactFlow();
+  const [hoveredEdge, setHoveredEdge] = useState<EdgeTooltipState | null>(null);
+  const pendingFocusRef = useRef<FocusTarget | null>(null);
+  const nodesRef = useRef(nodes);
+
+  useEffect(() => {
+    nodesRef.current = nodes;
+  }, [nodes]);
+
+  // Only re-fit viewport when layout geometry changes and no explicit focus pan is pending.
   const layoutSignature = useMemo(
     () =>
       nodes
-        .map((node) => `${node.id}@${node.position.x},${node.position.y}:${node.style?.width ?? ''}x${node.style?.height ?? ''}`)
+        .map(
+          (node) =>
+            `${node.id}@${node.position.x},${node.position.y}:${node.style?.width ?? ''}x${node.style?.height ?? ''}`,
+        )
         .join('|'),
     [nodes],
   );
 
   useEffect(() => {
-    if (nodes.length === 0) {
+    if (nodes.length === 0 || pendingFocusRef.current) {
       return;
     }
     const frameId = requestAnimationFrame(() => {
-      void fitView({ padding: 0.12 });
+      if (!pendingFocusRef.current) {
+        void fitView({ padding: 0.12 });
+      }
     });
     return () => cancelAnimationFrame(frameId);
   }, [fitView, layoutSignature, nodes.length]);
 
-  return (
-    <ReactFlow
-      nodes={nodes}
-      edges={edges}
-      nodeTypes={nodeTypes}
-      nodesDraggable={false}
-      nodesConnectable={false}
-      elementsSelectable
-      onNodeClick={(_event, node) => {
-        if (node.type === 'entity') {
-          onSelectEntity?.(node.id);
+  useEffect(() => {
+    if (!focusTarget) {
+      return;
+    }
+    pendingFocusRef.current = focusTarget;
+    let cancelled = false;
+    let attempts = 0;
+    let frameId = 0;
+
+    const tryFocus = () => {
+      if (cancelled || pendingFocusRef.current?.nonce !== focusTarget.nonce) {
+        return;
+      }
+      const currentNodes = nodesRef.current;
+      const targetNode = currentNodes.find((item) => item.id === focusTarget.nodeId);
+      if (targetNode) {
+        let absX = targetNode.position.x;
+        let absY = targetNode.position.y;
+        if (targetNode.parentId) {
+          const parent = currentNodes.find((item) => item.id === targetNode.parentId);
+          if (parent) {
+            absX += parent.position.x;
+            absY += parent.position.y;
+          }
         }
-      }}
-      onPaneClick={() => {
-        onSelectEntity?.(null);
-      }}
-      colorMode="dark"
-      minZoom={0.15}
-      maxZoom={2}
-      fitView
-      fitViewOptions={{ padding: 0.12 }}
-      proOptions={{ hideAttribution: true }}
-    >
-      <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="#272c38" />
-      <Controls showInteractive={false} />
-      <MiniMap
-        pannable
-        zoomable
-        nodeColor={(node) => (node.type === 'cluster' ? '#334155' : '#6366f1')}
-        maskColor="rgba(11, 14, 20, 0.72)"
-      />
-    </ReactFlow>
+        const width = targetNode.width ?? Number(targetNode.style?.width ?? 0);
+        const height = targetNode.height ?? Number(targetNode.style?.height ?? 0);
+        const centerX = absX + width / 2;
+        const centerY = absY + height / 2;
+        const zoom = Math.max(getZoom(), 1);
+        pendingFocusRef.current = null;
+        void setCenter(centerX, centerY, { zoom, duration: 280 });
+        return;
+      }
+
+      attempts += 1;
+      if (attempts < MAX_FOCUS_RETRIES) {
+        frameId = requestAnimationFrame(tryFocus);
+      } else {
+        pendingFocusRef.current = null;
+      }
+    };
+
+    frameId = requestAnimationFrame(tryFocus);
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(frameId);
+    };
+  }, [focusTarget, getZoom, setCenter]);
+
+  return (
+    <>
+      <ReactFlow
+        nodes={nodes}
+        edges={edges}
+        nodeTypes={nodeTypes}
+        nodesDraggable={false}
+        nodesConnectable={false}
+        elementsSelectable
+        onNodeClick={(_event, node) => {
+          if (node.type === 'entity') {
+            onSelectEdge?.(null);
+            onSelectEntity?.(node.id);
+          }
+        }}
+        onEdgeClick={(_event, edge) => {
+          onSelectEdge?.(edge.id);
+          setHoveredEdge(getEdgeTooltip(edge));
+        }}
+        onEdgeMouseEnter={(_event, edge) => {
+          setHoveredEdge(getEdgeTooltip(edge));
+        }}
+        onEdgeMouseLeave={() => {
+          setHoveredEdge(null);
+        }}
+        onPaneClick={() => {
+          onSelectEntity?.(null);
+          onSelectEdge?.(null);
+          setHoveredEdge(null);
+        }}
+        colorMode="dark"
+        minZoom={0.15}
+        maxZoom={2}
+        fitView
+        fitViewOptions={{ padding: 0.12 }}
+        proOptions={{ hideAttribution: true }}
+      >
+        <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="#272c38" />
+        <Controls showInteractive={false} />
+        <MiniMap
+          pannable
+          zoomable
+          nodeColor={(node) => (node.type === 'cluster' ? '#334155' : '#6366f1')}
+          maskColor="rgba(11, 14, 20, 0.72)"
+        />
+      </ReactFlow>
+
+      {hoveredEdge && (
+        <div className="arch-edge-tooltip" role="status" aria-live="polite">
+          <span className="arch-pill arch-pill--layer">{hoveredEdge.kinds.join(', ')}</span>
+          <span className="arch-pill arch-pill--muted">{hoveredEdge.confidence}</span>
+          {hoveredEdge.weight > 1 && (
+            <span className="arch-pill arch-pill--muted">{`×${hoveredEdge.weight}`}</span>
+          )}
+        </div>
+      )}
+
+      <GraphLegend />
+    </>
   );
 }
 
-export function Canvas({ nodes, edges, onSelectEntity }: CanvasProps) {
+export function Canvas({
+  nodes,
+  edges,
+  focusTarget,
+  onSelectEntity,
+  onSelectEdge,
+}: CanvasProps) {
   return (
     <div className="arch-canvas">
       <ReactFlowProvider>
-        <CanvasInner nodes={nodes} edges={edges} onSelectEntity={onSelectEntity} />
+        <CanvasInner
+          nodes={nodes}
+          edges={edges}
+          focusTarget={focusTarget}
+          onSelectEntity={onSelectEntity}
+          onSelectEdge={onSelectEdge}
+        />
       </ReactFlowProvider>
     </div>
   );

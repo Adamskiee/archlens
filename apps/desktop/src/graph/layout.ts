@@ -66,6 +66,7 @@ export interface VisualDecorationOptions {
   filterQuery?: string;
   diffOverlay?: GitDiffOverlay | null;
   selectedNodeId?: string | null;
+  selectedEdgeId?: string | null;
 }
 
 export type LayoutClusteredGraphOptions = VisualDecorationOptions;
@@ -152,10 +153,13 @@ function mapEdge(
   modifiedIds: Set<string>,
   impactedIds: Set<string>,
   clusterCounts: Record<string, DiffBadgeCounts> | null,
+  selectedEdgeId: string | null = null,
 ): Edge {
   const fromStatus = resolveDiffStatus(edge.from, addedIds, modifiedIds, impactedIds, clusterCounts);
   const toStatus = resolveDiffStatus(edge.to, addedIds, modifiedIds, impactedIds, clusterCounts);
   const diffStatus = combineEdgeDiffStatus(fromStatus, toStatus);
+  const isSelected = selectedEdgeId === edge.id;
+  const kindSummary = edge.kinds.join(', ');
 
   const style: Record<string, string | number> = {};
   if (edge.confidence === 'inferred') {
@@ -165,15 +169,33 @@ function mapEdge(
     style.stroke = DIFF_EDGE_COLORS[diffStatus];
     style.strokeWidth = 2;
   }
+  if (isSelected) {
+    style.stroke = '#818cf8';
+    style.strokeWidth = 2.5;
+  }
+
+  const label = isSelected
+    ? kindSummary || (edge.weight > 1 ? String(edge.weight) : undefined)
+    : edge.weight > 1
+      ? String(edge.weight)
+      : undefined;
 
   return {
     id: edge.id,
     source: edge.from,
     target: edge.to,
-    label: edge.weight > 1 ? String(edge.weight) : undefined,
-    className: diffStatus ? `arch-edge--diff-${diffStatus}` : undefined,
+    label,
+    ariaLabel: `${kindSummary} (${edge.confidence}, weight ${edge.weight})`,
+    interactionWidth: 16,
+    selected: isSelected,
+    className: [
+      diffStatus ? `arch-edge--diff-${diffStatus}` : '',
+      isSelected ? 'arch-edge--selected' : '',
+    ]
+      .filter(Boolean)
+      .join(' ') || undefined,
     style: Object.keys(style).length > 0 ? style : undefined,
-    data: { edge, diffStatus },
+    data: { edge, diffStatus, kindSummary },
   };
 }
 
@@ -191,6 +213,7 @@ export function applyVisualDecorations(
   const onToggleCluster = options?.onToggleCluster;
   const diffOverlay = options?.diffOverlay ?? null;
   const selectedNodeId = options?.selectedNodeId ?? null;
+  const selectedEdgeId = options?.selectedEdgeId ?? null;
 
   const addedIds = new Set(diffOverlay?.added_node_ids ?? []);
   const modifiedIds = new Set(diffOverlay?.modified_node_ids ?? []);
@@ -258,7 +281,14 @@ export function applyVisualDecorations(
     if (!edgeData?.edge) {
       return flowEdge;
     }
-    return mapEdge(edgeData.edge, addedIds, modifiedIds, impactedIds, clusterCounts);
+    return mapEdge(
+      edgeData.edge,
+      addedIds,
+      modifiedIds,
+      impactedIds,
+      clusterCounts,
+      selectedEdgeId,
+    );
   });
 
   return { nodes: decoratedNodes, edges: decoratedEdges };

@@ -17,6 +17,8 @@ pub fn run() {
             commands::get_context_markdown,
             commands::get_git_diff_overlay,
             commands::get_node_details,
+            commands::search_nodes,
+            commands::get_diagnostics,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
