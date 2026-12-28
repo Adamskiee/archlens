@@ -153,8 +153,12 @@ pub fn resolve_default_base_ref(repo_root: &Path) -> Result<String, GitDiffError
     for candidate in ["main", "origin/main", "HEAD"] {
         match verify_commit_exists(repo_root, candidate) {
             Ok(()) => return Ok(candidate.to_string()),
-            Err(GitDiffError::GitUnavailable(msg)) => return Err(GitDiffError::GitUnavailable(msg)),
-            Err(GitDiffError::NotARepository(msg)) => return Err(GitDiffError::NotARepository(msg)),
+            Err(GitDiffError::GitUnavailable(msg)) => {
+                return Err(GitDiffError::GitUnavailable(msg))
+            }
+            Err(GitDiffError::NotARepository(msg)) => {
+                return Err(GitDiffError::NotARepository(msg))
+            }
             Err(_) => continue,
         }
     }
@@ -235,7 +239,10 @@ pub fn collect_git_changed_files(
     let valid_ref = validate_git_ref(base_ref)?;
     verify_commit_exists(repo_root, &valid_ref)?;
 
-    let diff_bytes = run_git(repo_root, &["diff", "--name-status", "-z", &valid_ref, "--"])?;
+    let diff_bytes = run_git(
+        repo_root,
+        &["diff", "--name-status", "-z", &valid_ref, "--"],
+    )?;
     let mut changes = parse_git_name_status_z(&diff_bytes);
 
     let untracked_bytes = run_git(
@@ -492,7 +499,11 @@ mod tests {
 
         let mut graph = ArchGraph::new();
         // Use non-canonical backslash path on node to confirm normalization works.
-        graph.add_node(make_node("action:Pay", Layer::Action, ".\\app\\Actions\\Pay.php"));
+        graph.add_node(make_node(
+            "action:Pay",
+            Layer::Action,
+            ".\\app\\Actions\\Pay.php",
+        ));
         graph.add_node(make_node("route:POST /pay", Layer::Route, "routes/web.php"));
         graph.add_node(make_node(
             "controller:PayController",
@@ -525,8 +536,7 @@ mod tests {
             line: None,
         });
 
-        let overlay =
-            compute_git_diff_overlay_for_repo(&graph, repo, "main", 3).expect("overlay");
+        let overlay = compute_git_diff_overlay_for_repo(&graph, repo, "main", 3).expect("overlay");
 
         assert_eq!(overlay.base_ref, "main");
         assert_eq!(overlay.added_node_ids, vec!["model:NewModel"]);
