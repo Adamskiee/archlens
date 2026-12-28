@@ -394,3 +394,160 @@ fn unmatched_query_exits_nonzero() {
         assert!(stderr_str(&output).contains("Error:"));
     }
 }
+
+fn git_exec(repo: &std::path::Path, args: &[&str]) -> String {
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args(args)
+        .output()
+        .expect("run git");
+    assert!(
+        output.status.success(),
+        "git {args:?} failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout).to_string()
+}
+
+#[test]
+fn diff_formats_and_error_cleanup_on_real_git_repo() {
+    let fixture = TempFixture::new("diff");
+    let project = fixture.repo.to_str().expect("utf8 path");
+
+    // Initialize repo with a base commit containing Order, BillingService, OrderController, route, and pages.
+    git_exec(&fixture.repo, &["init", "-b", "main"]);
+    git_exec(&fixture.repo, &["config", "user.email", "test@example.com"]);
+    git_exec(&fixture.repo, &["config", "user.name", "Test User"]);
+    git_exec(&fixture.repo, &["add", "."]);
+    git_exec(&fixture.repo, &["commit", "-m", "base"]);
+
+    // Reject option-like / invalid refs with non-zero exit code.
+    let invalid_ref = fixture.run(&[
+        "--project",
+        project,
+        "diff",
+        "--base",
+        "--invalid",
+        "--format",
+        "json",
+    ]);
+    assert!(!invalid_ref.status.success());
+    assert_eq!(invalid_ref.status.code(), Some(1));
+    assert!(stdout_str(&invalid_ref).is_empty());
+    assert!(stderr_str(&invalid_ref).contains("invalid git ref"));
+
+    // Modify BillingService (add a transaction signal -> modified node), add RefundService (added node),
+    // and remove OrderCard component + its page import (removed node & edges).
+    fixture.write(
+        "app/Services/BillingService.php",
+        r#"<?php
+namespace App\Services;
+
+use App\Models\Order;
+use Illuminate\Support\Facades\DB;
+
+class BillingService
+{
+    public function charge(Order $order): void
+    {
+        DB::transaction(function () use ($order) {
+        });
+    }
+}
+"#,
+    );
+    fixture.write(
+        "app/Services/RefundService.php",
+        r#"<?php
+namespace App\Services;
+
+use App\Models\Order;
+
+class RefundService
+{
+    public function refund(Order $order): void
+    {
+    }
+}
+"#,
+    );
+    fs::remove_file(fixture.repo.join("resources/js/Components/OrderCard.tsx"))
+        .expect("remove OrderCard.tsx");
+    fixture.write(
+        "resources/js/Pages/Orders/Index.tsx",
+        "export default function Index() { return <div />; }\n",
+    );
+
+    let text_out = fixture.run(&["--project", project, "diff", "--base", "main", "--impact"]);
+    assert!(
+        text_out.status.success(),
+        "stderr: {}",
+        stderr_str(&text_out)
+    );
+    let text = stdout_str(&text_out);
+    assert!(text.contains("Architecture Diff:"));
+    assert!(text.contains("+ [service] class:App\\Services\\RefundService"));
+    assert!(text.contains("- [component] component:resources/js/Components/OrderCard.tsx"));
+    assert!(text.contains("~ [service] class:App\\Services\\BillingService"));
+    assert!(text.contains("Impact:"));
+
+    let md_out = fixture.run(&[
+        "--project",
+        project,
+        "diff",
+        "--base",
+        "main",
+        "--format",
+        "markdown",
+        "--impact",
+    ]);
+    assert!(md_out.status.success(), "stderr: {}", stderr_str(&md_out));
+    let md = stdout_str(&md_out);
+    assert!(md.contains("# Architecture Diff"));
+    assert!(md.contains("## Added Nodes"));
+    assert!(md.contains("## Removed Nodes"));
+    assert!(md.contains("## Modified Nodes"));
+    assert!(md.contains("## Impact"));
+
+    let json_out = fixture.run(&[
+        "--project",
+        project,
+        "diff",
+        "--base",
+        "main",
+        "--format",
+        "json",
+        "--impact",
+    ]);
+    assert!(
+        json_out.status.success(),
+        "stderr: {}",
+        stderr_str(&json_out)
+    );
+    let parsed: Value = serde_json::from_str(&stdout_str(&json_out)).expect("valid diff JSON");
+    assert!(parsed["summary"]["added_nodes"].as_u64().unwrap() >= 1);
+    assert!(parsed["summary"]["removed_nodes"].as_u64().unwrap() >= 1);
+    assert!(parsed["summary"]["modified_nodes"].as_u64().unwrap() >= 1);
+    assert!(parsed["summary"]["added_edges"].as_u64().unwrap() >= 1);
+    assert!(parsed["summary"]["removed_edges"].as_u64().unwrap() >= 1);
+    assert!(parsed["impact"].is_object());
+
+    // Confirm no temporary worktrees were left behind.
+    let worktrees = git_exec(&fixture.repo, &["worktree", "list", "--porcelain"]);
+    assert_eq!(
+        worktrees.matches("worktree ").count(),
+        1,
+        "expected only main worktree, got:\n{worktrees}"
+    );
+
+    // Trigger an error on a nonexistent commit and verify no worktree leaks.
+    let bad_commit = fixture.run(&["--project", project, "diff", "--base", "does-not-exist"]);
+    assert!(!bad_commit.status.success());
+    let worktrees_after_err = git_exec(&fixture.repo, &["worktree", "list", "--porcelain"]);
+    assert_eq!(
+        worktrees_after_err.matches("worktree ").count(),
+        1,
+        "expected only main worktree after error, got:\n{worktrees_after_err}"
+    );
+}

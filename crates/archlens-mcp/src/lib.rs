@@ -1,7 +1,8 @@
 //! ArchLens read-only stdio Model Context Protocol server.
 //!
-//! Exposes `impact`, `feature`, and `context` queries backed by the shared
-//! incremental workspace scanner in `archlens-adapters`.
+//! Exposes `impact`, `feature`, `context`, `diff`, `clusters`, `search`, and
+//! `diagnostics` queries backed by the shared incremental workspace scanner in
+//! `archlens-adapters`.
 
 use std::collections::BTreeSet;
 use std::error::Error;
@@ -9,9 +10,12 @@ use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use archlens_adapters::{scan_workspace, WorkspaceScanOptions};
+use archlens_adapters::{
+    diff_workspace_against_ref, scan_workspace, WorkspaceScanOptions, WorkspaceScanResult,
+};
 use archlens_core::{
-    ArchGraph, ContextOptions, DiagnosticSeverity, Edge, ImpactHit, Node, ScanDiagnostic,
+    validate_git_ref, ArchGraph, ContextOptions, DiagnosticSeverity, DiffOptions, Edge, ImpactHit,
+    Node, ScanDiagnostic,
 };
 pub use archlens_core::{DEFAULT_MAX_DEPTH, DEFAULT_MAX_NODES};
 use rmcp::handler::server::router::tool::ToolRouter;
@@ -115,6 +119,53 @@ pub struct ContextParams {
     /// Maximum number of reverse-dependent hits rendered (defaults to 100).
     #[serde(default)]
     pub max_nodes: Option<usize>,
+}
+
+/// Parameters accepted by the `diff` MCP tool.
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct DiffParams {
+    /// Git ref (branch, tag, or commit) to use as the baseline.
+    pub base: String,
+    /// Include method-aware reverse-dependent impact for removed/modified nodes.
+    #[serde(default)]
+    pub impact: bool,
+    /// Maximum reverse-dependency traversal depth when `impact` is enabled (defaults to 2).
+    #[serde(default)]
+    pub max_depth: Option<usize>,
+}
+
+/// Parameters accepted by the `clusters` MCP tool.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct ClustersParams {
+    /// Optional cluster IDs to expand; defaults to collapsed domain/layer summaries.
+    #[serde(default)]
+    pub expanded: Vec<String>,
+}
+
+/// Parameters accepted by the `search` MCP tool.
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SearchParams {
+    /// Substring query matched against node IDs, labels, domains, and files.
+    pub query: String,
+    /// Maximum number of matching nodes returned (defaults to 50).
+    #[serde(default)]
+    pub limit: Option<usize>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct SearchResponse {
+    query: String,
+    limit: usize,
+    total_matches: usize,
+    returned_matches: usize,
+    truncated: bool,
+    nodes: Vec<Node>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct DiagnosticsResponse {
+    total: usize,
+    diagnostics: Vec<ScanDiagnostic>,
 }
 
 fn edge_sort_key(edge: &Edge) -> (&str, &str, &str, Option<&str>, Option<&str>) {
@@ -275,6 +326,72 @@ pub fn format_context_markdown(
     )
 }
 
+/// Formats a deterministic clustered domain/layer summary view as pretty JSON.
+pub fn format_clusters_json(graph: &ArchGraph, expanded: &[String]) -> String {
+    let expanded_set: BTreeSet<String> = expanded.iter().cloned().collect();
+    let view = graph.clustered_view(&expanded_set);
+    serde_json::to_string_pretty(&view).expect("serialize clusters response")
+}
+
+/// Formats deterministic direct node lookup results via `find_node_ids` as pretty JSON.
+pub fn format_search_json(graph: &ArchGraph, query: &str, limit: usize) -> String {
+    let mut ids = graph.find_node_ids(query);
+    ids.sort();
+    let total_matches = ids.len();
+    ids.truncate(limit);
+
+    let nodes: Vec<Node> = ids
+        .iter()
+        .filter_map(|id| graph.node(id).cloned())
+        .collect();
+    let returned_matches = nodes.len();
+    let truncated = total_matches > returned_matches;
+
+    let response = SearchResponse {
+        query: query.to_string(),
+        limit,
+        total_matches,
+        returned_matches,
+        truncated,
+        nodes,
+    };
+
+    serde_json::to_string_pretty(&response).expect("serialize search response")
+}
+
+fn severity_rank(severity: DiagnosticSeverity) -> u8 {
+    match severity {
+        DiagnosticSeverity::Error => 0,
+        DiagnosticSeverity::Warning => 1,
+    }
+}
+
+/// Formats persisted scan diagnostics with deterministic ordering as pretty JSON.
+pub fn format_diagnostics_json(diagnostics: &[ScanDiagnostic]) -> String {
+    let mut sorted = diagnostics.to_vec();
+    sorted.sort_by(|a, b| {
+        (
+            severity_rank(a.severity),
+            a.adapter.as_str(),
+            a.path.as_deref().unwrap_or(""),
+            a.message.as_str(),
+        )
+            .cmp(&(
+                severity_rank(b.severity),
+                b.adapter.as_str(),
+                b.path.as_deref().unwrap_or(""),
+                b.message.as_str(),
+            ))
+    });
+
+    let response = DiagnosticsResponse {
+        total: sorted.len(),
+        diagnostics: sorted,
+    };
+
+    serde_json::to_string_pretty(&response).expect("serialize diagnostics response")
+}
+
 fn require_non_empty<'a>(value: &'a str, field: &str) -> Result<&'a str, ErrorData> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
@@ -324,7 +441,7 @@ impl ArchLensMcp {
         }
     }
 
-    async fn load_graph(&self) -> Result<ArchGraph, CallToolResult> {
+    async fn load_workspace(&self) -> Result<WorkspaceScanResult, CallToolResult> {
         let guard = self.scan_lock.clone().lock_owned().await;
         let project_root = self.config.project_root.clone();
         let options = WorkspaceScanOptions {
@@ -352,7 +469,11 @@ impl ArchLensMcp {
 
         // Stdout is strictly reserved for MCP JSON-RPC frames.
         emit_diagnostics_to_stderr(&result.diagnostics);
-        Ok(result.graph)
+        Ok(result)
+    }
+
+    async fn load_graph(&self) -> Result<ArchGraph, CallToolResult> {
+        Ok(self.load_workspace().await?.graph)
     }
 }
 
@@ -420,6 +541,109 @@ impl ArchLensMcp {
         let output = format_context_markdown(&graph, query, max_depth, max_nodes);
         Ok(CallToolResult::success(vec![ContentBlock::text(output)]))
     }
+
+    #[tool(
+        description = "Semantically compare the current workspace architecture graph against a Git base ref.",
+        annotations(title = "Architecture Diff", read_only_hint = true)
+    )]
+    async fn diff(
+        &self,
+        Parameters(params): Parameters<DiffParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let base_ref = validate_git_ref(&params.base)
+            .map_err(|err| ErrorData::invalid_params(err.to_string(), None))?;
+        let max_depth = params.max_depth.unwrap_or(DEFAULT_MAX_DEPTH);
+        let include_impact = params.impact;
+
+        let head_graph = match self.load_graph().await {
+            Ok(graph) => graph,
+            Err(tool_err) => return Ok(tool_err),
+        };
+
+        let project_root = self.config.project_root.clone();
+        let diff_result = tokio::task::spawn_blocking(move || {
+            diff_workspace_against_ref(
+                &project_root,
+                &head_graph,
+                &base_ref,
+                DiffOptions {
+                    include_impact,
+                    max_depth,
+                },
+            )
+        })
+        .await;
+
+        let diff_result = match diff_result {
+            Ok(Ok(res)) => res,
+            Ok(Err(err)) => {
+                let message = format!("failed to compute diff: {err}");
+                eprintln!("[archlens-mcp] error: {message}");
+                return Ok(CallToolResult::error(vec![ContentBlock::text(message)]));
+            }
+            Err(err) => {
+                let message = format!("diff task failed: {err}");
+                eprintln!("[archlens-mcp] error: {message}");
+                return Ok(CallToolResult::error(vec![ContentBlock::text(message)]));
+            }
+        };
+
+        emit_diagnostics_to_stderr(&diff_result.base_diagnostics);
+        let output =
+            serde_json::to_string_pretty(&diff_result.diff).expect("serialize diff response");
+        Ok(CallToolResult::success(vec![ContentBlock::text(output)]))
+    }
+
+    #[tool(
+        description = "Return a high-level domain and layer cluster summary with deterministic ordering.",
+        annotations(title = "Architecture Clusters", read_only_hint = true)
+    )]
+    async fn clusters(
+        &self,
+        Parameters(params): Parameters<ClustersParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let graph = match self.load_graph().await {
+            Ok(graph) => graph,
+            Err(tool_err) => return Ok(tool_err),
+        };
+
+        let output = format_clusters_json(&graph, &params.expanded);
+        Ok(CallToolResult::success(vec![ContentBlock::text(output)]))
+    }
+
+    #[tool(
+        description = "Search architecture nodes directly by substring query with deterministic ordering and optional limit.",
+        annotations(title = "Search Nodes", read_only_hint = true)
+    )]
+    async fn search(
+        &self,
+        Parameters(params): Parameters<SearchParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let query = require_non_empty(&params.query, "query")?;
+        let limit = params.limit.unwrap_or(DEFAULT_MAX_NODES);
+
+        let graph = match self.load_graph().await {
+            Ok(graph) => graph,
+            Err(tool_err) => return Ok(tool_err),
+        };
+
+        let output = format_search_json(&graph, query, limit);
+        Ok(CallToolResult::success(vec![ContentBlock::text(output)]))
+    }
+
+    #[tool(
+        description = "Return persisted scan diagnostics from the workspace graph store with deterministic ordering.",
+        annotations(title = "Scan Diagnostics", read_only_hint = true)
+    )]
+    async fn diagnostics(&self) -> Result<CallToolResult, ErrorData> {
+        let workspace = match self.load_workspace().await {
+            Ok(ws) => ws,
+            Err(tool_err) => return Ok(tool_err),
+        };
+
+        let output = format_diagnostics_json(&workspace.diagnostics);
+        Ok(CallToolResult::success(vec![ContentBlock::text(output)]))
+    }
 }
 
 #[tool_handler(router = self.tool_router)]
@@ -431,7 +655,7 @@ impl ServerHandler for ArchLensMcp {
                     .with_title("ArchLens MCP Server"),
             )
             .with_instructions(
-                "Read-only architecture explorer. Use impact, feature, or context to inspect repository dependencies and runtime signals.",
+                "Read-only architecture explorer. Use impact, feature, context, diff, clusters, search, or diagnostics to inspect repository dependencies, changes, and runtime signals.",
             )
     }
 }
@@ -645,7 +869,18 @@ mod tests {
         let tools = ArchLensMcp::tool_router().list_all();
         let mut names: Vec<&str> = tools.iter().map(|tool| tool.name.as_ref()).collect();
         names.sort_unstable();
-        assert_eq!(names, vec!["context", "feature", "impact"]);
+        assert_eq!(
+            names,
+            vec![
+                "clusters",
+                "context",
+                "diagnostics",
+                "diff",
+                "feature",
+                "impact",
+                "search",
+            ]
+        );
 
         for tool in tools {
             assert_eq!(
@@ -655,5 +890,230 @@ mod tests {
                 tool.name
             );
         }
+    }
+
+    #[test]
+    fn clusters_search_and_diagnostics_are_deterministic() {
+        let graph_a = build_impact_graph(false);
+        let graph_b = build_impact_graph(true);
+
+        let clusters_a = format_clusters_json(&graph_a, &[]);
+        let clusters_b = format_clusters_json(&graph_b, &[]);
+        assert_eq!(clusters_a, clusters_b);
+        let parsed_clusters: archlens_core::ClusteredGraphView =
+            serde_json::from_str(&clusters_a).expect("parse clusters JSON");
+        assert!(!parsed_clusters.clusters.is_empty());
+        assert!(parsed_clusters.nodes.is_empty());
+        let cluster_ids: Vec<&str> = parsed_clusters
+            .clusters
+            .iter()
+            .map(|c| c.id.as_str())
+            .collect();
+        let mut sorted_ids = cluster_ids.clone();
+        sorted_ids.sort_unstable();
+        assert_eq!(cluster_ids, sorted_ids);
+
+        let search_a = format_search_json(&graph_a, "service:", 2);
+        let search_b = format_search_json(&graph_b, "service:", 2);
+        assert_eq!(search_a, search_b);
+        let parsed_search: SearchResponse =
+            serde_json::from_str(&search_a).expect("parse search JSON");
+        assert_eq!(parsed_search.total_matches, 5);
+        assert_eq!(parsed_search.returned_matches, 2);
+        assert!(parsed_search.truncated);
+        assert_eq!(
+            parsed_search
+                .nodes
+                .iter()
+                .map(|n| n.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["service:Alpha", "service:Bravo"]
+        );
+
+        let diags_a = vec![
+            ScanDiagnostic {
+                severity: DiagnosticSeverity::Warning,
+                adapter: "zeta".to_string(),
+                path: Some("z.php".to_string()),
+                message: "warn z".to_string(),
+            },
+            ScanDiagnostic {
+                severity: DiagnosticSeverity::Error,
+                adapter: "alpha".to_string(),
+                path: Some("a.php".to_string()),
+                message: "err a".to_string(),
+            },
+            ScanDiagnostic {
+                severity: DiagnosticSeverity::Warning,
+                adapter: "alpha".to_string(),
+                path: Some("b.php".to_string()),
+                message: "warn b".to_string(),
+            },
+        ];
+        let mut diags_b = diags_a.clone();
+        diags_b.reverse();
+
+        let json_a = format_diagnostics_json(&diags_a);
+        let json_b = format_diagnostics_json(&diags_b);
+        assert_eq!(json_a, json_b);
+        let parsed_diags: DiagnosticsResponse =
+            serde_json::from_str(&json_a).expect("parse diagnostics JSON");
+        assert_eq!(parsed_diags.total, 3);
+        assert_eq!(
+            parsed_diags.diagnostics[0].severity,
+            DiagnosticSeverity::Error
+        );
+        assert_eq!(parsed_diags.diagnostics[1].adapter, "alpha");
+        assert_eq!(parsed_diags.diagnostics[2].adapter, "zeta");
+    }
+
+    #[tokio::test]
+    async fn mcp_tool_handlers_diff_clusters_search_and_diagnostics() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock drift")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "archlens-mcp-tools-test-{}-{nanos}",
+            std::process::id()
+        ));
+        let repo = root.join("repo");
+        let cache = root.join("cache");
+        std::fs::create_dir_all(&repo).expect("create repo");
+        std::fs::create_dir_all(&cache).expect("create cache");
+
+        let write = |rel: &str, content: &str| {
+            let path = repo.join(rel);
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent).expect("create parent");
+            }
+            std::fs::write(path, content).expect("write file");
+        };
+
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&repo)
+                .args(args)
+                .output()
+                .expect("run git");
+            assert!(
+                out.status.success(),
+                "git {args:?} failed: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        };
+
+        write("artisan", "<?php\n");
+        write(
+            "app/Models/Order.php",
+            "<?php\nnamespace App\\Models;\nuse Illuminate\\Database\\Eloquent\\Model;\nclass Order extends Model {}\n",
+        );
+        write(
+            "app/Http/Controllers/MissingPageController.php",
+            "<?php\nnamespace App\\Http\\Controllers;\nuse Inertia\\Inertia;\nclass MissingPageController { public function show() { return Inertia::render('Missing/Page'); } }\n",
+        );
+
+        git(&["init", "-b", "main"]);
+        git(&["config", "user.email", "test@example.com"]);
+        git(&["config", "user.name", "Test User"]);
+        git(&["add", "."]);
+        git(&["commit", "-m", "base"]);
+
+        write(
+            "app/Services/BillingService.php",
+            "<?php\nnamespace App\\Services;\nuse App\\Models\\Order;\nclass BillingService { public function charge(Order $order): void {} }\n",
+        );
+
+        // Isolate cache inside temp dir when running tests sequentially/in parallel.
+        let prev_cache = std::env::var_os("XDG_CACHE_HOME");
+        std::env::set_var("XDG_CACHE_HOME", &cache);
+
+        let server = ArchLensMcp::new(ServerConfig {
+            project_root: repo.clone(),
+            no_scan: false,
+        });
+
+        let invalid_diff = server
+            .diff(Parameters(DiffParams {
+                base: "--invalid".to_string(),
+                impact: false,
+                max_depth: None,
+            }))
+            .await;
+        assert!(
+            invalid_diff.is_err(),
+            "option-like base ref must be rejected"
+        );
+
+        let diff_res = server
+            .diff(Parameters(DiffParams {
+                base: "main".to_string(),
+                impact: true,
+                max_depth: Some(3),
+            }))
+            .await
+            .expect("diff succeeds");
+        let diff_text = diff_res.content[0]
+            .as_text()
+            .expect("text content")
+            .text
+            .as_str();
+        let parsed_diff: archlens_core::GraphDiff =
+            serde_json::from_str(diff_text).expect("parse diff JSON");
+        assert!(parsed_diff
+            .nodes
+            .added
+            .iter()
+            .any(|n| n.id == "class:App\\Services\\BillingService"));
+
+        let clusters_res = server
+            .clusters(Parameters(ClustersParams::default()))
+            .await
+            .expect("clusters succeeds");
+        let clusters_text = clusters_res.content[0]
+            .as_text()
+            .expect("text content")
+            .text
+            .as_str();
+        let parsed_clusters: archlens_core::ClusteredGraphView =
+            serde_json::from_str(clusters_text).expect("parse clusters JSON");
+        assert!(!parsed_clusters.clusters.is_empty());
+
+        let search_res = server
+            .search(Parameters(SearchParams {
+                query: "BillingService".to_string(),
+                limit: Some(5),
+            }))
+            .await
+            .expect("search succeeds");
+        let search_text = search_res.content[0]
+            .as_text()
+            .expect("text content")
+            .text
+            .as_str();
+        let parsed_search: SearchResponse =
+            serde_json::from_str(search_text).expect("parse search JSON");
+        assert_eq!(parsed_search.total_matches, 1);
+        assert_eq!(
+            parsed_search.nodes[0].id,
+            "class:App\\Services\\BillingService"
+        );
+
+        let diags_res = server.diagnostics().await.expect("diagnostics succeeds");
+        let diags_text = diags_res.content[0]
+            .as_text()
+            .expect("text content")
+            .text
+            .as_str();
+        let parsed_diags: DiagnosticsResponse =
+            serde_json::from_str(diags_text).expect("parse diagnostics JSON");
+        assert!(parsed_diags.total >= 1);
+
+        match prev_cache {
+            Some(val) => std::env::set_var("XDG_CACHE_HOME", val),
+            None => std::env::remove_var("XDG_CACHE_HOME"),
+        }
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

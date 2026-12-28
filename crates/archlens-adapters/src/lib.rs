@@ -2,6 +2,7 @@ use std::fmt;
 use std::fs;
 use std::path::Path;
 
+pub mod diff;
 pub mod laravel;
 pub mod linkers;
 pub mod typescript;
@@ -9,6 +10,7 @@ pub mod walk;
 pub mod workspace;
 
 pub use archlens_core::{ArchGraph, DiagnosticSeverity, FileFacts, LinkRef, ScanDiagnostic};
+pub use diff::{diff_workspace_against_ref, WorkspaceDiffError, WorkspaceDiffResult};
 pub use laravel::LaravelAdapter;
 pub use linkers::InertiaPageLinker;
 pub use typescript::TypeScriptAdapter;

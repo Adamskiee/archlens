@@ -4,10 +4,13 @@ use std::process::ExitCode;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use archlens_adapters::{scan_workspace, watch_paths, WorkspaceScanOptions, WorkspaceScanResult};
+use archlens_adapters::{
+    diff_workspace_against_ref, scan_workspace, watch_paths, WorkspaceScanOptions,
+    WorkspaceScanResult,
+};
 use archlens_core::{
-    ArchGraph, Confidence, ContextOptions, DiagnosticSeverity, Edge, ImpactHit, Node,
-    ScanDiagnostic, DEFAULT_MAX_DEPTH, DEFAULT_MAX_NODES,
+    validate_git_ref, ArchGraph, Confidence, ContextOptions, DiagnosticSeverity, DiffOptions, Edge,
+    ImpactHit, Node, ScanDiagnostic, DEFAULT_MAX_DEPTH, DEFAULT_MAX_NODES,
 };
 use archlens_mcp::{run_stdio_server, ServerConfig};
 use clap::{Parser, Subcommand, ValueEnum};
@@ -44,6 +47,13 @@ enum OutputFormat {
     Summary,
     Text,
     Json,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum DiffFormat {
+    Text,
+    Json,
+    Markdown,
 }
 
 #[derive(Debug, Subcommand)]
@@ -85,6 +95,20 @@ enum Command {
         #[arg(long, default_value_t = DEFAULT_MAX_NODES)]
         max_nodes: usize,
     },
+    /// Semantically compare the current workspace graph against a Git base ref.
+    Diff {
+        /// Git ref (branch, tag, or commit) to use as the baseline.
+        #[arg(long, allow_hyphen_values = true)]
+        base: String,
+
+        /// Output format (text, json, or markdown).
+        #[arg(long, value_enum, default_value = "text")]
+        format: DiffFormat,
+
+        /// Include method-aware reverse-dependent impact for removed/modified nodes.
+        #[arg(long, default_value_t = false)]
+        impact: bool,
+    },
     /// Watch repository source directories and incrementally rescan on changes.
     Watch,
     /// Run the read-only ArchLens MCP server over stdio.
@@ -116,6 +140,11 @@ fn dispatch(cli: Cli) -> Result<(), String> {
         Command::Context { query, max_nodes } => {
             run_context(&cli.project, cli.no_scan, cli.depth, &query, max_nodes)
         }
+        Command::Diff {
+            base,
+            format,
+            impact,
+        } => run_diff(&cli.project, cli.no_scan, cli.depth, &base, format, impact),
         Command::Watch => run_watch(&cli.project, cli.no_scan),
         Command::Mcp => run_mcp(cli.project, cli.no_scan),
         Command::Version => {
@@ -557,6 +586,42 @@ fn run_context(
     Ok(())
 }
 
+fn run_diff(
+    project_root: &Path,
+    no_scan: bool,
+    depth: usize,
+    raw_base: &str,
+    format: DiffFormat,
+    include_impact: bool,
+) -> Result<(), String> {
+    let valid_ref = validate_git_ref(raw_base).map_err(|err| err.to_string())?;
+    let head = load_workspace(project_root, no_scan, false)?;
+    let diff_result = diff_workspace_against_ref(
+        project_root,
+        &head.graph,
+        &valid_ref,
+        DiffOptions {
+            include_impact,
+            max_depth: depth,
+        },
+    )
+    .map_err(|err| err.to_string())?;
+
+    print_diagnostics(&diff_result.base_diagnostics);
+
+    match format {
+        DiffFormat::Text => println!("{}", diff_result.diff.render_text()),
+        DiffFormat::Markdown => println!("{}", diff_result.diff.render_markdown()),
+        DiffFormat::Json => {
+            let json = serde_json::to_string_pretty(&diff_result.diff)
+                .map_err(|err| format!("failed to serialize diff output: {err}"))?;
+            println!("{json}");
+        }
+    }
+
+    Ok(())
+}
+
 fn should_rescan_event(event: &Event) -> bool {
     !matches!(event.kind, EventKind::Access(_))
 }
@@ -717,6 +782,34 @@ mod tests {
         assert_eq!(after.project, PathBuf::from("/tmp/repo"));
         assert_eq!(after.depth, 4);
         assert!(after.no_scan);
+    }
+
+    #[test]
+    fn diff_subcommand_parses_flags() {
+        let cli = Cli::try_parse_from([
+            "archlens",
+            "--project",
+            "/tmp/repo",
+            "--depth",
+            "4",
+            "diff",
+            "--base",
+            "main",
+            "--format",
+            "markdown",
+            "--impact",
+        ])
+        .expect("parse diff flags");
+        assert_eq!(cli.project, PathBuf::from("/tmp/repo"));
+        assert_eq!(cli.depth, 4);
+        assert!(matches!(
+            cli.command,
+            Command::Diff {
+                ref base,
+                format: DiffFormat::Markdown,
+                impact: true
+            } if base == "main"
+        ));
     }
 
     #[test]
