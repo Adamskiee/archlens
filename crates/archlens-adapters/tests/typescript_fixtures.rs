@@ -80,7 +80,7 @@ export default function Show() {
     );
 
     project.write(
-        "resources/js/Pages/Settings/Profile.vue",
+        "resources/js/pages/Settings/Profile.vue",
         r#"<template>
   <section>Profile</section>
 </template>
@@ -115,7 +115,7 @@ const title = formatName('Profile');
         .is_some());
     assert!(output
         .graph
-        .node("page:resources/js/Pages/Settings/Profile.vue")
+        .node("page:resources/js/pages/Settings/Profile.vue")
         .is_some());
 
     let import_edges: Vec<_> = output
@@ -136,7 +136,7 @@ const title = formatName('Profile');
     let vue_button_edge = import_edges
         .iter()
         .find(|edge| {
-            edge.from == "page:resources/js/Pages/Settings/Profile.vue"
+            edge.from == "page:resources/js/pages/Settings/Profile.vue"
                 && edge.to == "component:resources/js/components/Button/index.tsx"
         })
         .expect("vue button import edge");
@@ -145,7 +145,7 @@ const title = formatName('Profile');
     let vue_format_edge = import_edges
         .iter()
         .find(|edge| {
-            edge.from == "page:resources/js/Pages/Settings/Profile.vue"
+            edge.from == "page:resources/js/pages/Settings/Profile.vue"
                 && edge.to == "module:resources/js/lib/format.ts"
         })
         .expect("vue format import edge");
@@ -228,7 +228,7 @@ class PageController {
     );
 
     project.write(
-        "resources/js/pages/Users/Index.tsx",
+        "resources/js/Pages/Users/Index.tsx",
         "export default function Index() { return <div />; }\n",
     );
     project.write(
@@ -259,7 +259,7 @@ class PageController {
 
     let users_edge = render_edges
         .iter()
-        .find(|e| e.to == "page:resources/js/pages/Users/Index.tsx")
+        .find(|e| e.to == "page:resources/js/Pages/Users/Index.tsx")
         .expect("users edge");
     assert_eq!(
         users_edge.from,
