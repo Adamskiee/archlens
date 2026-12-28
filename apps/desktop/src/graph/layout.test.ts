@@ -1,10 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import ELK from 'elkjs/lib/elk.bundled.js';
+import { describe, expect, it, vi } from 'vitest';
 import type { ClusteredGraphView, RuntimeSignals } from '../api/tauri';
 import {
   COLLAPSED_CLUSTER_HEIGHT,
   COLLAPSED_CLUSTER_WIDTH,
   ENTITY_NODE_HEIGHT,
   ENTITY_NODE_WIDTH,
+  applyVisualDecorations,
   layoutClusteredGraph,
 } from './layout';
 
@@ -312,5 +314,130 @@ describe('layoutClusteredGraph', () => {
       stroke: '#f59e0b',
       strokeWidth: 2,
     });
+  });
+
+  it('applies filter, selection, and diff decorations without invoking elk.layout again', async () => {
+    const view: ClusteredGraphView = {
+      clusters: [
+        {
+          id: 'domain:orders',
+          label: 'Orders',
+          kind: 'domain',
+          expanded: true,
+          node_count: 2,
+          layer_counts: { action: 1, model: 1 },
+          signal_counts: { lifecycle_hook: 0, transaction: 0, row_lock: 0, after_commit: 0 },
+        },
+        {
+          id: 'domain:billing',
+          label: 'Billing',
+          kind: 'domain',
+          expanded: false,
+          node_count: 1,
+          layer_counts: { service: 1 },
+          signal_counts: { lifecycle_hook: 0, transaction: 0, row_lock: 0, after_commit: 0 },
+        },
+      ],
+      nodes: [
+        {
+          id: 'action:Pay',
+          label: 'Pay',
+          layer: 'action',
+          parent_cluster_id: 'domain:orders',
+          domain: 'Orders',
+          file: 'app/Actions/Pay.php',
+          line: 10,
+          signals: emptySignals(),
+        },
+        {
+          id: 'model:Order',
+          label: 'Order',
+          layer: 'model',
+          parent_cluster_id: 'domain:orders',
+          domain: 'Orders',
+          file: 'app/Models/Order.php',
+          line: 5,
+          signals: emptySignals(),
+        },
+      ],
+      edges: [
+        {
+          id: 'action:Pay->domain:billing',
+          from: 'action:Pay',
+          to: 'domain:billing',
+          weight: 1,
+          kinds: ['calls'],
+          confidence: 'inferred',
+        },
+      ],
+      total_node_count: 3,
+      total_edge_count: 1,
+    };
+
+    const layoutSpy = vi.spyOn(ELK.prototype, 'layout');
+    try {
+      const baseLayout = await layoutClusteredGraph(view);
+      expect(layoutSpy).toHaveBeenCalledTimes(1);
+
+      const filtered = applyVisualDecorations(baseLayout, {
+        filterQuery: 'pay',
+        selectedNodeId: 'action:Pay',
+      });
+      expect(filtered.nodes.find((n) => n.id === 'domain:orders')?.data.dimmed).toBe(false);
+      expect(filtered.nodes.find((n) => n.id === 'domain:billing')?.data.dimmed).toBe(true);
+      expect(filtered.nodes.find((n) => n.id === 'action:Pay')?.data.dimmed).toBe(false);
+      expect(filtered.nodes.find((n) => n.id === 'action:Pay')?.data.selected).toBe(true);
+      expect(filtered.nodes.find((n) => n.id === 'model:Order')?.data.dimmed).toBe(true);
+      expect(filtered.nodes.find((n) => n.id === 'model:Order')?.data.selected).toBe(false);
+
+      const diffed = applyVisualDecorations(baseLayout, {
+        diffOverlay: {
+          base_ref: 'main',
+          changed_files: { 'app/Actions/Pay.php': 'added' },
+          added_node_ids: ['action:Pay'],
+          modified_node_ids: [],
+          impacted_node_ids: [],
+          removed_files: [],
+          summary: {
+            added_nodes: 1,
+            modified_nodes: 0,
+            impacted_nodes: 0,
+            changed_files: 1,
+            removed_files: 0,
+          },
+          cluster_counts: {
+            'domain:orders': { added: 1, modified: 0, impacted: 0 },
+          },
+        },
+      });
+      expect(diffed.nodes.find((n) => n.id === 'action:Pay')?.data.diffStatus).toBe('added');
+      expect(diffed.nodes.find((n) => n.id === 'domain:orders')?.data.diffCounts).toEqual({
+        added: 1,
+        modified: 0,
+        impacted: 0,
+      });
+      const diffedEdge = diffed.edges.find((e) => e.id === 'action:Pay->domain:billing');
+      expect(diffedEdge?.className).toBe('arch-edge--diff-added');
+      expect(diffedEdge?.style).toEqual({
+        strokeDasharray: '6 4',
+        stroke: '#22c55e',
+        strokeWidth: 2,
+      });
+
+      const cleared = applyVisualDecorations(baseLayout, { diffOverlay: null });
+      expect(cleared.nodes.find((n) => n.id === 'action:Pay')?.data.diffStatus).toBeNull();
+      expect(cleared.edges.find((e) => e.id === 'action:Pay->domain:billing')?.className).toBeUndefined();
+      expect(cleared.edges.find((e) => e.id === 'action:Pay->domain:billing')?.style).toEqual({
+        strokeDasharray: '6 4',
+      });
+
+      // Base layout remains unmutated and elk.layout was never called again.
+      expect(baseLayout.nodes.find((n) => n.id === 'action:Pay')?.data.selected).toBe(false);
+      expect(baseLayout.nodes.find((n) => n.id === 'action:Pay')?.data.diffStatus).toBeNull();
+      expect(baseLayout.nodes.find((n) => n.id === 'domain:billing')?.data.dimmed).toBe(false);
+      expect(layoutSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      layoutSpy.mockRestore();
+    }
   });
 });

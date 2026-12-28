@@ -56,12 +56,19 @@ export interface EntityNodeData extends Record<string, unknown> {
   selected?: boolean;
 }
 
-export interface LayoutClusteredGraphOptions {
+export interface GraphLayoutResult {
+  nodes: Node[];
+  edges: Edge[];
+}
+
+export interface VisualDecorationOptions {
   onToggleCluster?: (id: string) => void;
   filterQuery?: string;
   diffOverlay?: GitDiffOverlay | null;
   selectedNodeId?: string | null;
 }
+
+export type LayoutClusteredGraphOptions = VisualDecorationOptions;
 
 function matchesEntityQuery(node: ClusteredNode, normalizedQuery: string): boolean {
   if (!normalizedQuery) {
@@ -170,13 +177,13 @@ function mapEdge(
   };
 }
 
-/** Computes a compound layered ELK layout and maps it to React Flow nodes and edges. */
-export async function layoutClusteredGraph(
-  view: ClusteredGraphView,
-  options?: LayoutClusteredGraphOptions,
-): Promise<{ nodes: Node[]; edges: Edge[] }> {
-  if (view.clusters.length === 0) {
-    return { nodes: [], edges: [] };
+/** Applies filter dimming, selection highlight, and diff overlay styling without running ELK layout. */
+export function applyVisualDecorations(
+  layout: GraphLayoutResult,
+  options?: VisualDecorationOptions,
+): GraphLayoutResult {
+  if (layout.nodes.length === 0 && layout.edges.length === 0) {
+    return layout;
   }
 
   const normalizedQuery = options?.filterQuery?.trim().toLowerCase() ?? '';
@@ -189,6 +196,82 @@ export async function layoutClusteredGraph(
   const modifiedIds = new Set(diffOverlay?.modified_node_ids ?? []);
   const impactedIds = new Set(diffOverlay?.impacted_node_ids ?? []);
   const clusterCounts = diffOverlay?.cluster_counts ?? null;
+
+  const entitiesByCluster = new Map<string, ClusteredNode[]>();
+  for (const flowNode of layout.nodes) {
+    if (flowNode.type !== 'entity' || !flowNode.parentId) {
+      continue;
+    }
+    const entity = (flowNode.data as EntityNodeData).node;
+    const existing = entitiesByCluster.get(flowNode.parentId);
+    if (existing) {
+      existing.push(entity);
+    } else {
+      entitiesByCluster.set(flowNode.parentId, [entity]);
+    }
+  }
+
+  const decoratedNodes: Node[] = layout.nodes.map((flowNode) => {
+    if (flowNode.type === 'cluster') {
+      const data = flowNode.data as ClusterNodeData;
+      const clusterEntities = data.summary.expanded
+        ? (entitiesByCluster.get(data.summary.id) ?? [])
+        : [];
+      const dimmed =
+        hasFilter && !matchesClusterQuery(data.summary, clusterEntities, normalizedQuery);
+      const diffCounts = clusterCounts?.[data.summary.id] ?? EMPTY_DIFF_COUNTS;
+
+      return {
+        ...flowNode,
+        data: {
+          ...data,
+          onToggleCluster,
+          dimmed,
+          diffCounts,
+        } satisfies ClusterNodeData,
+      };
+    }
+
+    if (flowNode.type === 'entity') {
+      const data = flowNode.data as EntityNodeData;
+      const dimmed = hasFilter && !matchesEntityQuery(data.node, normalizedQuery);
+      const diffStatus = diffOverlay
+        ? resolveDiffStatus(data.node.id, addedIds, modifiedIds, impactedIds, null)
+        : null;
+
+      return {
+        ...flowNode,
+        data: {
+          ...data,
+          dimmed,
+          diffStatus,
+          selected: selectedNodeId === data.node.id,
+        } satisfies EntityNodeData,
+      };
+    }
+
+    return flowNode;
+  });
+
+  const decoratedEdges: Edge[] = layout.edges.map((flowEdge) => {
+    const edgeData = flowEdge.data as { edge?: ClusteredEdge } | undefined;
+    if (!edgeData?.edge) {
+      return flowEdge;
+    }
+    return mapEdge(edgeData.edge, addedIds, modifiedIds, impactedIds, clusterCounts);
+  });
+
+  return { nodes: decoratedNodes, edges: decoratedEdges };
+}
+
+/** Computes a compound layered ELK layout and maps it to React Flow nodes and edges. */
+export async function layoutClusteredGraph(
+  view: ClusteredGraphView,
+  options?: LayoutClusteredGraphOptions,
+): Promise<GraphLayoutResult> {
+  if (view.clusters.length === 0) {
+    return { nodes: [], edges: [] };
+  }
 
   const nodesByCluster = new Map<string, ClusteredNode[]>();
   for (const node of view.nodes) {
@@ -261,9 +344,6 @@ export async function layoutClusteredGraph(
     }
 
     const clusterEntities = summary.expanded ? (nodesByCluster.get(summary.id) ?? []) : [];
-    const clusterDimmed =
-      hasFilter && !matchesClusterQuery(summary, clusterEntities, normalizedQuery);
-    const diffCounts = clusterCounts?.[summary.id] ?? EMPTY_DIFF_COUNTS;
 
     if (summary.expanded && clusterEntities.length > 0) {
       const width = Math.max(laidOutCluster.width ?? 0, COLLAPSED_CLUSTER_WIDTH);
@@ -281,9 +361,8 @@ export async function layoutClusteredGraph(
         style: { width, height },
         data: {
           summary,
-          onToggleCluster,
-          dimmed: clusterDimmed,
-          diffCounts,
+          dimmed: false,
+          diffCounts: EMPTY_DIFF_COUNTS,
         } satisfies ClusterNodeData,
       });
 
@@ -292,10 +371,6 @@ export async function layoutClusteredGraph(
         if (!entity) {
           continue;
         }
-        const entityDimmed = hasFilter && !matchesEntityQuery(entity, normalizedQuery);
-        const diffStatus = diffOverlay
-          ? resolveDiffStatus(entity.id, addedIds, modifiedIds, impactedIds, null)
-          : null;
 
         flowNodes.push({
           id: entity.id,
@@ -314,9 +389,9 @@ export async function layoutClusteredGraph(
           },
           data: {
             node: entity,
-            dimmed: entityDimmed,
-            diffStatus,
-            selected: selectedNodeId === entity.id,
+            dimmed: false,
+            diffStatus: null,
+            selected: false,
           } satisfies EntityNodeData,
         });
       }
@@ -336,16 +411,17 @@ export async function layoutClusteredGraph(
         },
         data: {
           summary,
-          onToggleCluster,
-          dimmed: clusterDimmed,
-          diffCounts,
+          dimmed: false,
+          diffCounts: EMPTY_DIFF_COUNTS,
         } satisfies ClusterNodeData,
       });
     }
   }
 
+  const emptyIds = new Set<string>();
   const flowEdges = validEdges.map((edge) =>
-    mapEdge(edge, addedIds, modifiedIds, impactedIds, clusterCounts),
+    mapEdge(edge, emptyIds, emptyIds, emptyIds, null),
   );
-  return { nodes: flowNodes, edges: flowEdges };
+  const baseLayout: GraphLayoutResult = { nodes: flowNodes, edges: flowEdges };
+  return options ? applyVisualDecorations(baseLayout, options) : baseLayout;
 }
