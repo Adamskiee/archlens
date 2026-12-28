@@ -102,7 +102,11 @@ fn extract_call_ref(
     let Some(arguments) = node.child_by_field_name("arguments") else {
         return;
     };
-    let Some(first_arg) = arguments.named_child(0) else {
+    let mut cursor = arguments.walk();
+    let Some(first_arg) = arguments
+        .named_children(&mut cursor)
+        .find(|child| child.kind() != "comment")
+    else {
         return;
     };
     let Some(target) = extract_string_literal(first_arg, source) else {
@@ -319,5 +323,28 @@ Inertia.visit("/dashboard");
             "got: {}",
             diags[0].message
         );
+    }
+
+    #[test]
+    fn skips_inline_comments_in_dynamic_import_and_route_calls() {
+        let source = r#"
+const Lazy = () => import(/* @vite-ignore */ './LazyPage');
+const url = route(/* named */ 'users.show');
+"#;
+        let (refs, diags) = extract_script(
+            "resources/js/pages/App.tsx",
+            source,
+            "page:resources/js/pages/App.tsx",
+            TsDialect::Tsx,
+            0,
+        )
+        .expect("extract succeeds");
+
+        assert!(diags.is_empty());
+        assert_eq!(refs.len(), 2);
+        assert_eq!(refs[0].kind, "ts_import");
+        assert_eq!(refs[0].target, "./LazyPage");
+        assert_eq!(refs[1].kind, "frontend_route_ref");
+        assert_eq!(refs[1].target, "users.show");
     }
 }
