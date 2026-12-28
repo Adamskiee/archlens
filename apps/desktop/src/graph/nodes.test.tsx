@@ -118,4 +118,63 @@ describe('ClusterNode and EntityNode rendering', () => {
     expect(html).toContain('tx');
     expect(html).toContain('lock');
   });
+
+  it('renders diff badges and selected class on ClusterNode and EntityNode', () => {
+    const clusterHtml = renderToStaticMarkup(
+      <ReactFlowProvider>
+        <ClusterNode
+          {...makeNodeProps('domain:orders', 'cluster', {
+            summary: {
+              id: 'domain:orders',
+              label: 'Orders',
+              kind: 'domain',
+              expanded: false,
+              node_count: 3,
+              layer_counts: { action: 3 },
+              signal_counts: { lifecycle_hook: 0, transaction: 0, row_lock: 0, after_commit: 0 },
+            },
+            dimmed: false,
+            diffCounts: { added: 1, modified: 2, impacted: 3 },
+          } satisfies ClusterNodeData)}
+        />
+      </ReactFlowProvider>,
+    );
+
+    expect(clusterHtml).toContain('arch-cluster--diff-added');
+    expect(clusterHtml).toContain('+1');
+    expect(clusterHtml).toContain('~2');
+    expect(clusterHtml).toContain('!3');
+
+    const entityHtml = renderToStaticMarkup(
+      <ReactFlowProvider>
+        <EntityNode
+          {...makeNodeProps('action:Pay', 'entity', {
+            node: {
+              id: 'action:Pay',
+              label: 'Pay',
+              layer: 'action',
+              parent_cluster_id: 'domain:orders',
+              domain: 'Orders',
+              file: 'app/Actions/Pay.php',
+              line: 5,
+              signals: {
+                has_lifecycle_hook: false,
+                uses_transaction: false,
+                uses_row_lock: false,
+                uses_after_commit: false,
+                extensions: {},
+              },
+            },
+            dimmed: false,
+            diffStatus: 'modified',
+            selected: true,
+          } satisfies EntityNodeData)}
+        />
+      </ReactFlowProvider>,
+    );
+
+    expect(entityHtml).toContain('arch-entity--diff-modified');
+    expect(entityHtml).toContain('arch-entity--selected');
+    expect(entityHtml).toContain('modified');
+  });
 });

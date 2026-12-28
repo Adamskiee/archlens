@@ -23,13 +23,18 @@ function getEntitySignals(signals: RuntimeSignals): Array<{ key: string; label: 
 }
 
 function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
-  const { node, dimmed } = data;
+  const { node, dimmed, diffStatus, selected } = data;
   const signalPills = getEntitySignals(node.signals);
   const fileLocation = node.file
     ? `${node.file}${node.line !== null ? `:${node.line}` : ''}`
     : null;
 
-  const rootClassName = ['arch-entity', dimmed ? 'arch-node--dimmed' : '']
+  const rootClassName = [
+    'arch-entity',
+    diffStatus ? `arch-entity--diff-${diffStatus}` : '',
+    selected ? 'arch-entity--selected' : '',
+    dimmed ? 'arch-node--dimmed' : '',
+  ]
     .filter(Boolean)
     .join(' ');
 
@@ -39,6 +44,9 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
 
       <div className="arch-entity-top">
         <span className="arch-badge arch-badge--layer">{node.layer}</span>
+        {diffStatus && (
+          <span className={`arch-pill arch-pill--diff-${diffStatus}`}>{diffStatus}</span>
+        )}
         {signalPills.length > 0 && (
           <div className="arch-entity-signals">
             {signalPills.map((signal) => (

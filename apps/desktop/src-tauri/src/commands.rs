@@ -1,7 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 use archlens_adapters::{scan_workspace, WorkspaceScanOptions};
-use archlens_core::{ArchGraph, ClusteredGraphView, ContextOptions, ImpactHit};
+use archlens_core::{
+    cluster_assignment, collect_git_changed_files, normalize_posix_rel_path,
+    resolve_default_base_ref, ArchGraph, ClusteredGraphView, Confidence, ContextOptions,
+    GitDiffOverlay, ImpactHit, Node,
+};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
@@ -14,6 +19,181 @@ use crate::state::{
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImpactResponse {
     pub depths: BTreeMap<usize, Vec<ImpactHit>>,
+}
+
+/// Per-cluster diff status counts so collapsed clusters display accurate overlay badges.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiffBadgeCounts {
+    pub added: usize,
+    pub modified: usize,
+    pub impacted: usize,
+}
+
+/// Git diff overlay enriched with per-cluster badge counts for collapsed clusters.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitDiffOverlayResponse {
+    #[serde(flatten)]
+    pub overlay: GitDiffOverlay,
+    pub cluster_counts: BTreeMap<String, DiffBadgeCounts>,
+}
+
+/// Detailed edge record rendered in the node inspector sidebar.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EdgeDetail {
+    pub from: String,
+    pub to: String,
+    pub other_id: String,
+    pub other_label: String,
+    pub other_layer: String,
+    pub other_cluster_id: String,
+    pub kind: String,
+    pub confidence: Confidence,
+    pub label: Option<String>,
+    pub from_method: Option<String>,
+    pub file: Option<String>,
+    pub line: Option<u32>,
+}
+
+/// Detailed node payload rendered in the node inspector sidebar.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NodeDetails {
+    pub node: Node,
+    pub parent_cluster_id: String,
+    pub abs_file: Option<String>,
+    pub incoming: Vec<EdgeDetail>,
+    pub outgoing: Vec<EdgeDetail>,
+}
+
+fn build_cluster_diff_counts(
+    graph: &ArchGraph,
+    overlay: &GitDiffOverlay,
+) -> BTreeMap<String, DiffBadgeCounts> {
+    let mut counts: BTreeMap<String, DiffBadgeCounts> = BTreeMap::new();
+
+    for id in &overlay.added_node_ids {
+        if let Some(node) = graph.node(id) {
+            let (cluster_id, _, _) = cluster_assignment(node);
+            counts.entry(cluster_id).or_default().added += 1;
+        }
+    }
+    for id in &overlay.modified_node_ids {
+        if let Some(node) = graph.node(id) {
+            let (cluster_id, _, _) = cluster_assignment(node);
+            counts.entry(cluster_id).or_default().modified += 1;
+        }
+    }
+    for id in &overlay.impacted_node_ids {
+        if let Some(node) = graph.node(id) {
+            let (cluster_id, _, _) = cluster_assignment(node);
+            counts.entry(cluster_id).or_default().impacted += 1;
+        }
+    }
+
+    counts
+}
+
+fn resolve_abs_file(project_root: &Path, rel_file: Option<&str>) -> Option<String> {
+    let norm = normalize_posix_rel_path(rel_file?);
+    if norm.is_empty() {
+        return None;
+    }
+    let mut abs = project_root.to_path_buf();
+    for segment in norm.split('/') {
+        if !segment.is_empty() {
+            abs.push(segment);
+        }
+    }
+    Some(abs.to_string_lossy().into_owned())
+}
+
+fn sort_edge_details(edges: &mut [EdgeDetail]) {
+    edges.sort_by(|a, b| {
+        (
+            a.other_label.as_str(),
+            a.kind.as_str(),
+            a.from_method.as_deref().unwrap_or(""),
+            a.label.as_deref().unwrap_or(""),
+        )
+            .cmp(&(
+                b.other_label.as_str(),
+                b.kind.as_str(),
+                b.from_method.as_deref().unwrap_or(""),
+                b.label.as_deref().unwrap_or(""),
+            ))
+    });
+}
+
+fn build_node_details(
+    graph: &ArchGraph,
+    project_root: &Path,
+    node_id: &str,
+) -> Result<NodeDetails, String> {
+    let trimmed = node_id.trim();
+    if trimmed.is_empty() {
+        return Err("node_id must not be empty".to_string());
+    }
+
+    let node = graph
+        .node(trimmed)
+        .ok_or_else(|| format!("node not found: {trimmed}"))?;
+    let (parent_cluster_id, _, _) = cluster_assignment(node);
+    let abs_file = resolve_abs_file(project_root, node.file.as_deref());
+
+    let mut incoming: Vec<EdgeDetail> = graph
+        .incoming_edges(trimmed)
+        .into_iter()
+        .filter_map(|edge| {
+            let other = graph.node(&edge.from)?;
+            let (other_cluster_id, _, _) = cluster_assignment(other);
+            Some(EdgeDetail {
+                from: edge.from.clone(),
+                to: edge.to.clone(),
+                other_id: other.id.clone(),
+                other_label: other.label.clone(),
+                other_layer: other.layer.as_str().to_string(),
+                other_cluster_id,
+                kind: edge.kind.as_str().to_string(),
+                confidence: edge.confidence,
+                label: edge.label.clone(),
+                from_method: edge.from_method.clone(),
+                file: edge.file.clone(),
+                line: edge.line,
+            })
+        })
+        .collect();
+    sort_edge_details(&mut incoming);
+
+    let mut outgoing: Vec<EdgeDetail> = graph
+        .outgoing_edges(trimmed)
+        .into_iter()
+        .filter_map(|edge| {
+            let other = graph.node(&edge.to)?;
+            let (other_cluster_id, _, _) = cluster_assignment(other);
+            Some(EdgeDetail {
+                from: edge.from.clone(),
+                to: edge.to.clone(),
+                other_id: other.id.clone(),
+                other_label: other.label.clone(),
+                other_layer: other.layer.as_str().to_string(),
+                other_cluster_id,
+                kind: edge.kind.as_str().to_string(),
+                confidence: edge.confidence,
+                label: edge.label.clone(),
+                from_method: edge.from_method.clone(),
+                file: edge.file.clone(),
+                line: edge.line,
+            })
+        })
+        .collect();
+    sort_edge_details(&mut outgoing);
+
+    Ok(NodeDetails {
+        node: node.clone(),
+        parent_cluster_id,
+        abs_file,
+        incoming,
+        outgoing,
+    })
 }
 
 fn normalize_target_ids(target_ids: Vec<String>) -> Result<Vec<String>, String> {
@@ -192,6 +372,65 @@ pub async fn get_context_markdown(
     build_context_markdown(&ws.graph, cleaned, max_depth, max_nodes)
 }
 
+/// Computes a Git diff architecture overlay against `base_ref` (or the repository default ref).
+#[tauri::command]
+pub async fn get_git_diff_overlay(
+    base_ref: Option<String>,
+    max_depth: Option<usize>,
+    state: State<'_, AppState>,
+) -> Result<GitDiffOverlayResponse, String> {
+    let project_root = {
+        let workspace = state.workspace.read().await;
+        let ws = workspace
+            .as_ref()
+            .ok_or_else(|| "no project is currently loaded".to_string())?;
+        ws.project_root.clone()
+    };
+
+    let requested_ref = base_ref
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    let (resolved_ref, changed_files) = tauri::async_runtime::spawn_blocking(move || {
+        let target_ref = match requested_ref {
+            Some(r) => r,
+            None => resolve_default_base_ref(&project_root).map_err(|err| err.to_string())?,
+        };
+        let files =
+            collect_git_changed_files(&project_root, &target_ref).map_err(|err| err.to_string())?;
+        Ok::<_, String>((target_ref, files))
+    })
+    .await
+    .map_err(|err| format!("git diff task failed: {err}"))??;
+
+    let workspace = state.workspace.read().await;
+    let ws = workspace
+        .as_ref()
+        .ok_or_else(|| "no project is currently loaded".to_string())?;
+    let overlay =
+        ws.graph
+            .compute_git_diff_overlay(resolved_ref, &changed_files, clamp_depth(max_depth));
+    let cluster_counts = build_cluster_diff_counts(&ws.graph, &overlay);
+
+    Ok(GitDiffOverlayResponse {
+        overlay,
+        cluster_counts,
+    })
+}
+
+/// Returns node metadata, resolved absolute file path, and sorted incoming/outgoing edge details.
+#[tauri::command]
+pub async fn get_node_details(
+    node_id: String,
+    state: State<'_, AppState>,
+) -> Result<NodeDetails, String> {
+    let workspace = state.workspace.read().await;
+    let ws = workspace
+        .as_ref()
+        .ok_or_else(|| "no project is currently loaded".to_string())?;
+    build_node_details(&ws.graph, &ws.project_root, &node_id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -302,5 +541,65 @@ mod tests {
         assert!(markdown.contains("# Architecture Context Packet"));
         assert!(markdown.contains("## Target: `Order` (model)"));
         assert!(markdown.contains("CreateOrder"));
+    }
+
+    #[test]
+    fn build_node_details_returns_neighbors_and_abs_file() {
+        let graph = sample_graph();
+        let details = build_node_details(&graph, Path::new("/repo"), "action:CreateOrder")
+            .expect("node details");
+
+        assert_eq!(details.node.id, "action:CreateOrder");
+        assert_eq!(details.parent_cluster_id, "domain:orders");
+        assert_eq!(
+            details.abs_file.as_deref(),
+            Some("/repo/app/Actions/CreateOrder.php")
+        );
+        assert_eq!(details.incoming.len(), 1);
+        assert_eq!(details.incoming[0].other_id, "route:POST /orders");
+        assert_eq!(details.incoming[0].other_cluster_id, "layer:route");
+        assert_eq!(details.outgoing.len(), 1);
+        assert_eq!(details.outgoing[0].other_id, "model:Order");
+        assert_eq!(details.outgoing[0].other_cluster_id, "domain:orders");
+    }
+
+    #[test]
+    fn build_node_details_rejects_empty_and_missing_ids() {
+        let graph = sample_graph();
+        assert!(build_node_details(&graph, Path::new("/repo"), "  ").is_err());
+        assert!(build_node_details(&graph, Path::new("/repo"), "missing:node").is_err());
+    }
+
+    #[test]
+    fn build_cluster_diff_counts_aggregates_per_cluster() {
+        let graph = sample_graph();
+        let mut changed = BTreeMap::new();
+        changed.insert(
+            "app/Actions/CreateOrder.php".to_string(),
+            archlens_core::FileChangeStatus::Modified,
+        );
+        changed.insert(
+            "app/Models/Order.php".to_string(),
+            archlens_core::FileChangeStatus::Added,
+        );
+        let overlay = graph.compute_git_diff_overlay("main", &changed, 2);
+        let counts = build_cluster_diff_counts(&graph, &overlay);
+
+        assert_eq!(
+            counts.get("domain:orders"),
+            Some(&DiffBadgeCounts {
+                added: 1,
+                modified: 1,
+                impacted: 0,
+            })
+        );
+        assert_eq!(
+            counts.get("layer:route"),
+            Some(&DiffBadgeCounts {
+                added: 0,
+                modified: 0,
+                impacted: 1,
+            })
+        );
     }
 }
