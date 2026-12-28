@@ -1261,4 +1261,74 @@ mod tests {
             Err(StoreError::Serialization { .. })
         ));
     }
+
+    #[test]
+    fn wal_allows_concurrent_reader_snapshot_during_uncommitted_write() {
+        use std::sync::mpsc;
+        use std::thread;
+
+        let temp = TempDir::new("wal-concurrency");
+        let db_path = temp.path.join("graph.db");
+
+        let mut initial_graph = ArchGraph::new();
+        initial_graph.add_node(make_node("v1:A", "A", Layer::Controller, "app/A.php"));
+        initial_graph.add_node(make_node("v1:B", "B", Layer::Service, "app/B.php"));
+        initial_graph.add_edge(Edge {
+            from: "v1:A".to_string(),
+            to: "v1:B".to_string(),
+            kind: EdgeKind::Calls,
+            confidence: Confidence::Detected,
+            label: None,
+            from_method: None,
+            file: Some("app/A.php".to_string()),
+            line: Some(10),
+        });
+
+        let mut writer_store = GraphStore::open(&db_path).expect("open writer store");
+        writer_store
+            .save(&initial_graph, &[], &[])
+            .expect("seed v1");
+
+        let reader_store = GraphStore::open(&db_path).expect("open reader store");
+
+        let mut v2_graph = ArchGraph::new();
+        v2_graph.add_node(make_node("v2:X", "X", Layer::Action, "app/X.php"));
+
+        let (tx_locked, rx_locked) = mpsc::channel();
+        let (tx_commit, rx_commit) = mpsc::channel();
+
+        let writer_handle = thread::spawn(move || -> Result<(), StoreError> {
+            let tx = writer_store
+                .conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)?;
+            replace_materialized(&tx, &v2_graph, &[])?;
+            tx_locked.send(()).expect("signal write lock held");
+            rx_commit.recv().expect("wait for reader snapshot");
+            tx.commit()?;
+            Ok(())
+        });
+
+        rx_locked.recv().expect("wait for writer transaction");
+
+        let snapshot_during_write = reader_store
+            .load_graph()
+            .expect("WAL read should succeed while writer holds write transaction");
+        assert_eq!(snapshot_during_write.node_count(), 2);
+        assert!(snapshot_during_write.node("v1:A").is_some());
+        assert!(snapshot_during_write.node("v1:B").is_some());
+        assert!(snapshot_during_write.node("v2:X").is_none());
+        assert_eq!(snapshot_during_write.edge_count(), 1);
+
+        tx_commit.send(()).expect("allow writer commit");
+        writer_handle
+            .join()
+            .expect("writer thread panicked")
+            .expect("writer commit failed");
+
+        let snapshot_after_commit = reader_store.load_graph().expect("read committed v2 graph");
+        assert_eq!(snapshot_after_commit.node_count(), 1);
+        assert!(snapshot_after_commit.node("v2:X").is_some());
+        assert!(snapshot_after_commit.node("v1:A").is_none());
+        assert_eq!(snapshot_after_commit.edge_count(), 0);
+    }
 }

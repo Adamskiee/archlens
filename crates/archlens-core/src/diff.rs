@@ -742,4 +742,471 @@ mod tests {
         let json = serde_json::to_string(&diff).expect("serialize");
         assert!(!json.contains("\"impact\""));
     }
+
+    #[test]
+    fn detects_node_metadata_field_modifications() {
+        let mut base = ArchGraph::new();
+        let mut head = ArchGraph::new();
+
+        // Single-field modification: layer
+        base.add_node(make_node("n_layer", Layer::Service, "Core", 1));
+        head.add_node(make_node("n_layer", Layer::Action, "Core", 1));
+
+        // Single-field modification: domain
+        base.add_node(make_node("n_domain", Layer::Service, "Core", 1));
+        head.add_node(make_node("n_domain", Layer::Service, "Billing", 1));
+
+        // Single-field modification: label
+        base.add_node(make_node("n_label", Layer::Service, "Core", 1));
+        let mut label_after = make_node("n_label", Layer::Service, "Core", 1);
+        label_after.label = "RenamedService".to_string();
+        head.add_node(label_after);
+
+        // Single-field modification: file
+        base.add_node(make_node("n_file", Layer::Service, "Core", 1));
+        let mut file_after = make_node("n_file", Layer::Service, "Core", 1);
+        file_after.file = Some("app/Moved/n_file.php".to_string());
+        head.add_node(file_after);
+
+        // Combined modification: layer, domain, label, file, and signals
+        base.add_node(make_node("n_all", Layer::Service, "Core", 1));
+        let mut all_after = Node {
+            id: "n_all".to_string(),
+            label: "NewAll".to_string(),
+            layer: Layer::Job,
+            domain: None,
+            file: Some("app/Jobs/NewAll.php".to_string()),
+            line: Some(10),
+            signals: RuntimeSignals {
+                uses_after_commit: true,
+                ..RuntimeSignals::default()
+            },
+        };
+        all_after.signals.has_lifecycle_hook = true;
+        head.add_node(all_after);
+
+        let diff = base.diff(&head, DiffOptions::default());
+        assert_eq!(diff.summary.modified_nodes, 5);
+        assert_eq!(diff.summary.added_nodes, 0);
+        assert_eq!(diff.summary.removed_nodes, 0);
+
+        let by_id: BTreeMap<&str, &NodeChange> = diff
+            .nodes
+            .modified
+            .iter()
+            .map(|c| (c.id.as_str(), c))
+            .collect();
+
+        assert_eq!(by_id["n_layer"].changed_fields, vec!["layer"]);
+        assert_eq!(by_id["n_layer"].before.layer, Layer::Service);
+        assert_eq!(by_id["n_layer"].after.layer, Layer::Action);
+        assert!(by_id["n_layer"].signal_changes.is_empty());
+
+        assert_eq!(by_id["n_domain"].changed_fields, vec!["domain"]);
+        assert_eq!(by_id["n_domain"].before.domain.as_deref(), Some("Core"));
+        assert_eq!(by_id["n_domain"].after.domain.as_deref(), Some("Billing"));
+
+        assert_eq!(by_id["n_label"].changed_fields, vec!["label"]);
+        assert_eq!(by_id["n_label"].before.label, "n_label");
+        assert_eq!(by_id["n_label"].after.label, "RenamedService");
+
+        assert_eq!(by_id["n_file"].changed_fields, vec!["file"]);
+        assert_eq!(
+            by_id["n_file"].before.file.as_deref(),
+            Some("app/n_file.php")
+        );
+        assert_eq!(
+            by_id["n_file"].after.file.as_deref(),
+            Some("app/Moved/n_file.php")
+        );
+
+        assert_eq!(
+            by_id["n_all"].changed_fields,
+            vec!["layer", "domain", "label", "file", "signals"]
+        );
+        assert_eq!(by_id["n_all"].after.domain, None);
+        assert_eq!(by_id["n_all"].signal_changes.len(), 2);
+    }
+
+    #[test]
+    fn tracks_summary_breakdowns_by_layer_domain_and_edge_kind() {
+        let mut base = ArchGraph::new();
+        let mut head = ArchGraph::new();
+
+        // Added: Action in Billing, Model with no domain ("unassigned")
+        head.add_node(make_node("added_action", Layer::Action, "Billing", 1));
+        let mut unassigned = make_node("added_unassigned", Layer::Model, "Ignored", 1);
+        unassigned.domain = None;
+        head.add_node(unassigned);
+
+        // Removed: Service in Billing, Service in Auth
+        base.add_node(make_node("removed_billing", Layer::Service, "Billing", 1));
+        base.add_node(make_node("removed_auth", Layer::Service, "Auth", 1));
+
+        // Modified: Controller in Billing (label changed), Action moved from Core -> Billing
+        base.add_node(make_node("mod_ctrl", Layer::Controller, "Billing", 1));
+        let mut mod_ctrl_after = make_node("mod_ctrl", Layer::Controller, "Billing", 1);
+        mod_ctrl_after.label = "UpdatedController".to_string();
+        head.add_node(mod_ctrl_after);
+
+        base.add_node(make_node("mod_moved", Layer::Service, "Core", 1));
+        head.add_node(make_node("mod_moved", Layer::Action, "Billing", 1));
+
+        // Edges across multiple kinds: added, removed, modified
+        head.add_edge(Edge {
+            from: "mod_ctrl".into(),
+            to: "added_action".into(),
+            kind: EdgeKind::Calls,
+            confidence: Confidence::Detected,
+            label: None,
+            from_method: None,
+            file: None,
+            line: None,
+        });
+        head.add_edge(Edge {
+            from: "added_action".into(),
+            to: "added_unassigned".into(),
+            kind: EdgeKind::Writes,
+            confidence: Confidence::Detected,
+            label: None,
+            from_method: None,
+            file: None,
+            line: None,
+        });
+        base.add_edge(Edge {
+            from: "mod_ctrl".into(),
+            to: "removed_billing".into(),
+            kind: EdgeKind::Calls,
+            confidence: Confidence::Detected,
+            label: None,
+            from_method: None,
+            file: None,
+            line: None,
+        });
+        base.add_edge(Edge {
+            from: "removed_auth".into(),
+            to: "removed_billing".into(),
+            kind: EdgeKind::Reads,
+            confidence: Confidence::Detected,
+            label: None,
+            from_method: None,
+            file: None,
+            line: None,
+        });
+        base.add_edge(Edge {
+            from: "mod_ctrl".into(),
+            to: "mod_moved".into(),
+            kind: EdgeKind::DispatchesJob,
+            confidence: Confidence::Inferred,
+            label: None,
+            from_method: None,
+            file: None,
+            line: None,
+        });
+        head.add_edge(Edge {
+            from: "mod_ctrl".into(),
+            to: "mod_moved".into(),
+            kind: EdgeKind::DispatchesJob,
+            confidence: Confidence::Detected,
+            label: None,
+            from_method: None,
+            file: None,
+            line: None,
+        });
+
+        let diff = base.diff(&head, DiffOptions::default());
+
+        assert_eq!(
+            diff.summary.by_layer.get("action"),
+            Some(&DiffCounts {
+                added: 1,
+                removed: 0,
+                modified: 1,
+            })
+        );
+        assert_eq!(
+            diff.summary.by_layer.get("model"),
+            Some(&DiffCounts {
+                added: 1,
+                removed: 0,
+                modified: 0,
+            })
+        );
+        assert_eq!(
+            diff.summary.by_layer.get("service"),
+            Some(&DiffCounts {
+                added: 0,
+                removed: 2,
+                modified: 0,
+            })
+        );
+        assert_eq!(
+            diff.summary.by_layer.get("controller"),
+            Some(&DiffCounts {
+                added: 0,
+                removed: 0,
+                modified: 1,
+            })
+        );
+
+        assert_eq!(
+            diff.summary.by_domain.get("Billing"),
+            Some(&DiffCounts {
+                added: 1,
+                removed: 1,
+                modified: 2,
+            })
+        );
+        assert_eq!(
+            diff.summary.by_domain.get("Auth"),
+            Some(&DiffCounts {
+                added: 0,
+                removed: 1,
+                modified: 0,
+            })
+        );
+        assert_eq!(
+            diff.summary.by_domain.get("unassigned"),
+            Some(&DiffCounts {
+                added: 1,
+                removed: 0,
+                modified: 0,
+            })
+        );
+        assert!(!diff.summary.by_domain.contains_key("Core"));
+
+        assert_eq!(
+            diff.summary.by_edge_kind.get("calls"),
+            Some(&DiffCounts {
+                added: 1,
+                removed: 1,
+                modified: 0,
+            })
+        );
+        assert_eq!(
+            diff.summary.by_edge_kind.get("writes"),
+            Some(&DiffCounts {
+                added: 1,
+                removed: 0,
+                modified: 0,
+            })
+        );
+        assert_eq!(
+            diff.summary.by_edge_kind.get("reads"),
+            Some(&DiffCounts {
+                added: 0,
+                removed: 1,
+                modified: 0,
+            })
+        );
+        assert_eq!(
+            diff.summary.by_edge_kind.get("dispatches_job"),
+            Some(&DiffCounts {
+                added: 0,
+                removed: 0,
+                modified: 1,
+            })
+        );
+    }
+
+    #[test]
+    fn detects_all_boolean_signals_and_added_removed_extension_keys() {
+        let mut before_node = make_node("worker", Layer::Job, "Billing", 10);
+        before_node.signals = RuntimeSignals {
+            has_lifecycle_hook: false,
+            uses_transaction: false,
+            uses_row_lock: true,
+            uses_after_commit: false,
+            extensions: BTreeMap::from([(
+                "laravel".to_string(),
+                BTreeMap::from([
+                    ("old_key".to_string(), Value::String("legacy".to_string())),
+                    ("kept_key".to_string(), Value::Bool(true)),
+                ]),
+            )]),
+        };
+
+        let mut after_node = make_node("worker", Layer::Job, "Billing", 10);
+        after_node.signals = RuntimeSignals {
+            has_lifecycle_hook: true,
+            uses_transaction: false,
+            uses_row_lock: false,
+            uses_after_commit: true,
+            extensions: BTreeMap::from([
+                (
+                    "laravel".to_string(),
+                    BTreeMap::from([
+                        ("kept_key".to_string(), Value::Bool(true)),
+                        ("new_key".to_string(), serde_json::json!(42)),
+                    ]),
+                ),
+                (
+                    "custom".to_string(),
+                    BTreeMap::from([("tier".to_string(), Value::String("critical".to_string()))]),
+                ),
+            ]),
+        };
+
+        let mut base = ArchGraph::new();
+        base.add_node(before_node);
+        let mut head = ArchGraph::new();
+        head.add_node(after_node);
+
+        let diff = base.diff(&head, DiffOptions::default());
+        assert_eq!(diff.nodes.modified.len(), 1);
+        let change = &diff.nodes.modified[0];
+        assert_eq!(change.changed_fields, vec!["signals"]);
+
+        assert_eq!(
+            change.signal_changes,
+            vec![
+                SignalChange {
+                    field: "extensions.custom.tier".to_string(),
+                    before: Value::Null,
+                    after: Value::String("critical".to_string()),
+                },
+                SignalChange {
+                    field: "extensions.laravel.new_key".to_string(),
+                    before: Value::Null,
+                    after: serde_json::json!(42),
+                },
+                SignalChange {
+                    field: "extensions.laravel.old_key".to_string(),
+                    before: Value::String("legacy".to_string()),
+                    after: Value::Null,
+                },
+                SignalChange {
+                    field: "has_lifecycle_hook".to_string(),
+                    before: Value::Bool(false),
+                    after: Value::Bool(true),
+                },
+                SignalChange {
+                    field: "uses_after_commit".to_string(),
+                    before: Value::Bool(false),
+                    after: Value::Bool(true),
+                },
+                SignalChange {
+                    field: "uses_row_lock".to_string(),
+                    before: Value::Bool(true),
+                    after: Value::Bool(false),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn render_text_and_markdown_include_all_sections_and_impact() {
+        let mut base = ArchGraph::new();
+        base.add_node(make_node("caller", Layer::Controller, "Billing", 1));
+        base.add_node(make_node("old_svc", Layer::Service, "Billing", 2));
+        base.add_node(make_node("core_act", Layer::Action, "Billing", 3));
+        base.add_edge(Edge {
+            from: "caller".into(),
+            to: "old_svc".into(),
+            kind: EdgeKind::Calls,
+            confidence: Confidence::Detected,
+            label: None,
+            from_method: None,
+            file: None,
+            line: None,
+        });
+        base.add_edge(Edge {
+            from: "caller".into(),
+            to: "core_act".into(),
+            kind: EdgeKind::Calls,
+            confidence: Confidence::Inferred,
+            label: None,
+            from_method: None,
+            file: None,
+            line: None,
+        });
+
+        let mut head = ArchGraph::new();
+        head.add_node(make_node("caller", Layer::Controller, "Billing", 1));
+        head.add_node(make_node("new_job", Layer::Job, "Billing", 2));
+        let mut core_after = make_node("core_act", Layer::Action, "Billing", 3);
+        core_after.label = "UpdatedCoreAction".to_string();
+        core_after.signals.uses_row_lock = true;
+        head.add_node(core_after);
+        head.add_edge(Edge {
+            from: "caller".into(),
+            to: "core_act".into(),
+            kind: EdgeKind::Calls,
+            confidence: Confidence::Detected,
+            label: None,
+            from_method: None,
+            file: None,
+            line: None,
+        });
+        head.add_edge(Edge {
+            from: "core_act".into(),
+            to: "new_job".into(),
+            kind: EdgeKind::DispatchesJob,
+            confidence: Confidence::Detected,
+            label: None,
+            from_method: None,
+            file: None,
+            line: None,
+        });
+
+        let diff = base.diff(
+            &head,
+            DiffOptions {
+                include_impact: true,
+                max_depth: 3,
+            },
+        );
+
+        let text = diff.render_text();
+        let expected_text = [
+            "Architecture Diff: +1 -1 ~1 nodes, +1 -1 ~1 edges",
+            "",
+            "+ [job] new_job",
+            "- [service] old_svc",
+            "~ [action] core_act (label, signals)",
+            "    signal uses_row_lock: false -> true",
+            "+ edge core_act --dispatches_job--> new_job",
+            "- edge caller --calls--> old_svc",
+            "~ edge caller --calls--> core_act (confidence)",
+            "",
+            "Impact:",
+            "  [base removed] caller -> old_svc (calls)",
+            "  [head modified] caller -> core_act (calls)",
+        ]
+        .join("\n");
+        assert_eq!(text, expected_text);
+
+        let md = diff.render_markdown();
+        let expected_md = [
+            "# Architecture Diff",
+            "",
+            "- **Nodes:** +1 added, -1 removed, ~1 modified",
+            "- **Edges:** +1 added, -1 removed, ~1 modified",
+            "",
+            "## Added Nodes",
+            "- `[job]` `new_job`",
+            "",
+            "## Removed Nodes",
+            "- `[service]` `old_svc`",
+            "",
+            "## Modified Nodes",
+            "- `[action]` `core_act` (label, signals)",
+            "  - `uses_row_lock`: `false` → `true`",
+            "",
+            "## Added Edges",
+            "- `core_act` —`dispatches_job`→ `new_job`",
+            "",
+            "## Removed Edges",
+            "- `caller` —`calls`→ `old_svc`",
+            "",
+            "## Modified Edges",
+            "- `caller` —`calls`→ `core_act` (confidence)",
+            "",
+            "## Impact",
+            "- [base removed] `caller` → `old_svc` via `calls`",
+            "- [head modified] `caller` → `core_act` via `calls`",
+        ]
+        .join("\n");
+        assert_eq!(md, expected_md);
+    }
 }
