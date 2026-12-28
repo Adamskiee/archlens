@@ -361,6 +361,15 @@ fn record_use_clause(
     imports.insert(alias, fqcn);
 }
 
+/// Resolves a declared PHP class, interface, trait, or enum name using only the active namespace.
+fn resolve_declared_fqcn(name: &str, namespace: Option<&str>) -> String {
+    let trimmed = name.trim().trim_start_matches('\\');
+    match namespace.map(str::trim).filter(|ns| !ns.is_empty()) {
+        Some(ns) => format!("{ns}\\{trimmed}"),
+        None => trimmed.to_string(),
+    }
+}
+
 /// Resolves a PHP class reference to its normalized FQCN without a leading backslash.
 pub(crate) fn resolve_fqcn(
     raw: &str,
@@ -444,7 +453,7 @@ fn visit_node(state: &mut ExtractState<'_>, node: TsNode<'_>) {
                 return;
             };
             let label = node_text(name_node, state.source).trim().to_string();
-            let fqcn = resolve_fqcn(&label, state.namespace.as_deref(), &state.imports);
+            let fqcn = resolve_declared_fqcn(&label, state.namespace.as_deref());
             let layer = classify_layer(&fqcn, &label);
             let domain = domain_from_fqcn(&fqcn);
             let line = node.start_position().row as u32 + 1;
@@ -1743,5 +1752,149 @@ class AliasController
         assert_eq!(facts.link_refs.len(), 1);
         assert_eq!(facts.link_refs[0].target, "Aliases/Create");
         assert_eq!(facts.link_refs[0].metadata["framework"], "inertia");
+    }
+
+    #[test]
+    fn declared_fqcn_ignores_facade_aliases_and_matching_imports() {
+        let cases = [
+            ("Event", Layer::Model),
+            ("Route", Layer::Model),
+            ("View", Layer::Model),
+            ("Schema", Layer::Model),
+        ];
+        for (name, expected_layer) in cases {
+            let code = format!("<?php\nnamespace App\\Models;\nclass {name} {{}}\n");
+            let path = format!("app/Models/{name}.php");
+            let facts = extract_php(&file_input(&path, &code)).unwrap();
+            assert_eq!(facts.nodes.len(), 1);
+            assert_eq!(facts.nodes[0].id, format!("class:App\\Models\\{name}"));
+            assert_eq!(facts.nodes[0].label, name);
+            assert_eq!(facts.nodes[0].layer, expected_layer);
+        }
+
+        let code = r#"<?php
+namespace App\Models;
+
+use App\External\Event as Event;
+use App\Events\Ping;
+
+class Event
+{
+    public function make(): Event
+    {
+        return new Event();
+    }
+}
+
+interface View {}
+trait Route {}
+enum Schema {}
+"#;
+        let facts = extract_php(&file_input("app/Models/Event.php", code)).unwrap();
+        assert!(facts.diagnostics.is_empty());
+
+        let node_ids: BTreeSet<&str> = facts.nodes.iter().map(|n| n.id.as_str()).collect();
+        assert!(node_ids.contains("class:App\\Models\\Event"));
+        assert!(node_ids.contains("class:App\\Models\\View"));
+        assert!(node_ids.contains("class:App\\Models\\Route"));
+        assert!(node_ids.contains("class:App\\Models\\Schema"));
+        assert!(!node_ids
+            .iter()
+            .any(|id| id.contains("Illuminate\\Support\\Facades\\")));
+
+        // References inside method signatures/bodies still resolve via resolve_fqcn (imports).
+        assert!(facts.edges.iter().any(|e| {
+            e.from == "class:App\\Models\\Event"
+                && e.to == "class:App\\External\\Event"
+                && e.kind == EdgeKind::TypeHint
+                && e.from_method.as_deref() == Some("make")
+        }));
+    }
+
+    #[test]
+    fn extracts_inheritance_handles_event_new_instanceof_and_dispatches_job() {
+        let code = r#"<?php
+namespace App\Listeners;
+
+use App\Contracts\HandlesOrders;
+use App\Events\OrderPlaced;
+use App\Jobs\SendReceiptJob;
+use App\Models\Order;
+use App\Support\BaseListener;
+
+class SendReceiptListener extends BaseListener implements HandlesOrders
+{
+    public function handle(OrderPlaced $event): void
+    {
+        $helper = new Order();
+        if ($helper instanceof Order) {
+            SendReceiptJob::dispatch();
+            dispatch(new SendReceiptJob());
+        }
+    }
+}
+"#;
+        let facts =
+            extract_php(&file_input("app/Listeners/SendReceiptListener.php", code)).unwrap();
+        assert!(facts.diagnostics.is_empty());
+
+        let from = "class:App\\Listeners\\SendReceiptListener";
+        assert!(facts.edges.iter().any(|e| {
+            e.from == from
+                && e.to == "class:App\\Support\\BaseListener"
+                && e.kind == EdgeKind::Extends
+        }));
+        assert!(facts.edges.iter().any(|e| {
+            e.from == from
+                && e.to == "class:App\\Contracts\\HandlesOrders"
+                && e.kind == EdgeKind::Implements
+        }));
+        assert!(facts.edges.iter().any(|e| {
+            e.from == from
+                && e.to == "class:App\\Events\\OrderPlaced"
+                && e.kind == EdgeKind::HandlesEvent
+                && e.from_method.as_deref() == Some("handle")
+        }));
+        assert!(facts.edges.iter().any(|e| {
+            e.from == from
+                && e.to == "class:App\\Models\\Order"
+                && e.kind == EdgeKind::TypeHint
+                && e.from_method.as_deref() == Some("handle")
+        }));
+        assert!(facts.edges.iter().any(|e| {
+            e.from == from
+                && e.to == "class:App\\Jobs\\SendReceiptJob"
+                && e.kind == EdgeKind::DispatchesJob
+                && e.from_method.as_deref() == Some("handle")
+        }));
+    }
+
+    #[test]
+    fn extracts_interface_trait_enum_and_multi_namespace_declarations() {
+        let code = r#"<?php
+namespace App\Contracts {
+    interface Billable {}
+}
+
+namespace App\Concerns {
+    trait HasInvoices {}
+}
+
+namespace App\Enums {
+    enum InvoiceStatus: string
+    {
+        case Draft = 'draft';
+        case Paid = 'paid';
+    }
+}
+"#;
+        let facts = extract_php(&file_input("app/Types.php", code)).unwrap();
+        assert!(facts.diagnostics.is_empty());
+
+        let node_ids: BTreeSet<&str> = facts.nodes.iter().map(|n| n.id.as_str()).collect();
+        assert_eq!(node_ids.len(), 3);
+        assert!(node_ids.contains("class:App\\Contracts\\Billable"));
+        assert!(node_ids.contains("class:App\\Concerns\\HasInvoices"));
+        assert!(node_ids.contains("class:App\\Enums\\InvoiceStatus"));
     }
 }

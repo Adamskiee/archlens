@@ -127,4 +127,25 @@ Route::get('/broken', [BrokenRouteController::class, 'index']);
 
         assert_eq!(facts.diagnostics.len(), 1);
     }
+
+    #[test]
+    fn supports_returns_false_for_empty_dir_and_true_for_non_laravel_composer_json() {
+        let base =
+            std::env::temp_dir().join(format!("archlens-laravel-supports-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).expect("create temp dir");
+
+        assert!(!LaravelAdapter.supports(&base));
+
+        // Current behavior: any composer.json triggers LaravelAdapter::supports()
+        // even when it does not require laravel/framework or have an artisan file.
+        std::fs::write(
+            base.join("composer.json"),
+            r#"{"name":"vendor/plain-php","require":{"php":"^8.2"}}"#,
+        )
+        .expect("write composer.json");
+        assert!(LaravelAdapter.supports(&base));
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }
