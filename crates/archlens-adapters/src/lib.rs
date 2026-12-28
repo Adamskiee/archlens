@@ -6,11 +6,16 @@ pub mod laravel;
 pub mod linkers;
 pub mod typescript;
 pub mod walk;
+pub mod workspace;
 
 pub use archlens_core::{ArchGraph, DiagnosticSeverity, FileFacts, LinkRef, ScanDiagnostic};
 pub use laravel::LaravelAdapter;
 pub use linkers::InertiaPageLinker;
 pub use typescript::TypeScriptAdapter;
+pub use workspace::{
+    default_adapters, default_linkers, scan_workspace, watch_paths, WorkspaceScanOptions,
+    WorkspaceScanResult,
+};
 
 /// Fatal errors returned when an adapter scan cannot proceed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,6 +33,7 @@ pub enum ScanError {
         root: String,
         reason: String,
     },
+    Store(String),
 }
 
 impl fmt::Display for ScanError {
@@ -49,11 +55,18 @@ impl fmt::Display for ScanError {
             ScanError::UnsupportedProject { root, reason } => {
                 write!(f, "unsupported project at {root}: {reason}")
             }
+            ScanError::Store(message) => write!(f, "store error: {message}"),
         }
     }
 }
 
 impl std::error::Error for ScanError {}
+
+impl From<archlens_core::StoreError> for ScanError {
+    fn from(err: archlens_core::StoreError) -> Self {
+        ScanError::Store(err.to_string())
+    }
+}
 
 /// Source file passed into Stage 1 per-file extraction.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -127,7 +140,7 @@ pub fn compute_content_hash(content: &str) -> String {
     format!("{hash:016x}")
 }
 
-fn normalize_posix_path(path: &str) -> String {
+pub(crate) fn normalize_posix_path(path: &str) -> String {
     path.replace('\\', "/")
 }
 
@@ -526,6 +539,9 @@ mod tests {
             parse.to_string(),
             "parse error in laravel for routes/web.php: syntax error"
         );
+
+        let store = ScanError::Store("missing cache".to_string());
+        assert_eq!(store.to_string(), "store error: missing cache");
     }
 
     #[test]
