@@ -339,7 +339,15 @@ fn record_use_clause(
     };
 
     let fqcn = if prefix.is_empty() {
-        raw_name
+        if !raw_name.contains('\\') {
+            FACADE_ALIASES
+                .iter()
+                .find(|(alias, _)| *alias == raw_name)
+                .map(|(_, target)| (*target).to_string())
+                .unwrap_or(raw_name)
+        } else {
+            raw_name
+        }
     } else {
         format!("{prefix}\\{raw_name}")
     };
@@ -361,7 +369,13 @@ pub(crate) fn resolve_fqcn(
 ) -> String {
     let trimmed = raw.trim();
     if let Some(absolute) = trimmed.strip_prefix('\\') {
-        return absolute.trim().to_string();
+        let absolute = absolute.trim();
+        if !absolute.contains('\\') {
+            if let Some((_, fqcn)) = FACADE_ALIASES.iter().find(|(alias, _)| *alias == absolute) {
+                return (*fqcn).to_string();
+            }
+        }
+        return absolute.to_string();
     }
 
     let (first_seg, rest) = match trimmed.split_once('\\') {
@@ -1214,7 +1228,24 @@ fn edge_dedup_key(edge: &Edge) -> (String, String, String, Option<String>, Optio
     )
 }
 
-fn call_arguments(call_node: TsNode<'_>) -> Vec<TsNode<'_>> {
+/// Returns `true` if `node` or any descendant declares a class, interface, trait, or enum.
+pub(crate) fn has_type_declaration(node: TsNode<'_>) -> bool {
+    match node.kind() {
+        "class_declaration"
+        | "interface_declaration"
+        | "trait_declaration"
+        | "enum_declaration" => true,
+        _ => {
+            let mut cursor = node.walk();
+            let found = node.children(&mut cursor).any(has_type_declaration);
+            found
+        }
+    }
+}
+
+/// Extracts the expression node for each argument of a PHP call node,
+/// skipping named-argument labels, comments, and pass-by-reference modifiers.
+pub(crate) fn call_arguments<'a>(call_node: TsNode<'a>) -> Vec<TsNode<'a>> {
     let Some(args_node) = call_node.child_by_field_name("arguments") else {
         return Vec::new();
     };
@@ -1225,7 +1256,9 @@ fn call_arguments(call_node: TsNode<'_>) -> Vec<TsNode<'_>> {
             let named_arg_label = arg.child_by_field_name("name").map(|n| n.id());
             let mut inner = arg.walk();
             let expr = arg.children(&mut inner).find(|c| {
-                c.is_named() && c.kind() != "reference_modifier" && Some(c.id()) != named_arg_label
+                c.is_named()
+                    && !matches!(c.kind(), "comment" | "reference_modifier")
+                    && Some(c.id()) != named_arg_label
             });
             if let Some(expr) = expr {
                 out.push(expr);
@@ -1666,5 +1699,49 @@ class MembershipController
         assert_eq!(facts.diagnostics.len(), 1);
         assert_eq!(facts.diagnostics[0].severity, DiagnosticSeverity::Warning);
         assert!(facts.diagnostics[0].message.contains("line"));
+    }
+
+    #[test]
+    fn resolves_root_prefixed_and_use_root_prefixed_facade_aliases() {
+        let code = r#"<?php
+namespace App\Http\Controllers;
+
+use \Gate;
+
+class AliasController
+{
+    public function store()
+    {
+        \DB::transaction(function () {
+            Gate::authorize('create');
+            \Gate::authorize('store');
+        });
+
+        return \Inertia::render('Aliases/Create');
+    }
+}
+"#;
+        let facts = extract_php(&file_input(
+            "app/Http/Controllers/AliasController.php",
+            code,
+        ))
+        .unwrap();
+        assert!(facts.diagnostics.is_empty());
+
+        let node = &facts.nodes[0];
+        assert!(node.signals.uses_transaction);
+
+        let abilities: BTreeSet<&str> = facts
+            .edges
+            .iter()
+            .filter(|e| e.kind == EdgeKind::Custom("authorizes".into()))
+            .filter_map(|e| e.label.as_deref())
+            .collect();
+        assert!(abilities.contains("create"));
+        assert!(abilities.contains("store"));
+
+        assert_eq!(facts.link_refs.len(), 1);
+        assert_eq!(facts.link_refs[0].target, "Aliases/Create");
+        assert_eq!(facts.link_refs[0].metadata["framework"], "inertia");
     }
 }
