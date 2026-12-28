@@ -481,4 +481,21 @@ import { missing } from './DoesNotExist';
             .iter()
             .all(|e| e.kind == EdgeKind::Imports && e.confidence == Confidence::Detected));
     }
+
+    #[test]
+    fn supports_returns_false_for_empty_dir_and_true_for_empty_src_dir() {
+        let base =
+            std::env::temp_dir().join(format!("archlens-ts-supports-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).expect("create temp dir");
+
+        assert!(!TypeScriptAdapter.supports(&base));
+
+        // Current behavior: an empty src/ directory with no JS/TS files triggers
+        // TypeScriptAdapter::supports().
+        std::fs::create_dir_all(base.join("src")).expect("create src dir");
+        assert!(TypeScriptAdapter.supports(&base));
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }

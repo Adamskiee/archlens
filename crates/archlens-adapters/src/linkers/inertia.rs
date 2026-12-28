@@ -100,3 +100,112 @@ impl CrossAdapterLinker for InertiaPageLinker {
         diagnostics
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use archlens_core::{LinkRef, Node, RuntimeSignals};
+    use serde_json::json;
+
+    fn ts_fact(path: &str, id: &str, layer: Layer) -> FileFacts {
+        FileFacts {
+            adapter: TS_ADAPTER_NAME.to_string(),
+            path: path.to_string(),
+            content_hash: "ts-hash".to_string(),
+            nodes: vec![Node {
+                id: id.to_string(),
+                label: id.to_string(),
+                layer,
+                domain: None,
+                file: Some(path.to_string()),
+                line: Some(1),
+                signals: RuntimeSignals::default(),
+            }],
+            edges: Vec::new(),
+            link_refs: Vec::new(),
+            diagnostics: Vec::new(),
+        }
+    }
+
+    fn laravel_render_fact(target: &str) -> FileFacts {
+        let mut metadata = BTreeMap::new();
+        metadata.insert("framework".to_string(), json!("inertia"));
+        metadata.insert("from_method".to_string(), json!("show"));
+        metadata.insert("line".to_string(), json!(12));
+        FileFacts {
+            adapter: "laravel".to_string(),
+            path: "app/Http/Controllers/HomeController.php".to_string(),
+            content_hash: "php-hash".to_string(),
+            nodes: Vec::new(),
+            edges: Vec::new(),
+            link_refs: vec![LinkRef {
+                from_node_id: "class:App\\Http\\Controllers\\HomeController".to_string(),
+                kind: "page_render".to_string(),
+                target: target.to_string(),
+                metadata,
+            }],
+            diagnostics: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn matches_component_layer_fallback_with_exact_and_case_insensitive_confidence() {
+        let facts = vec![
+            ts_fact(
+                "resources/js/components/Modal.vue",
+                "component:resources/js/components/Modal.vue",
+                Layer::Component,
+            ),
+            laravel_render_fact("resources/js/components/Modal"),
+            laravel_render_fact("resources/js/components/modal"),
+        ];
+
+        let mut graph = ArchGraph::new();
+        let diags = InertiaPageLinker.link(&facts, &mut graph);
+        assert!(diags.is_empty());
+        assert_eq!(graph.edge_count(), 2);
+
+        let exact = graph
+            .edges()
+            .iter()
+            .find(|e| e.label.as_deref() == Some("resources/js/components/Modal"))
+            .expect("exact component edge");
+        assert_eq!(exact.to, "component:resources/js/components/Modal.vue");
+        assert_eq!(exact.confidence, Confidence::Detected);
+        assert_eq!(exact.kind, EdgeKind::Custom("renders_page".to_string()));
+
+        let lower = graph
+            .edges()
+            .iter()
+            .find(|e| e.label.as_deref() == Some("resources/js/components/modal"))
+            .expect("case-insensitive component edge");
+        assert_eq!(lower.to, "component:resources/js/components/Modal.vue");
+        assert_eq!(lower.confidence, Confidence::Inferred);
+    }
+
+    #[test]
+    fn page_stem_collision_keeps_first_inserted_winner() {
+        let facts = vec![
+            ts_fact(
+                "resources/js/pages/Users/Index.tsx",
+                "page:resources/js/pages/Users/Index.tsx",
+                Layer::Page,
+            ),
+            ts_fact(
+                "src/pages/Users/Index.vue",
+                "page:src/pages/Users/Index.vue",
+                Layer::Page,
+            ),
+            laravel_render_fact("Users/Index"),
+        ];
+
+        let mut graph = ArchGraph::new();
+        let diags = InertiaPageLinker.link(&facts, &mut graph);
+        assert!(diags.is_empty());
+        assert_eq!(graph.edge_count(), 1);
+
+        let edge = &graph.edges()[0];
+        assert_eq!(edge.to, "page:resources/js/pages/Users/Index.tsx");
+        assert_eq!(edge.confidence, Confidence::Detected);
+    }
+}

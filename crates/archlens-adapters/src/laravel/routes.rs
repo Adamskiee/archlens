@@ -769,4 +769,68 @@ Route::get('/shadowed', 'IndexController@index');
         assert!(facts.nodes.is_empty());
         assert!(facts.edges.is_empty());
     }
+
+    #[test]
+    fn extracts_match_invokable_and_string_controller_actions() {
+        let src = r#"<?php
+use App\Http\Controllers\ContactController;
+use App\Http\Controllers\UserController;
+use Illuminate\Support\Facades\Route;
+
+Route::match(['get', 'post'], '/contact', [ContactController::class, 'submit']);
+Route::get('/profile', UserController::class);
+Route::get('/legacy', 'App\Http\Controllers\LegacyController@show');
+"#;
+        let facts = extract_routes(&file(src)).expect("extract routes");
+        assert!(facts.diagnostics.is_empty());
+
+        let route_ids: Vec<&str> = facts.nodes.iter().map(|n| n.id.as_str()).collect();
+        assert_eq!(
+            route_ids,
+            vec![
+                "route:GET /contact",
+                "route:POST /contact",
+                "route:GET /profile",
+                "route:GET /legacy",
+            ]
+        );
+
+        let get_contact = facts
+            .edges
+            .iter()
+            .find(|e| e.from == "route:GET /contact")
+            .expect("GET contact edge");
+        assert_eq!(
+            get_contact.to,
+            "class:App\\Http\\Controllers\\ContactController"
+        );
+        assert_eq!(get_contact.label.as_deref(), Some("submit"));
+
+        let post_contact = facts
+            .edges
+            .iter()
+            .find(|e| e.from == "route:POST /contact")
+            .expect("POST contact edge");
+        assert_eq!(
+            post_contact.to,
+            "class:App\\Http\\Controllers\\ContactController"
+        );
+        assert_eq!(post_contact.label.as_deref(), Some("submit"));
+
+        let profile = facts
+            .edges
+            .iter()
+            .find(|e| e.from == "route:GET /profile")
+            .expect("profile edge");
+        assert_eq!(profile.to, "class:App\\Http\\Controllers\\UserController");
+        assert_eq!(profile.label.as_deref(), Some("__invoke"));
+
+        let legacy = facts
+            .edges
+            .iter()
+            .find(|e| e.from == "route:GET /legacy")
+            .expect("legacy edge");
+        assert_eq!(legacy.to, "class:App\\Http\\Controllers\\LegacyController");
+        assert_eq!(legacy.label.as_deref(), Some("show"));
+    }
 }
