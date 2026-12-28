@@ -176,6 +176,8 @@ export async function layoutClusteredGraph(
       flowNodes.push({
         id: summary.id,
         type: 'cluster',
+        width,
+        height,
         position: {
           x: laidOutCluster.x ?? 0,
           y: laidOutCluster.y ?? 0,
@@ -200,6 +202,8 @@ export async function layoutClusteredGraph(
           type: 'entity',
           parentId: entity.parent_cluster_id,
           extent: 'parent',
+          width: ENTITY_NODE_WIDTH,
+          height: ENTITY_NODE_HEIGHT,
           position: {
             x: laidOutEntity.x ?? 0,
             y: laidOutEntity.y ?? 0,
@@ -218,6 +222,8 @@ export async function layoutClusteredGraph(
       flowNodes.push({
         id: summary.id,
         type: 'cluster',
+        width: COLLAPSED_CLUSTER_WIDTH,
+        height: COLLAPSED_CLUSTER_HEIGHT,
         position: {
           x: laidOutCluster.x ?? 0,
           y: laidOutCluster.y ?? 0,

@@ -42,7 +42,7 @@ function CanvasInner({ nodes, edges }: CanvasProps) {
       return;
     }
     const frameId = requestAnimationFrame(() => {
-      void fitView({ padding: 0.12, duration: 220 });
+      void fitView({ padding: 0.12 });
     });
     return () => cancelAnimationFrame(frameId);
   }, [fitView, layoutSignature, nodes.length]);

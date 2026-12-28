@@ -10,6 +10,8 @@ import {
 import { Canvas } from './graph/Canvas';
 import { layoutClusteredGraph } from './graph/layout';
 
+const MAX_EXPAND_ALL_NODES = 250;
+
 function formatError(err: unknown): string {
   if (err instanceof Error) {
     return err.message;
@@ -139,6 +141,12 @@ export function App() {
 
   const handleExpandAll = useCallback(() => {
     if (!graphView) {
+      return;
+    }
+    if (graphView.total_node_count > MAX_EXPAND_ALL_NODES) {
+      setError(
+        `This repository has ${graphView.total_node_count} nodes (above the ${MAX_EXPAND_ALL_NODES}-node Expand All safety limit). Expand individual clusters instead.`,
+      );
       return;
     }
     const allClusterIds = graphView.clusters.map((cluster) => cluster.id);
