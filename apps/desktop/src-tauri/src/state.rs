@@ -4,12 +4,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use archlens_core::{ArchGraph, DiagnosticSeverity, ScanDiagnostic};
+pub use archlens_core::{DEFAULT_MAX_DEPTH, DEFAULT_MAX_NODES};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Mutex, RwLock};
 
-pub const DEFAULT_MAX_DEPTH: usize = 3;
 pub const MAX_ALLOWED_DEPTH: usize = 10;
-pub const DEFAULT_MAX_NODES: usize = 100;
 pub const MAX_ALLOWED_NODES: usize = 500;
 
 /// In-memory state for the currently opened repository and its latest scan graph.

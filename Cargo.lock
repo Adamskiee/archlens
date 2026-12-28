@@ -79,6 +79,7 @@ name = "archlens-adapters"
 version = "0.1.0"
 dependencies = [
  "archlens-core",
+ "rusqlite",
  "serde",
  "serde_json",
  "tree-sitter",

@@ -17,6 +17,12 @@ pub use workspace::{
     WorkspaceScanResult,
 };
 
+/// Cache version for Stage 1 extractor and adapter output stored in SQLite metadata.
+///
+/// Bump this whenever adapter extraction or cross-adapter linking semantics change
+/// so cached `file_facts` are invalidated and re-extracted on the next workspace scan.
+pub const EXTRACTOR_CACHE_VERSION: &str = "1";
+
 /// Fatal errors returned when an adapter scan cannot proceed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ScanError {

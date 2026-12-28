@@ -9,7 +9,7 @@ use archlens_core::{
 
 use crate::{
     compute_content_hash, normalize_posix_path, Adapter, CrossAdapterLinker, FileInput,
-    InertiaPageLinker, LaravelAdapter, ScanError, TypeScriptAdapter,
+    InertiaPageLinker, LaravelAdapter, ScanError, TypeScriptAdapter, EXTRACTOR_CACHE_VERSION,
 };
 
 /// Options controlling how [`scan_workspace`] resolves and updates the cached graph.
@@ -110,6 +110,7 @@ pub fn scan_workspace(
     }
 
     let mut store = GraphStore::open(&cache_path)?;
+    let cache_invalidated = store.ensure_extractor_version(EXTRACTOR_CACHE_VERSION)?;
     let mut all_facts: BTreeMap<(String, String), FileFacts> = BTreeMap::new();
     let mut upserted_facts: Vec<FileFacts> = Vec::new();
     let mut removed_owned: Vec<(String, String)> = Vec::new();
@@ -180,6 +181,21 @@ pub fn scan_workspace(
                 removed_owned.push((adapter_name.clone(), cached_path.clone()));
             }
         }
+    }
+
+    if !cache_invalidated && updated_files == 0 && removed_owned.is_empty() {
+        let graph = store.load_graph()?;
+        let mut diagnostics = io_or_extract_diags;
+        diagnostics.extend(store.load_diagnostics()?);
+        return Ok(WorkspaceScanResult {
+            graph,
+            diagnostics,
+            cache_path,
+            from_cache: false,
+            updated_files: 0,
+            removed_files: 0,
+            reused_files,
+        });
     }
 
     let ordered_facts: Vec<FileFacts> = all_facts.into_values().collect();
@@ -363,6 +379,112 @@ mod tests {
                 project.0.join("routes"),
                 project.0.join("src"),
             ]
+        );
+    }
+
+    #[test]
+    fn scan_workspace_skips_sqlite_rewrites_on_noop_scan_and_invalidates_on_version_change() {
+        let dir = TempDir::new("noop-rewrite");
+        dir.write("artisan", "<?php\n");
+        dir.write(
+            "app/Models/Order.php",
+            "<?php\nnamespace App\\Models;\nclass Order {}\n",
+        );
+        let cache = dir.0.join("graph.db");
+
+        let first = scan_workspace(
+            &dir.0,
+            &WorkspaceScanOptions {
+                no_scan: false,
+                force_full: false,
+                cache_path: Some(cache.clone()),
+            },
+        )
+        .expect("initial scan");
+        assert_eq!(first.updated_files, 1);
+
+        // Install a SQLite trigger counter table to detect any writes to nodes/edges/diagnostics.
+        let conn = rusqlite::Connection::open(&cache).expect("open sqlite cache");
+        conn.execute_batch(
+            "CREATE TABLE _write_log (tbl TEXT NOT NULL);
+             CREATE TRIGGER _trg_nodes_del AFTER DELETE ON nodes BEGIN
+                 INSERT INTO _write_log (tbl) VALUES ('nodes');
+             END;
+             CREATE TRIGGER _trg_nodes_ins AFTER INSERT ON nodes BEGIN
+                 INSERT INTO _write_log (tbl) VALUES ('nodes');
+             END;
+             CREATE TRIGGER _trg_edges_del AFTER DELETE ON edges BEGIN
+                 INSERT INTO _write_log (tbl) VALUES ('edges');
+             END;
+             CREATE TRIGGER _trg_edges_ins AFTER INSERT ON edges BEGIN
+                 INSERT INTO _write_log (tbl) VALUES ('edges');
+             END;
+             CREATE TRIGGER _trg_diags_del AFTER DELETE ON diagnostics BEGIN
+                 INSERT INTO _write_log (tbl) VALUES ('diagnostics');
+             END;
+             CREATE TRIGGER _trg_diags_ins AFTER INSERT ON diagnostics BEGIN
+                 INSERT INTO _write_log (tbl) VALUES ('diagnostics');
+             END;",
+        )
+        .expect("install triggers");
+
+        let second = scan_workspace(
+            &dir.0,
+            &WorkspaceScanOptions {
+                no_scan: false,
+                force_full: false,
+                cache_path: Some(cache.clone()),
+            },
+        )
+        .expect("no-op incremental scan");
+        assert_eq!(second.updated_files, 0);
+        assert_eq!(second.removed_files, 0);
+        assert_eq!(second.reused_files, 1);
+        assert_eq!(second.graph.node_count(), first.graph.node_count());
+
+        let write_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM _write_log", [], |row| row.get(0))
+            .expect("query write log");
+        assert_eq!(
+            write_count, 0,
+            "no-op scan must not rewrite nodes, edges, or diagnostics"
+        );
+
+        // Simulate an extractor cache version bump in SQLite metadata.
+        conn.execute(
+            "UPDATE meta SET value = '0-old' WHERE key = 'extractor_version'",
+            [],
+        )
+        .expect("set old extractor_version");
+
+        let third = scan_workspace(
+            &dir.0,
+            &WorkspaceScanOptions {
+                no_scan: false,
+                force_full: false,
+                cache_path: Some(cache.clone()),
+            },
+        )
+        .expect("rescan after extractor version bump");
+        assert_eq!(third.updated_files, 1);
+        assert_eq!(third.reused_files, 0);
+        assert!(third.graph.node("class:App\\Models\\Order").is_some());
+
+        let stored_version: String = conn
+            .query_row(
+                "SELECT value FROM meta WHERE key = 'extractor_version'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("query updated extractor_version");
+        assert_eq!(stored_version, EXTRACTOR_CACHE_VERSION);
+
+        let write_count_after_bump: i64 = conn
+            .query_row("SELECT COUNT(*) FROM _write_log", [], |row| row.get(0))
+            .expect("query write log after bump");
+        assert!(
+            write_count_after_bump > 0,
+            "version bump should trigger cache invalidation and rewrite"
         );
     }
 
