@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { EdgeDetail, NodeDetails, RuntimeSignals } from '../api/tauri';
 import type { DiffStatus } from '../graph/layout';
 import { buildEditorOpenCommand } from '../utils/shell';
@@ -102,6 +102,13 @@ export function NodeInspector({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [copyingContext, setCopyingContext] = useState(false);
+
+  const selectedNodeId = details?.node.id ?? null;
+
+  useEffect(() => {
+    setFeedback(null);
+    setActionError(null);
+  }, [selectedNodeId]);
 
   const handleCopyContext = async () => {
     if (!details) {

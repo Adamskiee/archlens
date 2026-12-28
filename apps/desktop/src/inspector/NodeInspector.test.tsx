@@ -1,5 +1,6 @@
+import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NodeInspector } from './NodeInspector';
 import type { NodeDetails } from '../api/tauri';
 
@@ -82,6 +83,7 @@ describe('NodeInspector', () => {
     expect(html).toContain('transaction');
     expect(html).toContain('row lock');
     expect(html).toContain('laravel.route_key=&quot;uuid&quot;');
+    expect(html).toContain('arch-pill--signal-ext-laravel-route_key');
     expect(html).toContain('Incoming Edges (1)');
     expect(html).toContain('POST /orders');
     expect(html).toContain('Outgoing Edges (1)');
@@ -105,5 +107,154 @@ describe('NodeInspector', () => {
 
     expect(html).toContain('Loading node details...');
     expect(html).toContain('Node lookup failed');
+  });
+
+  describe('feedback reset on node switch', () => {
+    const secondDetails: NodeDetails = {
+      ...sampleDetails,
+      node: {
+        ...sampleDetails.node,
+        id: 'model:Order',
+        label: 'Order',
+        layer: 'model',
+        file: 'app/Models/Order.php',
+        line: 5,
+      },
+      abs_file: '/repo/app/Models/Order.php',
+    };
+
+    function findElement(
+      node: ReactNode,
+      predicate: (el: ReactElement<Record<string, unknown>>) => boolean,
+    ): ReactElement<Record<string, unknown>> | null {
+      if (Array.isArray(node)) {
+        for (const item of node) {
+          const found = findElement(item, predicate);
+          if (found) {
+            return found;
+          }
+        }
+        return null;
+      }
+      if (!isValidElement<Record<string, unknown>>(node)) {
+        return null;
+      }
+      if (predicate(node)) {
+        return node;
+      }
+      return findElement(node.props.children as ReactNode, predicate);
+    }
+
+    beforeEach(() => {
+      vi.resetModules();
+    });
+
+    afterEach(() => {
+      vi.doUnmock('react');
+      vi.restoreAllMocks();
+    });
+
+    it('resets copy feedback and action error when details.node.id changes', async () => {
+      const stateValues: unknown[] = [];
+      let stateCursor = 0;
+      let prevDeps: unknown[] | undefined;
+      let pendingEffects: Array<() => void> = [];
+
+      vi.doMock('react', async () => {
+        const actual = await vi.importActual<typeof import('react')>('react');
+        return {
+          ...actual,
+          useState: <T,>(initial: T) => {
+            const index = stateCursor++;
+            if (!(index in stateValues)) {
+              stateValues[index] = initial;
+            }
+            const setState = (next: T) => {
+              stateValues[index] = next;
+            };
+            return [stateValues[index] as T, setState] as const;
+          },
+          useEffect: (fn: () => void, deps?: unknown[]) => {
+            const changed =
+              !prevDeps ||
+              !deps ||
+              deps.length !== prevDeps.length ||
+              deps.some((dep, i) => !Object.is(dep, prevDeps![i]));
+            prevDeps = deps;
+            if (changed) {
+              pendingEffects.push(fn);
+            }
+          },
+        };
+      });
+
+      const { NodeInspector: HookedInspector } = await import('./NodeInspector');
+
+      const render = (details: NodeDetails, onCopyContext: (id: string) => Promise<void>) => {
+        let dirty = true;
+        let tree: ReactNode = null;
+        while (dirty) {
+          dirty = false;
+          stateCursor = 0;
+          pendingEffects = [];
+          tree = HookedInspector({
+            details,
+            loading: false,
+            error: null,
+            diffStatus: null,
+            onClose: vi.fn(),
+            onSelectNeighbor: vi.fn(),
+            onCopyContext,
+          });
+          if (pendingEffects.length > 0) {
+            for (const effect of pendingEffects) {
+              effect();
+            }
+            dirty = true;
+          }
+        }
+        return tree;
+      };
+
+      const copySuccess = vi.fn().mockResolvedValue(undefined);
+      let tree = render(sampleDetails, copySuccess);
+
+      // Trigger successful copy -> feedback is set.
+      const copyBtn = findElement(
+        tree,
+        (el) => el.type === 'button' && el.props.children === 'Copy Context Packet',
+      );
+      expect(copyBtn).not.toBeNull();
+      (copyBtn!.props.onClick as () => void)();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      // Re-render with the SAME node id -> feedback persists.
+      tree = render(sampleDetails, copySuccess);
+      expect(findElement(tree, (el) => el.props.className === 'arch-inspector-feedback')).not.toBeNull();
+
+      // Switch to a DIFFERENT node id -> feedback resets.
+      tree = render(secondDetails, copySuccess);
+      expect(findElement(tree, (el) => el.props.className === 'arch-inspector-feedback')).toBeNull();
+
+      // Trigger failing copy -> actionError is set.
+      const copyFail = vi.fn().mockRejectedValue(new Error('Clipboard denied'));
+      tree = render(secondDetails, copyFail);
+      const failBtn = findElement(
+        tree,
+        (el) => el.type === 'button' && el.props.children === 'Copy Context Packet',
+      );
+      (failBtn!.props.onClick as () => void)();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      // Re-render with the SAME node id -> actionError persists.
+      tree = render(secondDetails, copyFail);
+      expect(findElement(tree, (el) => el.props.className === 'arch-inspector-error')).not.toBeNull();
+
+      // Switch back to the FIRST node id -> actionError resets.
+      tree = render(sampleDetails, copyFail);
+      expect(findElement(tree, (el) => el.props.className === 'arch-inspector-error')).toBeNull();
+    });
   });
 });

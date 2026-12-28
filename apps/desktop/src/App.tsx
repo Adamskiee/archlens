@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
-import type { Edge, Node } from '@xyflow/react';
 import {
   getClusteredGraph,
   getContextMarkdown,
@@ -13,7 +12,12 @@ import {
   type ProjectSummary,
 } from './api/tauri';
 import { Canvas } from './graph/Canvas';
-import { layoutClusteredGraph, type DiffStatus } from './graph/layout';
+import {
+  applyVisualDecorations,
+  layoutClusteredGraph,
+  type DiffStatus,
+  type GraphLayoutResult,
+} from './graph/layout';
 import { NodeInspector } from './inspector/NodeInspector';
 
 const MAX_EXPAND_ALL_NODES = 250;
@@ -54,7 +58,7 @@ export function App() {
   const [projectSummary, setProjectSummary] = useState<ProjectSummary | null>(null);
   const [graphView, setGraphView] = useState<ClusteredGraphView | null>(null);
   const [expandedClusters, setExpandedClusters] = useState<string[]>([]);
-  const [layoutElements, setLayoutElements] = useState<{ nodes: Node[]; edges: Edge[] }>({
+  const [baseLayoutElements, setBaseLayoutElements] = useState<GraphLayoutResult>({
     nodes: [],
     edges: [],
   });
@@ -311,19 +315,14 @@ export function App() {
 
   useEffect(() => {
     if (!graphView) {
-      setLayoutElements({ nodes: [], edges: [] });
+      setBaseLayoutElements({ nodes: [], edges: [] });
       return;
     }
     let cancelled = false;
-    void layoutClusteredGraph(graphView, {
-      onToggleCluster: handleToggleCluster,
-      filterQuery,
-      diffOverlay: diffEnabled ? diffOverlay : null,
-      selectedNodeId,
-    })
+    void layoutClusteredGraph(graphView)
       .then((elements) => {
         if (!cancelled) {
-          setLayoutElements(elements);
+          setBaseLayoutElements(elements);
         }
       })
       .catch((err) => {
@@ -335,7 +334,25 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [diffEnabled, diffOverlay, filterQuery, graphView, handleToggleCluster, selectedNodeId]);
+  }, [graphView]);
+
+  const layoutElements = useMemo(
+    () =>
+      applyVisualDecorations(baseLayoutElements, {
+        onToggleCluster: handleToggleCluster,
+        filterQuery,
+        diffOverlay: diffEnabled ? diffOverlay : null,
+        selectedNodeId,
+      }),
+    [
+      baseLayoutElements,
+      diffEnabled,
+      diffOverlay,
+      filterQuery,
+      handleToggleCluster,
+      selectedNodeId,
+    ],
+  );
 
   const hasProject = projectSummary !== null;
   const hasClusters = (graphView?.clusters.length ?? 0) > 0;
