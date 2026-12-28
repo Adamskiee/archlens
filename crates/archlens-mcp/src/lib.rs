@@ -330,7 +330,7 @@ impl ArchLensMcp {
     }
 
     async fn load_graph(&self) -> Result<ArchGraph, CallToolResult> {
-        let _guard = self.scan_lock.lock().await;
+        let guard = self.scan_lock.clone().lock_owned().await;
         let project_root = self.config.project_root.clone();
         let options = WorkspaceScanOptions {
             no_scan: self.config.no_scan,
@@ -338,18 +338,22 @@ impl ArchLensMcp {
             cache_path: None,
         };
 
-        let result = tokio::task::spawn_blocking(move || scan_workspace(&project_root, &options))
-            .await
-            .map_err(|err| {
-                let message = format!("scan task failed: {err}");
-                eprintln!("[archlens-mcp] error: {message}");
-                CallToolResult::error(vec![ContentBlock::text(message)])
-            })?
-            .map_err(|err| {
-                let message = format!("failed to scan workspace: {err}");
-                eprintln!("[archlens-mcp] error: {message}");
-                CallToolResult::error(vec![ContentBlock::text(message)])
-            })?;
+        let result = tokio::task::spawn_blocking(move || {
+            // Keep the lock inside the blocking task so request cancellation cannot release it mid-scan.
+            let _guard = guard;
+            scan_workspace(&project_root, &options)
+        })
+        .await
+        .map_err(|err| {
+            let message = format!("scan task failed: {err}");
+            eprintln!("[archlens-mcp] error: {message}");
+            CallToolResult::error(vec![ContentBlock::text(message)])
+        })?
+        .map_err(|err| {
+            let message = format!("failed to scan workspace: {err}");
+            eprintln!("[archlens-mcp] error: {message}");
+            CallToolResult::error(vec![ContentBlock::text(message)])
+        })?;
 
         // Stdout is strictly reserved for MCP JSON-RPC frames.
         emit_diagnostics_to_stderr(&result.diagnostics);
