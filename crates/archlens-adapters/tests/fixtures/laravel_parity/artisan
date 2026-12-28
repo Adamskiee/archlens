@@ -1,0 +1,2 @@
+<?php
+// Minimal artisan stub so both ArchLens scanners detect this fixture as a Laravel project.
