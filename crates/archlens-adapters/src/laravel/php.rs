@@ -93,7 +93,10 @@ struct ExtractState<'a> {
 }
 
 /// Parses PHP source code with `tree-sitter-php` and records syntax errors as warning diagnostics.
-pub(crate) fn parse_php(path: &str, source: &str) -> Result<(Tree, Vec<ScanDiagnostic>), ScanError> {
+pub(crate) fn parse_php(
+    path: &str,
+    source: &str,
+) -> Result<(Tree, Vec<ScanDiagnostic>), ScanError> {
     let mut parser = Parser::new();
     parser
         .set_language(&tree_sitter_php::LANGUAGE_PHP.into())
@@ -103,13 +106,11 @@ pub(crate) fn parse_php(path: &str, source: &str) -> Result<(Tree, Vec<ScanDiagn
             message: format!("failed to load PHP grammar: {err}"),
         })?;
 
-    let tree = parser
-        .parse(source, None)
-        .ok_or_else(|| ScanError::Parse {
-            adapter: ADAPTER_NAME.to_string(),
-            path: path.to_string(),
-            message: "tree-sitter failed to produce a parse tree".to_string(),
-        })?;
+    let tree = parser.parse(source, None).ok_or_else(|| ScanError::Parse {
+        adapter: ADAPTER_NAME.to_string(),
+        path: path.to_string(),
+        message: "tree-sitter failed to produce a parse tree".to_string(),
+    })?;
 
     let mut diagnostics = Vec::new();
     let root = tree.root_node();
@@ -285,10 +286,7 @@ fn collect_namespace_and_imports(
                 let mut use_cursor = child.walk();
                 for sub in child.children(&mut use_cursor) {
                     if sub.kind() == "namespace_name" {
-                        group_prefix = node_text(sub, source)
-                            .trim()
-                            .trim_matches('\\')
-                            .to_string();
+                        group_prefix = node_text(sub, source).trim().trim_matches('\\').to_string();
                     }
                 }
                 if let Some(group) = child.child_by_field_name("body") {
@@ -419,7 +417,9 @@ fn visit_node(state: &mut ExtractState<'_>, node: TsNode<'_>) {
             visit_children(state, node);
             state.anonymous_class_depth -= 1;
         }
-        "class_declaration" | "interface_declaration" | "trait_declaration"
+        "class_declaration"
+        | "interface_declaration"
+        | "trait_declaration"
         | "enum_declaration" => {
             if state.anonymous_class_depth > 0 {
                 visit_children(state, node);
@@ -713,13 +713,12 @@ fn extract_property(state: &mut ExtractState<'_>, prop_node: TsNode<'_>) {
                         .insert("table".to_string(), Value::String(table_name));
                 }
             }
-            "$afterCommit" => {
+            "$afterCommit"
                 if node_text(default_value, state.source)
                     .trim()
-                    .eq_ignore_ascii_case("true")
-                {
-                    ctx.signals.uses_after_commit = true;
-                }
+                    .eq_ignore_ascii_case("true") =>
+            {
+                ctx.signals.uses_after_commit = true;
             }
             _ => {}
         }
@@ -729,8 +728,7 @@ fn extract_property(state: &mut ExtractState<'_>, prop_node: TsNode<'_>) {
 fn extract_route_key(state: &mut ExtractState<'_>, body: TsNode<'_>) {
     if let Some(key) = find_returned_string(body, state.source) {
         if let Some(ctx) = state.class_stack.last_mut() {
-            laravel_ext_mut(&mut ctx.signals)
-                .insert("route_key".to_string(), Value::String(key));
+            laravel_ext_mut(&mut ctx.signals).insert("route_key".to_string(), Value::String(key));
         }
     }
 }
@@ -1123,7 +1121,10 @@ fn push_page_render(state: &mut ExtractState<'_>, target: String, framework: &st
         return;
     };
     let mut metadata = BTreeMap::new();
-    metadata.insert("framework".to_string(), Value::String(framework.to_string()));
+    metadata.insert(
+        "framework".to_string(),
+        Value::String(framework.to_string()),
+    );
     metadata.insert("line".to_string(), Value::Number(line.into()));
     if let Some(ref method) = state.current_method {
         metadata.insert("from_method".to_string(), Value::String(method.clone()));
@@ -1224,9 +1225,7 @@ fn call_arguments(call_node: TsNode<'_>) -> Vec<TsNode<'_>> {
             let named_arg_label = arg.child_by_field_name("name").map(|n| n.id());
             let mut inner = arg.walk();
             let expr = arg.children(&mut inner).find(|c| {
-                c.is_named()
-                    && c.kind() != "reference_modifier"
-                    && Some(c.id()) != named_arg_label
+                c.is_named() && c.kind() != "reference_modifier" && Some(c.id()) != named_arg_label
             });
             if let Some(expr) = expr {
                 out.push(expr);
@@ -1301,7 +1300,10 @@ fn resolve_type_node(
 fn collect_type_names(node: TsNode<'_>, source: &[u8], out: &mut Vec<String>) {
     match node.kind() {
         "name" | "qualified_name" => out.push(node_text(node, source).trim().to_string()),
-        "named_type" | "optional_type" | "union_type" | "intersection_type"
+        "named_type"
+        | "optional_type"
+        | "union_type"
+        | "intersection_type"
         | "disjunctive_normal_form_type" => {
             let mut cursor = node.walk();
             for child in node.children(&mut cursor) {
@@ -1409,8 +1411,14 @@ mod tests {
 
     #[test]
     fn helpers_unquote_strip_and_resolve_fqcn() {
-        assert_eq!(unquote_php_string("'Users/Index'"), Some("Users/Index".into()));
-        assert_eq!(unquote_php_string("\"it\\'s\\nok\""), Some("it\\'s\nok".into()));
+        assert_eq!(
+            unquote_php_string("'Users/Index'"),
+            Some("Users/Index".into())
+        );
+        assert_eq!(
+            unquote_php_string("\"it\\'s\\nok\""),
+            Some("it\\'s\nok".into())
+        );
         assert_eq!(unquote_php_string("'it\\'s'"), Some("it's".into()));
         assert_eq!(unquote_php_string("not_quoted"), None);
 
@@ -1457,8 +1465,14 @@ class GroupController {}
         assert!(diags.is_empty());
         let (ns, imports) = extract_namespace_and_imports(tree.root_node(), code.as_bytes());
         assert_eq!(ns.as_deref(), Some("App\\Http\\Controllers"));
-        assert_eq!(imports.get("User").map(String::as_str), Some("App\\Models\\User"));
-        assert_eq!(imports.get("Article").map(String::as_str), Some("App\\Models\\Post"));
+        assert_eq!(
+            imports.get("User").map(String::as_str),
+            Some("App\\Models\\User")
+        );
+        assert_eq!(
+            imports.get("Article").map(String::as_str),
+            Some("App\\Models\\Post")
+        );
         assert_eq!(
             imports.get("LeaveAction").map(String::as_str),
             Some("App\\Actions\\LeaveAction")
@@ -1504,7 +1518,8 @@ class ItemController
     }
 }
 "#;
-        let facts = extract_php(&file_input("app/Http/Controllers/ItemController.php", code)).unwrap();
+        let facts =
+            extract_php(&file_input("app/Http/Controllers/ItemController.php", code)).unwrap();
         assert!(facts.diagnostics.is_empty());
         assert_eq!(facts.nodes.len(), 1);
         let node = &facts.nodes[0];
@@ -1626,8 +1641,11 @@ class MembershipController
     }
 }
 "#;
-        let facts = extract_php(&file_input("app/Http/Controllers/MembershipController.php", code))
-            .unwrap();
+        let facts = extract_php(&file_input(
+            "app/Http/Controllers/MembershipController.php",
+            code,
+        ))
+        .unwrap();
         let dispatch_methods: BTreeSet<&str> = facts
             .edges
             .iter()

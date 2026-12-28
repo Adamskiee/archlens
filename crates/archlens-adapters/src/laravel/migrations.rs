@@ -237,12 +237,18 @@ fn handle_blueprint_chain(state: &mut MigrationExtractState<'_>, calls: &[ChainC
             let Some(column) = first_string_arg(&first.args, state.source) else {
                 return;
             };
-            let (target, confidence) = resolve_constrained_target(
-                &calls[1..],
-                state.source,
-                || infer_table_from_column(&column),
+            let (target, confidence) =
+                resolve_constrained_target(&calls[1..], state.source, || {
+                    infer_table_from_column(&column)
+                });
+            push_fk_edge(
+                state,
+                &current_table,
+                &target,
+                column,
+                confidence,
+                first.line,
             );
-            push_fk_edge(state, &current_table, &target, column, confidence, first.line);
         }
         "foreignIdFor" => {
             let Some(model_arg) = first.args.first() else {
@@ -265,7 +271,14 @@ fn handle_blueprint_chain(state: &mut MigrationExtractState<'_>, calls: &[ChainC
                 .unwrap_or_else(|| format!("{snake}_id"));
             let (target, confidence) =
                 resolve_constrained_target(&calls[1..], state.source, || pluralize(&snake));
-            push_fk_edge(state, &current_table, &target, column, confidence, first.line);
+            push_fk_edge(
+                state,
+                &current_table,
+                &target,
+                column,
+                confidence,
+                first.line,
+            );
         }
         _ => {}
     }
@@ -351,7 +364,10 @@ fn to_snake_case(input: &str) -> String {
             if i > 0 {
                 let prev = chars[i - 1];
                 let next_is_lower = chars.get(i + 1).is_some_and(|c| c.is_lowercase());
-                if prev.is_lowercase() || prev.is_ascii_digit() || (prev.is_uppercase() && next_is_lower) {
+                if prev.is_lowercase()
+                    || prev.is_ascii_digit()
+                    || (prev.is_uppercase() && next_is_lower)
+                {
                     out.push('_');
                 }
             }
@@ -485,23 +501,85 @@ return new class extends Migration
         let summary: Vec<(&str, &str, Option<&str>, Confidence)> = facts
             .edges
             .iter()
-            .map(|e| (e.from.as_str(), e.to.as_str(), e.label.as_deref(), e.confidence))
+            .map(|e| {
+                (
+                    e.from.as_str(),
+                    e.to.as_str(),
+                    e.label.as_deref(),
+                    e.confidence,
+                )
+            })
             .collect();
 
         assert_eq!(
             summary,
             vec![
-                ("table:orders", "table:customers", Some("customer_id"), Confidence::Detected),
-                ("table:orders", "table:teams", Some("team_id"), Confidence::Detected),
-                ("table:orders", "table:accounts", Some("account_id"), Confidence::Detected),
-                ("table:orders", "table:workspaces", Some("workspace_id"), Confidence::Inferred),
-                ("table:orders", "table:tenants", Some("tenant_uuid"), Confidence::Detected),
-                ("table:orders", "table:regions", Some("region_uuid"), Confidence::Inferred),
-                ("table:orders", "table:batches", Some("batch_ulid"), Confidence::Detected),
-                ("table:orders", "table:jobs", Some("job_ulid"), Confidence::Inferred),
-                ("table:orders", "table:users", Some("user_id"), Confidence::Detected),
-                ("table:orders", "table:order_items", Some("order_item_id"), Confidence::Inferred),
-                ("table:orders", "table:categories", Some("primary_category_id"), Confidence::Detected),
+                (
+                    "table:orders",
+                    "table:customers",
+                    Some("customer_id"),
+                    Confidence::Detected
+                ),
+                (
+                    "table:orders",
+                    "table:teams",
+                    Some("team_id"),
+                    Confidence::Detected
+                ),
+                (
+                    "table:orders",
+                    "table:accounts",
+                    Some("account_id"),
+                    Confidence::Detected
+                ),
+                (
+                    "table:orders",
+                    "table:workspaces",
+                    Some("workspace_id"),
+                    Confidence::Inferred
+                ),
+                (
+                    "table:orders",
+                    "table:tenants",
+                    Some("tenant_uuid"),
+                    Confidence::Detected
+                ),
+                (
+                    "table:orders",
+                    "table:regions",
+                    Some("region_uuid"),
+                    Confidence::Inferred
+                ),
+                (
+                    "table:orders",
+                    "table:batches",
+                    Some("batch_ulid"),
+                    Confidence::Detected
+                ),
+                (
+                    "table:orders",
+                    "table:jobs",
+                    Some("job_ulid"),
+                    Confidence::Inferred
+                ),
+                (
+                    "table:orders",
+                    "table:users",
+                    Some("user_id"),
+                    Confidence::Detected
+                ),
+                (
+                    "table:orders",
+                    "table:order_items",
+                    Some("order_item_id"),
+                    Confidence::Inferred
+                ),
+                (
+                    "table:orders",
+                    "table:categories",
+                    Some("primary_category_id"),
+                    Confidence::Detected
+                ),
             ]
         );
 
@@ -547,7 +625,11 @@ Schema::create('orders', function (Blueprint $table) {
             vec![
                 ("table:orders", "table:users", Some("user_id")),
                 ("table:order_items", "table:products", Some("product_id")),
-                ("table:orders", "table:addresses", Some("billing_address_id")),
+                (
+                    "table:orders",
+                    "table:addresses",
+                    Some("billing_address_id")
+                ),
             ]
         );
     }

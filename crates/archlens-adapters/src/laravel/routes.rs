@@ -12,9 +12,7 @@ use crate::{FileFacts, FileInput, ScanError};
 const ADAPTER_NAME: &str = "laravel";
 const ROUTE_FACADE_FQCN: &str = "Illuminate\\Support\\Facades\\Route";
 
-const HTTP_VERBS: &[&str] = &[
-    "get", "post", "put", "patch", "delete", "options", "any",
-];
+const HTTP_VERBS: &[&str] = &["get", "post", "put", "patch", "delete", "options", "any"];
 
 #[derive(Debug, Clone, Default)]
 struct RouteGroupContext {
@@ -77,9 +75,7 @@ pub(crate) fn extract_routes(file: &FileInput) -> Result<FileFacts, ScanError> {
 
 fn visit_node(state: &mut RouteExtractState<'_>, node: TsNode<'_>) {
     match node.kind() {
-        "member_call_expression"
-        | "nullsafe_member_call_expression"
-        | "scoped_call_expression" => {
+        "member_call_expression" | "nullsafe_member_call_expression" | "scoped_call_expression" => {
             if let Some((root_scope, calls)) = flatten_route_chain(node, state.source) {
                 if is_route_facade(
                     root_scope,
@@ -205,14 +201,13 @@ fn handle_route_chain(state: &mut RouteExtractState<'_>, calls: &[ChainCall<'_>]
 }
 
 fn is_registration_method(lower: &str) -> bool {
-    HTTP_VERBS.contains(&lower)
-        || matches!(lower, "match" | "resource" | "apiresource" | "view")
+    HTTP_VERBS.contains(&lower) || matches!(lower, "match" | "resource" | "apiresource" | "view")
 }
 
 fn find_group_closure<'a>(args: &[TsNode<'a>]) -> Option<TsNode<'a>> {
-    args.iter().copied().find(|arg| {
-        matches!(arg.kind(), "anonymous_function" | "arrow_function")
-    })
+    args.iter()
+        .copied()
+        .find(|arg| matches!(arg.kind(), "anonymous_function" | "arrow_function"))
 }
 
 fn apply_group_modifier(
@@ -254,8 +249,7 @@ fn apply_group_modifier(
         "controller" => {
             if let Some(arg) = call.args.first() {
                 if let Some(raw_class) = strip_class_const(node_text(*arg, state.source)) {
-                    let fqcn =
-                        resolve_fqcn(raw_class, state.namespace.as_deref(), &state.imports);
+                    let fqcn = resolve_fqcn(raw_class, state.namespace.as_deref(), &state.imports);
                     ctx.controller = Some(fqcn);
                 }
             }
@@ -394,7 +388,13 @@ fn emit_resource_routes(
 
     for (method, uri, action) in entries {
         let node_id = push_route_node(state, ctx, method, &uri, line);
-        push_route_action_edge(state, node_id, controller_fqcn.clone(), action.to_string(), line);
+        push_route_action_edge(
+            state,
+            node_id,
+            controller_fqcn.clone(),
+            action.to_string(),
+            line,
+        );
     }
 }
 
@@ -445,13 +445,7 @@ fn push_route_node(
         if !ctx.middleware.is_empty() {
             ext.insert(
                 "middleware".to_string(),
-                Value::Array(
-                    ctx.middleware
-                        .iter()
-                        .cloned()
-                        .map(Value::String)
-                        .collect(),
-                ),
+                Value::Array(ctx.middleware.iter().cloned().map(Value::String).collect()),
             );
         }
         if ctx.scope_bindings {
@@ -521,11 +515,8 @@ fn resolve_controller_action(
     if let Some(action_str) = unquote_php_string(raw_text) {
         if let Some((controller_part, method_part)) = action_str.split_once('@') {
             if !controller_part.is_empty() && !method_part.is_empty() {
-                let fqcn = resolve_fqcn(
-                    controller_part,
-                    state.namespace.as_deref(),
-                    &state.imports,
-                );
+                let fqcn =
+                    resolve_fqcn(controller_part, state.namespace.as_deref(), &state.imports);
                 return Some((fqcn, method_part.to_string()));
             }
         } else if let Some(ref controller_fqcn) = ctx.controller {
@@ -683,7 +674,10 @@ Route::prefix('admin')
             .iter()
             .find(|e| e.from == "route:GET admin.example.com /admin/v1/users")
             .expect("GET edge");
-        assert_eq!(get_edge.to, "class:App\\Http\\Controllers\\Admin\\UserController");
+        assert_eq!(
+            get_edge.to,
+            "class:App\\Http\\Controllers\\Admin\\UserController"
+        );
         assert_eq!(get_edge.kind, EdgeKind::RouteAction);
         assert_eq!(get_edge.label.as_deref(), Some("index"));
 
@@ -698,7 +692,10 @@ Route::prefix('admin')
             .get("laravel")
             .expect("laravel extension on delete");
         assert_eq!(del_ext.get("scope_bindings"), None);
-        assert_eq!(del_ext.get("middleware"), Some(&json!(["auth", "verified"])));
+        assert_eq!(
+            del_ext.get("middleware"),
+            Some(&json!(["auth", "verified"]))
+        );
     }
 
     #[test]
@@ -755,7 +752,10 @@ Route::apiResource('comments', CommentController::class);
             .iter()
             .find(|e| e.from == "route:POST /photos")
             .expect("store edge");
-        assert_eq!(store_edge.to, "class:App\\Http\\Controllers\\PhotoController");
+        assert_eq!(
+            store_edge.to,
+            "class:App\\Http\\Controllers\\PhotoController"
+        );
         assert_eq!(store_edge.label.as_deref(), Some("store"));
     }
 

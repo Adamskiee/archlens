@@ -6,6 +6,7 @@ pub mod laravel;
 pub mod walk;
 
 pub use archlens_core::{ArchGraph, DiagnosticSeverity, FileFacts, LinkRef, ScanDiagnostic};
+pub use laravel::LaravelAdapter;
 
 /// Fatal errors returned when an adapter scan cannot proceed.
 #[derive(Debug, Clone, PartialEq, Eq)]

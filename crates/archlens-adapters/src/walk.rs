@@ -207,8 +207,14 @@ mod tests {
         let temp = TempDir::new("excluded-suffixes");
         temp.write("resources/js/app.ts", "export const x = 1;");
         temp.write("resources/js/types.d.ts", "export type X = string;");
-        temp.write("resources/js/components/Button.tsx", "export function Button() {}");
-        temp.write("resources/js/components/Button.stories.tsx", "export default {};");
+        temp.write(
+            "resources/js/components/Button.tsx",
+            "export function Button() {}",
+        );
+        temp.write(
+            "resources/js/components/Button.stories.tsx",
+            "export default {};",
+        );
 
         let files = walk_files(
             &temp.path,
@@ -220,10 +226,7 @@ mod tests {
 
         assert_eq!(
             files,
-            vec![
-                "resources/js/app.ts",
-                "resources/js/components/Button.tsx",
-            ]
+            vec!["resources/js/app.ts", "resources/js/components/Button.tsx",]
         );
     }
 }
