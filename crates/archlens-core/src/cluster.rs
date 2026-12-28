@@ -219,7 +219,8 @@ impl ArchGraph {
     }
 }
 
-fn cluster_assignment(node: &Node) -> (String, String, ClusterKind) {
+/// Returns the deterministic `(cluster_id, display_label, cluster_kind)` for a node.
+pub fn cluster_assignment(node: &Node) -> (String, String, ClusterKind) {
     if let Some(raw) = node.domain.as_deref() {
         let trimmed = raw.trim();
         if !trimmed.is_empty() {

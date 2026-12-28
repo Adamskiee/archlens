@@ -32,16 +32,29 @@ function getTopLayerEntries(layerCounts: Record<string, number>): Array<[string,
 }
 
 function ClusterNodeComponent({ data }: NodeProps<ClusterFlowNode>) {
-  const { summary, onToggleCluster, dimmed } = data;
+  const { summary, onToggleCluster, dimmed, diffCounts } = data;
   const topLayers = getTopLayerEntries(summary.layer_counts);
   const totalLayers = Object.keys(summary.layer_counts).length;
   const hiddenLayers = Math.max(0, totalLayers - topLayers.length);
   const signalBadges = getSignalBadges(summary.signal_counts);
+  const hasDiff =
+    (diffCounts?.added ?? 0) > 0 ||
+    (diffCounts?.modified ?? 0) > 0 ||
+    (diffCounts?.impacted ?? 0) > 0;
+  const diffTone =
+    (diffCounts?.added ?? 0) > 0
+      ? 'added'
+      : (diffCounts?.modified ?? 0) > 0
+        ? 'modified'
+        : (diffCounts?.impacted ?? 0) > 0
+          ? 'impacted'
+          : null;
 
   const rootClassName = [
     'arch-cluster',
     summary.expanded ? 'arch-cluster--expanded' : 'arch-cluster--collapsed',
     `arch-cluster--kind-${summary.kind}`,
+    diffTone ? `arch-cluster--diff-${diffTone}` : '',
     dimmed ? 'arch-node--dimmed' : '',
   ]
     .filter(Boolean)
@@ -71,8 +84,17 @@ function ClusterNodeComponent({ data }: NodeProps<ClusterFlowNode>) {
           </button>
         </div>
 
-        {(topLayers.length > 0 || signalBadges.length > 0) && (
+        {(topLayers.length > 0 || signalBadges.length > 0 || hasDiff) && (
           <div className="arch-cluster-meta">
+            {(diffCounts?.added ?? 0) > 0 && (
+              <span className="arch-pill arch-pill--diff-added">{`+${diffCounts?.added}`}</span>
+            )}
+            {(diffCounts?.modified ?? 0) > 0 && (
+              <span className="arch-pill arch-pill--diff-modified">{`~${diffCounts?.modified}`}</span>
+            )}
+            {(diffCounts?.impacted ?? 0) > 0 && (
+              <span className="arch-pill arch-pill--diff-impacted">{`!${diffCounts?.impacted}`}</span>
+            )}
             {topLayers.map(([layer, count]) => (
               <span key={layer} className="arch-pill arch-pill--layer">
                 {`${layer}: ${count}`}

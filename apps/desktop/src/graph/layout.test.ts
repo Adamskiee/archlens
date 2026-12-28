@@ -220,4 +220,97 @@ describe('layoutClusteredGraph', () => {
     expect(inferredSingle?.label).toBeUndefined();
     expect(inferredSingle?.style).toEqual({ strokeDasharray: '6 4' });
   });
+
+  it('propagates diff overlay status to entities, clusters, and edges while preserving inferred dashes', async () => {
+    const view: ClusteredGraphView = {
+      clusters: [
+        {
+          id: 'domain:orders',
+          label: 'Orders',
+          kind: 'domain',
+          expanded: true,
+          node_count: 1,
+          layer_counts: { action: 1 },
+          signal_counts: { lifecycle_hook: 0, transaction: 0, row_lock: 0, after_commit: 0 },
+        },
+        {
+          id: 'layer:route',
+          label: 'Routes',
+          kind: 'layer',
+          expanded: false,
+          node_count: 1,
+          layer_counts: { route: 1 },
+          signal_counts: { lifecycle_hook: 0, transaction: 0, row_lock: 0, after_commit: 0 },
+        },
+      ],
+      nodes: [
+        {
+          id: 'action:Pay',
+          label: 'Pay',
+          layer: 'action',
+          parent_cluster_id: 'domain:orders',
+          domain: 'Orders',
+          file: 'app/Actions/Pay.php',
+          line: 10,
+          signals: {
+            has_lifecycle_hook: false,
+            uses_transaction: false,
+            uses_row_lock: false,
+            uses_after_commit: false,
+            extensions: {},
+          },
+        },
+      ],
+      edges: [
+        {
+          id: 'route->pay',
+          from: 'layer:route',
+          to: 'action:Pay',
+          weight: 1,
+          kinds: ['route_action'],
+          confidence: 'inferred',
+        },
+      ],
+      total_node_count: 2,
+      total_edge_count: 1,
+    };
+
+    const result = await layoutClusteredGraph(view, {
+      selectedNodeId: 'action:Pay',
+      diffOverlay: {
+        base_ref: 'main',
+        changed_files: { 'app/Actions/Pay.php': 'modified' },
+        added_node_ids: [],
+        modified_node_ids: ['action:Pay'],
+        impacted_node_ids: ['route:POST /pay'],
+        removed_files: [],
+        summary: {
+          added_nodes: 0,
+          modified_nodes: 1,
+          impacted_nodes: 1,
+          changed_files: 1,
+          removed_files: 0,
+        },
+        cluster_counts: {
+          'domain:orders': { added: 0, modified: 1, impacted: 0 },
+          'layer:route': { added: 0, modified: 0, impacted: 1 },
+        },
+      },
+    });
+
+    const entity = result.nodes.find((n) => n.id === 'action:Pay');
+    expect(entity?.data.diffStatus).toBe('modified');
+    expect(entity?.data.selected).toBe(true);
+
+    const routeCluster = result.nodes.find((n) => n.id === 'layer:route');
+    expect(routeCluster?.data.diffCounts).toEqual({ added: 0, modified: 0, impacted: 1 });
+
+    const edge = result.edges.find((e) => e.id === 'route->pay');
+    expect(edge?.className).toBe('arch-edge--diff-modified');
+    expect(edge?.style).toEqual({
+      strokeDasharray: '6 4',
+      stroke: '#f59e0b',
+      strokeWidth: 2,
+    });
+  });
 });

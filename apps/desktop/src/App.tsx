@@ -3,12 +3,18 @@ import { open } from '@tauri-apps/plugin-dialog';
 import type { Edge, Node } from '@xyflow/react';
 import {
   getClusteredGraph,
+  getContextMarkdown,
+  getGitDiffOverlay,
+  getNodeDetails,
   openProject,
   type ClusteredGraphView,
+  type GitDiffOverlay,
+  type NodeDetails,
   type ProjectSummary,
 } from './api/tauri';
 import { Canvas } from './graph/Canvas';
-import { layoutClusteredGraph } from './graph/layout';
+import { layoutClusteredGraph, type DiffStatus } from './graph/layout';
+import { NodeInspector } from './inspector/NodeInspector';
 
 const MAX_EXPAND_ALL_NODES = 250;
 
@@ -28,6 +34,22 @@ function getPathBasename(path: string): string {
   return parts[parts.length - 1] || path;
 }
 
+function getNodeDiffStatus(overlay: GitDiffOverlay | null, nodeId: string | null): DiffStatus | null {
+  if (!overlay || !nodeId) {
+    return null;
+  }
+  if (overlay.added_node_ids.includes(nodeId)) {
+    return 'added';
+  }
+  if (overlay.modified_node_ids.includes(nodeId)) {
+    return 'modified';
+  }
+  if (overlay.impacted_node_ids.includes(nodeId)) {
+    return 'impacted';
+  }
+  return null;
+}
+
 export function App() {
   const [projectSummary, setProjectSummary] = useState<ProjectSummary | null>(null);
   const [graphView, setGraphView] = useState<ClusteredGraphView | null>(null);
@@ -40,12 +62,60 @@ export function App() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [diffEnabled, setDiffEnabled] = useState(false);
+  const [baseRef, setBaseRef] = useState('main');
+  const [diffOverlay, setDiffOverlay] = useState<GitDiffOverlay | null>(null);
+  const [diffLoading, setDiffLoading] = useState(false);
+
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [nodeDetails, setNodeDetails] = useState<NodeDetails | null>(null);
+  const [detailsLoading, setDetailsLoading] = useState(false);
+  const [detailsError, setDetailsError] = useState<string | null>(null);
+
   const expandedClustersRef = useRef<string[]>([]);
   const requestIdRef = useRef(0);
+  const diffRequestIdRef = useRef(0);
+  const detailsRequestIdRef = useRef(0);
+  const diffEnabledRef = useRef(false);
+  const baseRefRef = useRef('main');
 
   useEffect(() => {
     expandedClustersRef.current = expandedClusters;
   }, [expandedClusters]);
+
+  useEffect(() => {
+    diffEnabledRef.current = diffEnabled;
+  }, [diffEnabled]);
+
+  useEffect(() => {
+    baseRefRef.current = baseRef;
+  }, [baseRef]);
+
+  const fetchDiffOverlay = useCallback(async (requestedRef?: string) => {
+    const requestId = ++diffRequestIdRef.current;
+    setDiffLoading(true);
+    try {
+      const refToUse = (requestedRef ?? baseRefRef.current).trim();
+      const overlay = await getGitDiffOverlay(refToUse || undefined);
+      if (requestId !== diffRequestIdRef.current) {
+        return;
+      }
+      setDiffOverlay(overlay);
+      if (!refToUse && overlay.base_ref) {
+        setBaseRef(overlay.base_ref);
+      }
+    } catch (err) {
+      if (requestId !== diffRequestIdRef.current) {
+        return;
+      }
+      setDiffOverlay(null);
+      setError(formatError(err));
+    } finally {
+      if (requestId === diffRequestIdRef.current) {
+        setDiffLoading(false);
+      }
+    }
+  }, []);
 
   const loadGraphForClusters = useCallback(async (nextExpanded: string[]) => {
     const requestId = ++requestIdRef.current;
@@ -97,6 +167,9 @@ export function App() {
         setExpandedClusters(nextExpanded);
         setProjectSummary(summary);
         setGraphView(view);
+        if (diffEnabledRef.current) {
+          void fetchDiffOverlay();
+        }
       } catch (err) {
         if (requestId !== requestIdRef.current) {
           return;
@@ -108,7 +181,7 @@ export function App() {
         }
       }
     },
-    [],
+    [fetchDiffOverlay],
   );
 
   const handleOpenFolder = useCallback(async () => {
@@ -119,6 +192,9 @@ export function App() {
         return;
       }
       setFilterQuery('');
+      setSelectedNodeId(null);
+      setNodeDetails(null);
+      setDiffOverlay(null);
       await scanAndLoadProject(selectedPath, false, []);
     } catch (err) {
       setError(formatError(err));
@@ -157,6 +233,82 @@ export function App() {
     void loadGraphForClusters([]);
   }, [loadGraphForClusters]);
 
+  const handleToggleDiff = useCallback(() => {
+    const nextEnabled = !diffEnabledRef.current;
+    diffEnabledRef.current = nextEnabled;
+    setDiffEnabled(nextEnabled);
+    if (nextEnabled) {
+      setError(null);
+      void fetchDiffOverlay();
+    } else {
+      diffRequestIdRef.current += 1;
+      setDiffOverlay(null);
+      setDiffLoading(false);
+    }
+  }, [fetchDiffOverlay]);
+
+  const handleApplyDiffRef = useCallback(() => {
+    if (!projectSummary) {
+      return;
+    }
+    diffEnabledRef.current = true;
+    setDiffEnabled(true);
+    setError(null);
+    void fetchDiffOverlay(baseRefRef.current);
+  }, [fetchDiffOverlay, projectSummary]);
+
+  const handleSelectEntity = useCallback((nodeId: string | null) => {
+    setSelectedNodeId(nodeId);
+    if (!nodeId) {
+      detailsRequestIdRef.current += 1;
+      setNodeDetails(null);
+      setDetailsError(null);
+      setDetailsLoading(false);
+    }
+  }, []);
+
+  const handleSelectNeighbor = useCallback(
+    (nodeId: string, clusterId: string) => {
+      if (!expandedClustersRef.current.includes(clusterId)) {
+        const nextExpanded = [...expandedClustersRef.current, clusterId];
+        void loadGraphForClusters(nextExpanded);
+      }
+      setSelectedNodeId(nodeId);
+    },
+    [loadGraphForClusters],
+  );
+
+  const handleCopyContext = useCallback(async (nodeId: string) => {
+    const markdown = await getContextMarkdown([nodeId]);
+    await navigator.clipboard.writeText(markdown);
+  }, []);
+
+  useEffect(() => {
+    if (!selectedNodeId || !projectSummary) {
+      return;
+    }
+    const requestId = ++detailsRequestIdRef.current;
+    setDetailsLoading(true);
+    setDetailsError(null);
+    void getNodeDetails(selectedNodeId)
+      .then((details) => {
+        if (requestId === detailsRequestIdRef.current) {
+          setNodeDetails(details);
+        }
+      })
+      .catch((err) => {
+        if (requestId === detailsRequestIdRef.current) {
+          setNodeDetails(null);
+          setDetailsError(formatError(err));
+        }
+      })
+      .finally(() => {
+        if (requestId === detailsRequestIdRef.current) {
+          setDetailsLoading(false);
+        }
+      });
+  }, [projectSummary, selectedNodeId]);
+
   useEffect(() => {
     if (!graphView) {
       setLayoutElements({ nodes: [], edges: [] });
@@ -166,6 +318,8 @@ export function App() {
     void layoutClusteredGraph(graphView, {
       onToggleCluster: handleToggleCluster,
       filterQuery,
+      diffOverlay: diffEnabled ? diffOverlay : null,
+      selectedNodeId,
     })
       .then((elements) => {
         if (!cancelled) {
@@ -181,13 +335,17 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [filterQuery, graphView, handleToggleCluster]);
+  }, [diffEnabled, diffOverlay, filterQuery, graphView, handleToggleCluster, selectedNodeId]);
 
   const hasProject = projectSummary !== null;
   const hasClusters = (graphView?.clusters.length ?? 0) > 0;
   const projectBasename = useMemo(
     () => (projectSummary ? getPathBasename(projectSummary.project_root) : null),
     [projectSummary],
+  );
+  const selectedDiffStatus = useMemo(
+    () => (diffEnabled ? getNodeDiffStatus(diffOverlay, selectedNodeId) : null),
+    [diffEnabled, diffOverlay, selectedNodeId],
   );
 
   return (
@@ -219,6 +377,42 @@ export function App() {
           >
             Force Rescan
           </button>
+        </div>
+
+        <div className="arch-toolbar-group">
+          <button
+            type="button"
+            className={diffEnabled ? 'arch-btn arch-btn--active' : 'arch-btn'}
+            aria-pressed={diffEnabled}
+            onClick={handleToggleDiff}
+            disabled={!hasProject || loading || diffLoading}
+          >
+            Diff Overlay
+          </button>
+          <input
+            type="text"
+            className="arch-ref-input"
+            aria-label="Base Git ref for diff overlay"
+            placeholder="main"
+            value={baseRef}
+            onChange={(event) => setBaseRef(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                handleApplyDiffRef();
+              }
+            }}
+            disabled={!hasProject || diffLoading}
+          />
+          {diffEnabled && diffOverlay && (
+            <span
+              className="arch-diff-summary"
+              title={`Diff against ${diffOverlay.base_ref}: ${diffOverlay.summary.changed_files} changed files`}
+            >
+              <span className="arch-pill arch-pill--diff-added">{`+${diffOverlay.summary.added_nodes}`}</span>
+              <span className="arch-pill arch-pill--diff-modified">{`~${diffOverlay.summary.modified_nodes}`}</span>
+              <span className="arch-pill arch-pill--diff-impacted">{`!${diffOverlay.summary.impacted_nodes}`}</span>
+            </span>
+          )}
         </div>
 
         <div className="arch-toolbar-group">
@@ -296,7 +490,25 @@ export function App() {
           </section>
         )}
 
-        {hasClusters && <Canvas nodes={layoutElements.nodes} edges={layoutElements.edges} />}
+        {hasClusters && (
+          <Canvas
+            nodes={layoutElements.nodes}
+            edges={layoutElements.edges}
+            onSelectEntity={handleSelectEntity}
+          />
+        )}
+
+        {selectedNodeId && (
+          <NodeInspector
+            details={nodeDetails}
+            loading={detailsLoading}
+            error={detailsError}
+            diffStatus={selectedDiffStatus}
+            onClose={() => handleSelectEntity(null)}
+            onSelectNeighbor={handleSelectNeighbor}
+            onCopyContext={handleCopyContext}
+          />
+        )}
       </main>
 
       <footer className="arch-statusbar">

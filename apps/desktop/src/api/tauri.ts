@@ -93,6 +93,64 @@ export interface ImpactResponse {
   depths: Record<string, ImpactHit[]>;
 }
 
+export type FileChangeStatus = 'added' | 'modified' | 'removed';
+
+export interface DiffBadgeCounts {
+  added: number;
+  modified: number;
+  impacted: number;
+}
+
+export interface GitDiffOverlaySummary {
+  added_nodes: number;
+  modified_nodes: number;
+  impacted_nodes: number;
+  changed_files: number;
+  removed_files: number;
+}
+
+export interface GitDiffOverlay {
+  base_ref: string;
+  changed_files: Record<string, FileChangeStatus>;
+  added_node_ids: string[];
+  modified_node_ids: string[];
+  impacted_node_ids: string[];
+  removed_files: string[];
+  summary: GitDiffOverlaySummary;
+  cluster_counts: Record<string, DiffBadgeCounts>;
+}
+
+export interface EdgeDetail {
+  from: string;
+  to: string;
+  other_id: string;
+  other_label: string;
+  other_layer: string;
+  other_cluster_id: string;
+  kind: string;
+  confidence: Confidence;
+  label: string | null;
+  from_method: string | null;
+  file: string | null;
+  line: number | null;
+}
+
+export interface NodeDetails {
+  node: {
+    id: string;
+    label: string;
+    layer: string;
+    domain: string | null;
+    file: string | null;
+    line: number | null;
+    signals: RuntimeSignals;
+  };
+  parent_cluster_id: string;
+  abs_file: string | null;
+  incoming: EdgeDetail[];
+  outgoing: EdgeDetail[];
+}
+
 /** Opens and scans (or loads cached graph for) a local project directory. */
 export function openProject(
   path: string,
@@ -144,5 +202,23 @@ export function getContextMarkdown(
     targetIds,
     maxDepth,
     maxNodes,
+  });
+}
+
+/** Computes a Git diff architecture overlay against a base ref (or repository default). */
+export function getGitDiffOverlay(
+  baseRef?: string,
+  maxDepth?: number,
+): Promise<GitDiffOverlay> {
+  return invoke<GitDiffOverlay>('get_git_diff_overlay', {
+    baseRef,
+    maxDepth,
+  });
+}
+
+/** Fetches detailed metadata, resolved absolute file path, and sorted edges for a node. */
+export function getNodeDetails(nodeId: string): Promise<NodeDetails> {
+  return invoke<NodeDetails>('get_node_details', {
+    nodeId,
   });
 }

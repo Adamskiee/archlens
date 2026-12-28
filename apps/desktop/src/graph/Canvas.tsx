@@ -23,12 +23,13 @@ const nodeTypes: NodeTypes = {
 export interface CanvasProps {
   nodes: Node[];
   edges: Edge[];
+  onSelectEntity?: (nodeId: string | null) => void;
 }
 
-function CanvasInner({ nodes, edges }: CanvasProps) {
+function CanvasInner({ nodes, edges, onSelectEntity }: CanvasProps) {
   const { fitView } = useReactFlow();
 
-  // Only re-fit viewport when layout geometry changes, not on filter-only dimming.
+  // Only re-fit viewport when layout geometry changes, not on filter, diff, or selection updates.
   const layoutSignature = useMemo(
     () =>
       nodes
@@ -55,6 +56,14 @@ function CanvasInner({ nodes, edges }: CanvasProps) {
       nodesDraggable={false}
       nodesConnectable={false}
       elementsSelectable
+      onNodeClick={(_event, node) => {
+        if (node.type === 'entity') {
+          onSelectEntity?.(node.id);
+        }
+      }}
+      onPaneClick={() => {
+        onSelectEntity?.(null);
+      }}
       colorMode="dark"
       minZoom={0.15}
       maxZoom={2}
@@ -74,11 +83,11 @@ function CanvasInner({ nodes, edges }: CanvasProps) {
   );
 }
 
-export function Canvas({ nodes, edges }: CanvasProps) {
+export function Canvas({ nodes, edges, onSelectEntity }: CanvasProps) {
   return (
     <div className="arch-canvas">
       <ReactFlowProvider>
-        <CanvasInner nodes={nodes} edges={edges} />
+        <CanvasInner nodes={nodes} edges={edges} onSelectEntity={onSelectEntity} />
       </ReactFlowProvider>
     </div>
   );

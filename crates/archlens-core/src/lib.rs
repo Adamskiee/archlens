@@ -6,7 +6,8 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 pub mod cluster;
 pub use cluster::{
-    ClusterKind, ClusterSummary, ClusteredEdge, ClusteredGraphView, ClusteredNode, SignalCounts,
+    cluster_assignment, ClusterKind, ClusterSummary, ClusteredEdge, ClusteredGraphView,
+    ClusteredNode, SignalCounts,
 };
 pub mod diff;
 pub use diff::{
@@ -15,6 +16,12 @@ pub use diff::{
 };
 pub mod facts;
 pub use facts::{DiagnosticSeverity, FileFacts, LinkRef, ScanDiagnostic};
+pub mod git_diff;
+pub use git_diff::{
+    collect_git_changed_files, compute_git_diff_overlay_for_repo, normalize_posix_rel_path,
+    parse_git_name_status_z, resolve_default_base_ref, validate_git_ref, FileChangeStatus,
+    GitDiffError, GitDiffOverlay, GitDiffOverlaySummary,
+};
 pub mod store;
 pub use store::{default_cache_path, GraphStore, IncrementalUpdate, StoreError};
 
