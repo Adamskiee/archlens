@@ -44,6 +44,88 @@ pub fn walk_files(
     Ok(found.into_iter().collect())
 }
 
+/// Returns `true` if any file matching `extensions` (and not `excluded_suffixes`) exists under `subdirs`.
+pub(crate) fn has_matching_file(
+    root: &Path,
+    subdirs: &[&str],
+    extensions: &[&str],
+    excluded_suffixes: &[&str],
+) -> bool {
+    for subdir in subdirs {
+        let start = if subdir.is_empty() || *subdir == "." {
+            root.to_path_buf()
+        } else {
+            root.join(subdir)
+        };
+        let is_safe_dir = if subdir.is_empty() || *subdir == "." {
+            start.is_dir()
+        } else {
+            fs::symlink_metadata(&start)
+                .map(|meta| meta.file_type().is_dir())
+                .unwrap_or(false)
+        };
+        if !is_safe_dir {
+            continue;
+        }
+        if dir_has_matching_file(root, &start, extensions, excluded_suffixes) {
+            return true;
+        }
+    }
+    false
+}
+
+fn dir_has_matching_file(
+    root: &Path,
+    dir: &Path,
+    extensions: &[&str],
+    excluded_suffixes: &[&str],
+) -> bool {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if file_type.is_symlink() {
+            continue;
+        }
+        let path = entry.path();
+        let rel = path.strip_prefix(root).unwrap_or(&path);
+        let rel_posix = rel.to_string_lossy().replace('\\', "/");
+
+        if file_type.is_dir() {
+            if !should_skip_dir(&rel_posix)
+                && dir_has_matching_file(root, &path, extensions, excluded_suffixes)
+            {
+                return true;
+            }
+            continue;
+        }
+        if !file_type.is_file() {
+            continue;
+        }
+        if excluded_suffixes
+            .iter()
+            .any(|suffix| rel_posix.ends_with(suffix))
+        {
+            continue;
+        }
+        let matches_ext = path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| {
+                extensions
+                    .iter()
+                    .any(|wanted| ext.eq_ignore_ascii_case(wanted))
+            });
+        if matches_ext {
+            return true;
+        }
+    }
+    false
+}
+
 fn should_skip_dir(rel_posix: &str) -> bool {
     SKIP_DIRS.iter().any(|skip| {
         rel_posix == *skip

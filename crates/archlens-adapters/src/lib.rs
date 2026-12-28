@@ -2,6 +2,7 @@ use std::fmt;
 use std::fs;
 use std::path::Path;
 
+pub mod config;
 pub mod diff;
 pub mod laravel;
 pub mod linkers;
@@ -10,6 +11,9 @@ pub mod walk;
 pub mod workspace;
 
 pub use archlens_core::{ArchGraph, DiagnosticSeverity, FileFacts, LinkRef, ScanDiagnostic};
+pub use config::{
+    evaluate_boundaries, load_config, ArchLensConfig, BoundaryRule, DomainRule, ScanConfig,
+};
 pub use diff::{diff_workspace_against_ref, WorkspaceDiffError, WorkspaceDiffResult};
 pub use laravel::LaravelAdapter;
 pub use linkers::InertiaPageLinker;

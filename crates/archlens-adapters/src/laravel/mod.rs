@@ -18,7 +18,21 @@ impl Adapter for LaravelAdapter {
     }
 
     fn supports(&self, project_root: &Path) -> bool {
-        project_root.join("artisan").is_file() || project_root.join("composer.json").is_file()
+        if project_root.join("artisan").is_file() {
+            return true;
+        }
+        let Ok(raw) = std::fs::read_to_string(project_root.join("composer.json")) else {
+            return false;
+        };
+        let Ok(json) = serde_json::from_str::<serde_json::Value>(&raw) else {
+            return false;
+        };
+        let requires_laravel = |section: &str| {
+            json.get(section)
+                .and_then(serde_json::Value::as_object)
+                .is_some_and(|map| map.contains_key("laravel/framework"))
+        };
+        requires_laravel("require") || requires_laravel("require-dev")
     }
 
     fn watch_paths(&self) -> &'static [&'static str] {
@@ -129,7 +143,7 @@ Route::get('/broken', [BrokenRouteController::class, 'index']);
     }
 
     #[test]
-    fn supports_returns_false_for_empty_dir_and_true_for_non_laravel_composer_json() {
+    fn supports_requires_artisan_or_laravel_framework_dependency() {
         let base =
             std::env::temp_dir().join(format!("archlens-laravel-supports-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
@@ -137,13 +151,25 @@ Route::get('/broken', [BrokenRouteController::class, 'index']);
 
         assert!(!LaravelAdapter.supports(&base));
 
-        // Current behavior: any composer.json triggers LaravelAdapter::supports()
-        // even when it does not require laravel/framework or have an artisan file.
+        // Plain PHP composer.json without laravel/framework must return false.
         std::fs::write(
             base.join("composer.json"),
             r#"{"name":"vendor/plain-php","require":{"php":"^8.2"}}"#,
         )
-        .expect("write composer.json");
+        .expect("write plain composer.json");
+        assert!(!LaravelAdapter.supports(&base));
+
+        // composer.json requiring laravel/framework must return true.
+        std::fs::write(
+            base.join("composer.json"),
+            r#"{"name":"vendor/laravel-app","require":{"laravel/framework":"^11.0"}}"#,
+        )
+        .expect("write laravel composer.json");
+        assert!(LaravelAdapter.supports(&base));
+
+        // artisan file alone must return true.
+        std::fs::remove_file(base.join("composer.json")).expect("remove composer.json");
+        std::fs::write(base.join("artisan"), "<?php\n").expect("write artisan");
         assert!(LaravelAdapter.supports(&base));
 
         let _ = std::fs::remove_dir_all(&base);

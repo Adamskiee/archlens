@@ -347,4 +347,44 @@ const url = route(/* named */ 'users.show');
         assert_eq!(refs[1].kind, "frontend_route_ref");
         assert_eq!(refs[1].target, "users.show");
     }
+
+    #[test]
+    fn extracts_barrel_reexports_named_star_and_type() {
+        let source = r#"
+export { Foo } from './foo';
+export * from './bar';
+export * as ns from './ns';
+export type { Baz } from './baz';
+"#;
+        let (refs, diags) = extract_script(
+            "src/components/index.ts",
+            source,
+            "module:src/components/index.ts",
+            TsDialect::TypeScript,
+            0,
+        )
+        .expect("extract succeeds");
+
+        assert!(diags.is_empty());
+        let imports: Vec<(&str, u64)> = refs
+            .iter()
+            .filter(|r| r.kind == "ts_import")
+            .map(|r| {
+                (
+                    r.target.as_str(),
+                    r.metadata.get("line").and_then(Value::as_u64).unwrap_or(0),
+                )
+            })
+            .collect();
+
+        assert_eq!(
+            imports,
+            vec![
+                ("./foo", 2),
+                ("./bar", 3),
+                ("./ns", 4),
+                ("./baz", 5),
+            ]
+        );
+    }
 }

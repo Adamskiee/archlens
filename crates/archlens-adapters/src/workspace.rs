@@ -7,6 +7,8 @@ use archlens_core::{
     ScanDiagnostic,
 };
 
+use crate::config::{apply_domain_rules, evaluate_boundaries, is_excluded, load_config};
+use crate::walk::walk_files;
 use crate::{
     compute_content_hash, normalize_posix_path, Adapter, CrossAdapterLinker, FileInput,
     InertiaPageLinker, LaravelAdapter, ScanError, TypeScriptAdapter, EXTRACTOR_CACHE_VERSION,
@@ -57,10 +59,35 @@ pub fn watch_paths(project_root: &Path) -> Vec<PathBuf> {
             }
         }
     }
+    if let Ok(config) = load_config(project_root) {
+        for rel in config.scan.include {
+            let candidate = project_root.join(rel);
+            if candidate.exists() {
+                seen.insert(candidate);
+            }
+        }
+    }
     if seen.is_empty() {
         seen.insert(project_root.to_path_buf());
     }
     seen.into_iter().collect()
+}
+
+fn discover_extra_include_files(
+    adapter_name: &str,
+    project_root: &Path,
+    includes: &[String],
+) -> Result<Vec<String>, ScanError> {
+    if includes.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (extensions, excluded_suffixes): (&[&str], &[&str]) = match adapter_name {
+        "laravel" => (&["php"], &[]),
+        "typescript" => (&["ts", "tsx", "js", "jsx", "vue"], &[".d.ts"]),
+        _ => return Ok(Vec::new()),
+    };
+    let subdirs: Vec<&str> = includes.iter().map(String::as_str).collect();
+    walk_files(project_root, &subdirs, extensions, excluded_suffixes)
 }
 
 /// Scans `project_root` incrementally using the SQLite [`GraphStore`] cache,
@@ -109,6 +136,8 @@ pub fn scan_workspace(
         });
     }
 
+    let config = load_config(project_root)?;
+
     let mut store = GraphStore::open(&cache_path)?;
     let cache_invalidated = store.ensure_extractor_version(EXTRACTOR_CACHE_VERSION)?;
     let mut all_facts: BTreeMap<(String, String), FileFacts> = BTreeMap::new();
@@ -121,11 +150,21 @@ pub fn scan_workspace(
     for adapter in &active {
         let adapter_name = adapter.name().to_string();
         let cached_hashes = store.list_cached_hashes(&adapter_name)?;
-        let discovered = adapter.discover_files(project_root)?;
+        let mut discovered: BTreeSet<String> = adapter
+            .discover_files(project_root)?
+            .into_iter()
+            .map(|p| normalize_posix_path(&p))
+            .collect();
+        for extra in discover_extra_include_files(&adapter_name, project_root, &config.scan.include)?
+        {
+            discovered.insert(normalize_posix_path(&extra));
+        }
         let mut seen_paths: BTreeSet<String> = BTreeSet::new();
 
-        for raw_path in discovered {
-            let rel_path = normalize_posix_path(&raw_path);
+        for rel_path in discovered {
+            if is_excluded(&rel_path, &config.scan.exclude) {
+                continue;
+            }
             seen_paths.insert(rel_path.clone());
             let full_path = project_root.join(&rel_path);
 
@@ -183,7 +222,22 @@ pub fn scan_workspace(
         }
     }
 
-    if !cache_invalidated && updated_files == 0 && removed_owned.is_empty() {
+    // Evict cached facts from adapters that no longer match this project root
+    // (for example, after deleting the last frontend file when no package.json exists).
+    let active_names: BTreeSet<&str> = active.iter().map(|a| a.name()).collect();
+    for adapter in &adapters {
+        let adapter_name = adapter.name();
+        if active_names.contains(adapter_name) {
+            continue;
+        }
+        let stale_hashes = store.list_cached_hashes(adapter_name)?;
+        for cached_path in stale_hashes.keys() {
+            removed_owned.push((adapter_name.to_string(), cached_path.clone()));
+        }
+    }
+
+    let has_post_rules = !config.domains.is_empty() || !config.boundaries.is_empty();
+    if !cache_invalidated && updated_files == 0 && removed_owned.is_empty() && !has_post_rules {
         let graph = store.load_graph()?;
         let mut diagnostics = io_or_extract_diags;
         diagnostics.extend(store.load_diagnostics()?);
@@ -198,7 +252,13 @@ pub fn scan_workspace(
         });
     }
 
-    let ordered_facts: Vec<FileFacts> = all_facts.into_values().collect();
+    let mut ordered_facts: Vec<FileFacts> = all_facts.into_values().collect();
+    if !config.domains.is_empty() {
+        for fact in &mut ordered_facts {
+            apply_domain_rules(&mut fact.nodes, &config.domains);
+        }
+    }
+
     let mut diagnostics: Vec<ScanDiagnostic> = io_or_extract_diags;
     for fact in &ordered_facts {
         diagnostics.extend(fact.diagnostics.clone());
@@ -212,6 +272,7 @@ pub fn scan_workspace(
     for linker in &linkers {
         diagnostics.extend(linker.link(&ordered_facts, &mut graph));
     }
+    diagnostics.extend(evaluate_boundaries(&graph, &config.boundaries));
 
     let removed_refs: Vec<(&str, &str)> = removed_owned
         .iter()
@@ -546,5 +607,88 @@ mod tests {
             .graph
             .node("class:App\\Models\\Invoice")
             .is_none());
+    }
+
+    #[test]
+    fn scan_workspace_applies_archlens_toml_include_exclude_domains_and_boundaries() {
+        let dir = TempDir::new("archlens-toml");
+        dir.write("artisan", "<?php\n");
+        dir.write(
+            "archlens.toml",
+            r#"
+[scan]
+include = ["modules"]
+exclude = ["app/Legacy/**"]
+
+[[domains]]
+prefix = "modules/Billing/"
+name = "Billing"
+
+[[domains]]
+prefix = "app/Models/"
+name = "Core"
+
+[[boundaries]]
+name = "billing-no-core"
+from = "domain:billing"
+to = "domain:core"
+"#,
+        );
+        dir.write(
+            "app/Models/User.php",
+            "<?php\nnamespace App\\Models;\nclass User {}\n",
+        );
+        dir.write(
+            "app/Legacy/OldModel.php",
+            "<?php\nnamespace App\\Legacy;\nclass OldModel {}\n",
+        );
+        dir.write(
+            "modules/Billing/InvoiceController.php",
+            r#"<?php
+namespace Modules\Billing;
+use App\Models\User;
+class InvoiceController {
+    public function show(User $user): void {}
+}
+"#,
+        );
+
+        let cache = dir.0.join("graph.db");
+        let result = scan_workspace(
+            &dir.0,
+            &WorkspaceScanOptions {
+                no_scan: false,
+                force_full: false,
+                cache_path: Some(cache),
+            },
+        )
+        .expect("scan with archlens.toml");
+
+        // Legacy file excluded.
+        assert!(result.graph.node("class:App\\Legacy\\OldModel").is_none());
+
+        // Extra included file discovered and domain overridden.
+        let invoice = result
+            .graph
+            .node("class:Modules\\Billing\\InvoiceController")
+            .expect("included billing controller");
+        assert_eq!(invoice.domain.as_deref(), Some("Billing"));
+
+        let user = result
+            .graph
+            .node("class:App\\Models\\User")
+            .expect("user model");
+        assert_eq!(user.domain.as_deref(), Some("Core"));
+
+        // Boundary diagnostic emitted.
+        assert!(
+            result.diagnostics.iter().any(|d| {
+                d.adapter == "config"
+                    && d.severity == DiagnosticSeverity::Warning
+                    && d.message.contains("billing-no-core")
+            }),
+            "expected boundary warning, got: {:?}",
+            result.diagnostics
+        );
     }
 }

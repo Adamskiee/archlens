@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::fs;
 use std::path::Path;
 
 use archlens_core::{
@@ -6,7 +7,7 @@ use archlens_core::{
 };
 use serde_json::Value;
 
-use crate::walk::walk_files;
+use crate::walk::{has_matching_file, walk_files};
 use crate::{Adapter, FileFacts, FileInput, ScanError};
 
 use self::extract::{extract_script, TsDialect};
@@ -15,7 +16,7 @@ pub(crate) mod extract;
 
 pub(crate) const ADAPTER_NAME: &str = "typescript";
 
-const WATCH_PATHS: &[&str] = &["resources/js", "src", "pages"];
+const WATCH_PATHS: &[&str] = &["resources/js", "src", "pages", "app"];
 const EXTENSIONS: &[&str] = &["ts", "tsx", "js", "jsx", "vue"];
 const EXCLUDED_SUFFIXES: &[&str] = &[".d.ts"];
 const PAGE_ROOTS: &[&str] = &["resources/js/pages/", "src/pages/", "pages/"];
@@ -52,8 +53,7 @@ impl Adapter for TypeScriptAdapter {
     fn supports(&self, project_root: &Path) -> bool {
         project_root.join("package.json").is_file()
             || project_root.join("tsconfig.json").is_file()
-            || project_root.join("resources/js").is_dir()
-            || project_root.join("src").is_dir()
+            || has_matching_file(project_root, WATCH_PATHS, EXTENSIONS, EXCLUDED_SUFFIXES)
     }
 
     fn watch_paths(&self) -> &'static [&'static str] {
@@ -64,7 +64,7 @@ impl Adapter for TypeScriptAdapter {
         walk_files(project_root, WATCH_PATHS, EXTENSIONS, EXCLUDED_SUFFIXES)
     }
 
-    fn extract_file(&self, _project_root: &Path, file: &FileInput) -> Result<FileFacts, ScanError> {
+    fn extract_file(&self, project_root: &Path, file: &FileInput) -> Result<FileFacts, ScanError> {
         let ext = file_extension(&file.path);
         let (node_id, layer, label, domain) = classify_file(&file.path, &ext);
 
@@ -104,6 +104,24 @@ impl Adapter for TypeScriptAdapter {
             diagnostics.extend(diags);
         }
 
+        if let Some(tsconfig) = load_tsconfig_aliases(project_root) {
+            for link_ref in &mut link_refs {
+                if link_ref.kind != "ts_import"
+                    || link_ref.target.starts_with("./")
+                    || link_ref.target.starts_with("../")
+                {
+                    continue;
+                }
+                let candidates = tsconfig.resolve_candidates(&link_ref.target);
+                if !candidates.is_empty() {
+                    link_ref.metadata.insert(
+                        "tsconfig_candidates".to_string(),
+                        Value::Array(candidates.into_iter().map(Value::String).collect()),
+                    );
+                }
+            }
+        }
+
         Ok(FileFacts {
             adapter: ADAPTER_NAME.to_string(),
             path: file.path.clone(),
@@ -141,9 +159,23 @@ impl Adapter for TypeScriptAdapter {
                 if link_ref.kind != "ts_import" {
                     continue;
                 }
-                let Some(target_id) =
-                    resolve_import_target(&fact.path, &link_ref.target, &nodes_by_path)
-                else {
+                let tsconfig_candidates: Vec<String> = link_ref
+                    .metadata
+                    .get("tsconfig_candidates")
+                    .and_then(Value::as_array)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let Some(target_id) = resolve_import_target(
+                    &fact.path,
+                    &link_ref.target,
+                    &tsconfig_candidates,
+                    &nodes_by_path,
+                ) else {
                     continue;
                 };
                 if target_id == link_ref.from_node_id {
@@ -326,12 +358,203 @@ fn classify_file(rel_posix: &str, ext: &str) -> (String, Layer, String, Option<S
     }
 }
 
+#[derive(Debug, Default)]
+struct TsConfigAliases {
+    base_url: Option<String>,
+    paths: Vec<(String, Vec<String>)>,
+}
+
+impl TsConfigAliases {
+    fn resolve_candidates(&self, specifier: &str) -> Vec<String> {
+        let mut candidates = Vec::new();
+        let base_prefix = self
+            .base_url
+            .as_deref()
+            .and_then(normalize_posix_relative)
+            .unwrap_or_default();
+
+        let join_base = |target: &str| -> Option<String> {
+            let joined = if base_prefix.is_empty() {
+                target.to_string()
+            } else {
+                format!("{base_prefix}/{target}")
+            };
+            normalize_posix_relative(&joined)
+        };
+
+        for (pattern, targets) in &self.paths {
+            if let Some((pat_prefix, pat_suffix)) = pattern.split_once('*') {
+                if let Some(rest) = specifier
+                    .strip_prefix(pat_prefix)
+                    .and_then(|s| s.strip_suffix(pat_suffix))
+                {
+                    for target in targets {
+                        let replaced = target.replace('*', rest);
+                        if let Some(norm) = join_base(&replaced) {
+                            candidates.push(norm);
+                        }
+                    }
+                }
+            } else if specifier == pattern {
+                for target in targets {
+                    if let Some(norm) = join_base(target) {
+                        candidates.push(norm);
+                    }
+                }
+            }
+        }
+
+        if candidates.is_empty() && self.base_url.is_some() {
+            if let Some(norm) = join_base(specifier) {
+                candidates.push(norm);
+            }
+        }
+
+        candidates
+    }
+}
+
+fn load_tsconfig_aliases(project_root: &Path) -> Option<TsConfigAliases> {
+    let raw = fs::read_to_string(project_root.join("tsconfig.json")).ok()?;
+    parse_tsconfig_aliases(&raw)
+}
+
+fn parse_tsconfig_aliases(raw: &str) -> Option<TsConfigAliases> {
+    let cleaned = strip_jsonc(raw);
+    let json: Value = serde_json::from_str(&cleaned).ok()?;
+    let compiler_options = json.get("compilerOptions")?.as_object()?;
+
+    let base_url = compiler_options
+        .get("baseUrl")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+
+    let mut paths = Vec::new();
+    if let Some(paths_obj) = compiler_options.get("paths").and_then(Value::as_object) {
+        for (pattern, value) in paths_obj {
+            if let Some(arr) = value.as_array() {
+                let targets: Vec<String> = arr
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect();
+                if !targets.is_empty() {
+                    paths.push((pattern.clone(), targets));
+                }
+            }
+        }
+    }
+
+    if base_url.is_none() && paths.is_empty() {
+        return None;
+    }
+
+    Some(TsConfigAliases { base_url, paths })
+}
+
+/// Strips `//` line comments, `/* */` block comments, and trailing commas outside string literals.
+fn strip_jsonc(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut no_comments = String::with_capacity(input.len());
+    let mut i = 0usize;
+    let mut in_string = false;
+    let mut escape = false;
+
+    while i < bytes.len() {
+        let ch = bytes[i];
+        if in_string {
+            no_comments.push(ch as char);
+            if escape {
+                escape = false;
+            } else if ch == b'\\' {
+                escape = true;
+            } else if ch == b'"' {
+                in_string = false;
+            }
+            i += 1;
+            continue;
+        }
+        if ch == b'"' {
+            in_string = true;
+            no_comments.push('"');
+            i += 1;
+            continue;
+        }
+        if ch == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+            i += 2;
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if ch == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'*' {
+            i += 2;
+            while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                if bytes[i] == b'\n' {
+                    no_comments.push('\n');
+                }
+                i += 1;
+            }
+            i = (i + 2).min(bytes.len());
+            continue;
+        }
+        // Preserve multi-byte UTF-8 characters properly.
+        let ch_str = &input[i..];
+        let c = ch_str.chars().next().expect("valid utf8 boundary");
+        no_comments.push(c);
+        i += c.len_utf8();
+    }
+
+    let chars: Vec<char> = no_comments.chars().collect();
+    let mut out = String::with_capacity(no_comments.len());
+    let mut j = 0usize;
+    let mut in_str = false;
+    let mut esc = false;
+
+    while j < chars.len() {
+        let c = chars[j];
+        if in_str {
+            out.push(c);
+            if esc {
+                esc = false;
+            } else if c == '\\' {
+                esc = true;
+            } else if c == '"' {
+                in_str = false;
+            }
+            j += 1;
+            continue;
+        }
+        if c == '"' {
+            in_str = true;
+            out.push(c);
+            j += 1;
+            continue;
+        }
+        if c == ',' {
+            let mut k = j + 1;
+            while k < chars.len() && chars[k].is_whitespace() {
+                k += 1;
+            }
+            if k < chars.len() && matches!(chars[k], '}' | ']') {
+                j += 1;
+                continue;
+            }
+        }
+        out.push(c);
+        j += 1;
+    }
+
+    out
+}
+
 fn resolve_import_target<'a>(
     from_path: &str,
     specifier: &str,
+    tsconfig_candidates: &[String],
     nodes_by_path: &BTreeMap<&'a str, &'a str>,
 ) -> Option<&'a str> {
-    let candidates = if specifier.starts_with("./") || specifier.starts_with("../") {
+    let mut candidates = if specifier.starts_with("./") || specifier.starts_with("../") {
         let dir = from_path.rsplit_once('/').map_or("", |(parent, _)| parent);
         let joined = if dir.is_empty() {
             specifier.to_string()
@@ -340,14 +563,24 @@ fn resolve_import_target<'a>(
         };
         normalize_posix_relative(&joined).into_iter().collect()
     } else {
-        let rest = specifier.strip_prefix("@/")?;
-        ALIAS_ROOTS
-            .iter()
-            .filter_map(|root| normalize_posix_relative(&format!("{root}{rest}")))
-            .collect::<Vec<String>>()
+        let mut cands: Vec<String> = tsconfig_candidates.to_vec();
+        if let Some(rest) = specifier.strip_prefix("@/") {
+            for root in ALIAS_ROOTS {
+                if let Some(norm) = normalize_posix_relative(&format!("{root}{rest}")) {
+                    if !cands.contains(&norm) {
+                        cands.push(norm);
+                    }
+                }
+            }
+        }
+        cands
     };
 
-    for base in candidates {
+    if candidates.is_empty() {
+        return None;
+    }
+
+    for base in candidates.drain(..) {
         if let Some(id) = nodes_by_path.get(base.as_str()) {
             return Some(id);
         }
@@ -483,7 +716,7 @@ import { missing } from './DoesNotExist';
     }
 
     #[test]
-    fn supports_returns_false_for_empty_dir_and_true_for_empty_src_dir() {
+    fn supports_requires_manifest_or_real_frontend_source_files() {
         let base =
             std::env::temp_dir().join(format!("archlens-ts-supports-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
@@ -491,11 +724,70 @@ import { missing } from './DoesNotExist';
 
         assert!(!TypeScriptAdapter.supports(&base));
 
-        // Current behavior: an empty src/ directory with no JS/TS files triggers
-        // TypeScriptAdapter::supports().
+        // Rust/Go-like src/ directory without TS/JS/Vue files must return false.
         std::fs::create_dir_all(base.join("src")).expect("create src dir");
+        std::fs::write(base.join("src/main.rs"), "fn main() {}\n").expect("write main.rs");
+        assert!(!TypeScriptAdapter.supports(&base));
+
+        // Declaration files alone must not trigger TypeScriptAdapter.
+        std::fs::write(base.join("src/types.d.ts"), "export type Id = string;\n")
+            .expect("write d.ts");
+        assert!(!TypeScriptAdapter.supports(&base));
+
+        // A real .ts file inside src/ triggers support.
+        std::fs::write(base.join("src/index.ts"), "export const ok = true;\n").expect("write ts");
         assert!(TypeScriptAdapter.supports(&base));
 
+        // Next.js app/ directory with a .tsx file triggers support.
+        let next_dir = base.join("next-only");
+        std::fs::create_dir_all(next_dir.join("app")).expect("create next app dir");
+        std::fs::write(
+            next_dir.join("app/page.tsx"),
+            "export default function Page() { return null; }\n",
+        )
+        .expect("write page.tsx");
+        assert!(TypeScriptAdapter.supports(&next_dir));
+
+        // package.json or tsconfig.json alone triggers support.
+        let pkg_dir = base.join("pkg-only");
+        std::fs::create_dir_all(&pkg_dir).expect("create pkg dir");
+        std::fs::write(pkg_dir.join("package.json"), "{}\n").expect("write package.json");
+        assert!(TypeScriptAdapter.supports(&pkg_dir));
+
+        let ts_cfg_dir = base.join("tsconfig-only");
+        std::fs::create_dir_all(&ts_cfg_dir).expect("create tsconfig dir");
+        std::fs::write(ts_cfg_dir.join("tsconfig.json"), "{}\n").expect("write tsconfig.json");
+        assert!(TypeScriptAdapter.supports(&ts_cfg_dir));
+
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn parses_jsonc_tsconfig_with_comments_and_trailing_commas() {
+        let raw = r#"{
+  // Base compiler configuration
+  "compilerOptions": {
+    "baseUrl": "./src", /* inline comment */
+    "paths": {
+      "@app/*": ["features/*",],
+      "utils": ["lib/utils/index.ts",],
+    },
+  },
+}
+"#;
+        let aliases = parse_tsconfig_aliases(raw).expect("parse jsonc tsconfig");
+        assert_eq!(aliases.base_url.as_deref(), Some("./src"));
+        assert_eq!(
+            aliases.resolve_candidates("@app/auth/login"),
+            vec!["src/features/auth/login"]
+        );
+        assert_eq!(
+            aliases.resolve_candidates("utils"),
+            vec!["src/lib/utils/index.ts"]
+        );
+        assert_eq!(
+            aliases.resolve_candidates("shared/logger"),
+            vec!["src/shared/logger"]
+        );
     }
 }
