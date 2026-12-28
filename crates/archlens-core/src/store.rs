@@ -229,6 +229,42 @@ impl GraphStore {
         &self.db_path
     }
 
+    /// Ensures the stored extractor cache version matches `version`.
+    ///
+    /// When the stored version is missing or differs from `version`, cached
+    /// `file_facts` and materialized graph tables (`nodes`, `edges`, `diagnostics`)
+    /// are cleared atomically, the stored version is updated, and `Ok(true)` is
+    /// returned so callers perform a full re-extraction. `schema_version` is left
+    /// untouched because it tracks only the SQLite table structure.
+    pub fn ensure_extractor_version(&mut self, version: &str) -> Result<bool, StoreError> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let stored: Option<String> = tx
+            .query_row(
+                "SELECT value FROM meta WHERE key = 'extractor_version'",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+
+        if stored.as_deref() == Some(version) {
+            return Ok(false);
+        }
+
+        tx.execute("DELETE FROM file_facts", [])?;
+        tx.execute("DELETE FROM nodes", [])?;
+        tx.execute("DELETE FROM edges", [])?;
+        tx.execute("DELETE FROM diagnostics", [])?;
+        tx.execute(
+            "INSERT INTO meta (key, value) VALUES ('extractor_version', ?1)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![version],
+        )?;
+        tx.commit()?;
+        Ok(true)
+    }
+
     /// Returns cached Stage-1 facts when `(adapter, relative_path, content_hash)` matches exactly.
     pub fn get_file_facts(
         &self,
@@ -1260,6 +1296,105 @@ mod tests {
             store.load_diagnostics(),
             Err(StoreError::Serialization { .. })
         ));
+    }
+
+    #[test]
+    fn ensure_extractor_version_invalidates_cache_on_missing_or_mismatch() {
+        let temp = TempDir::new("extractor-version");
+        let db_path = temp.path.join("graph.db");
+        let mut store = GraphStore::open(&db_path).expect("open store");
+
+        let node = make_node("model:Order", "Order", Layer::Model, "app/Models/Order.php");
+        let facts = make_facts(
+            "laravel",
+            "app/Models/Order.php",
+            "hash-1",
+            vec![node.clone()],
+            Vec::new(),
+        );
+        let mut graph = ArchGraph::new();
+        graph.add_node(node);
+        let diags = vec![ScanDiagnostic {
+            severity: DiagnosticSeverity::Warning,
+            adapter: "laravel".to_string(),
+            path: Some("app/Models/Order.php".to_string()),
+            message: "sample".to_string(),
+        }];
+
+        store.save(&graph, &[facts], &diags).expect("seed store");
+
+        // Missing version triggers invalidation and clears cached facts and materialized tables.
+        assert!(store
+            .ensure_extractor_version("1")
+            .expect("first ensure_extractor_version"));
+        assert!(store
+            .load_all_file_facts()
+            .expect("facts cleared")
+            .is_empty());
+        assert_eq!(store.load_graph().expect("graph cleared").node_count(), 0);
+        assert!(store.load_diagnostics().expect("diags cleared").is_empty());
+
+        let schema_version: String = store
+            .conn
+            .query_row(
+                "SELECT value FROM meta WHERE key = 'schema_version'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("query schema_version");
+        assert_eq!(schema_version, SCHEMA_VERSION);
+
+        // Matching version is a no-op and preserves newly saved data.
+        let new_facts = make_facts(
+            "laravel",
+            "app/Models/Order.php",
+            "hash-2",
+            Vec::new(),
+            Vec::new(),
+        );
+        store
+            .save(&graph, &[new_facts], &diags)
+            .expect("re-seed store");
+        assert!(!store
+            .ensure_extractor_version("1")
+            .expect("matching ensure_extractor_version"));
+        assert_eq!(
+            store.load_all_file_facts().expect("facts preserved").len(),
+            1
+        );
+        assert_eq!(store.load_graph().expect("graph preserved").node_count(), 1);
+        assert_eq!(store.load_diagnostics().expect("diags preserved").len(), 1);
+
+        // Mismatched version invalidates cache again while keeping schema_version untouched.
+        assert!(store
+            .ensure_extractor_version("2")
+            .expect("bumped ensure_extractor_version"));
+        assert!(store
+            .load_all_file_facts()
+            .expect("facts cleared")
+            .is_empty());
+        assert_eq!(store.load_graph().expect("graph cleared").node_count(), 0);
+        assert!(store.load_diagnostics().expect("diags cleared").is_empty());
+
+        let stored_extractor_version: String = store
+            .conn
+            .query_row(
+                "SELECT value FROM meta WHERE key = 'extractor_version'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("query extractor_version");
+        assert_eq!(stored_extractor_version, "2");
+
+        let schema_version_after: String = store
+            .conn
+            .query_row(
+                "SELECT value FROM meta WHERE key = 'schema_version'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("query schema_version after bump");
+        assert_eq!(schema_version_after, SCHEMA_VERSION);
     }
 
     #[test]

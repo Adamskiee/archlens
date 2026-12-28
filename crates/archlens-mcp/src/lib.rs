@@ -13,6 +13,7 @@ use archlens_adapters::{scan_workspace, WorkspaceScanOptions};
 use archlens_core::{
     ArchGraph, ContextOptions, DiagnosticSeverity, Edge, ImpactHit, Node, ScanDiagnostic,
 };
+pub use archlens_core::{DEFAULT_MAX_DEPTH, DEFAULT_MAX_NODES};
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{
@@ -23,12 +24,6 @@ use rmcp::{tool, tool_handler, tool_router, ErrorData, ServerHandler};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
-
-/// Default traversal depth when callers omit `max_depth`.
-pub const DEFAULT_MAX_DEPTH: usize = 2;
-
-/// Default maximum returned hits or nodes when callers omit `max_nodes`.
-pub const DEFAULT_MAX_NODES: usize = 50;
 
 /// Configuration for running the stdio MCP server.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -91,7 +86,7 @@ pub struct ImpactParams {
     /// Maximum reverse-dependency traversal depth (defaults to 2).
     #[serde(default)]
     pub max_depth: Option<usize>,
-    /// Maximum number of impact hits returned across all depths (defaults to 50).
+    /// Maximum number of impact hits returned across all depths (defaults to 100).
     #[serde(default)]
     pub max_nodes: Option<usize>,
 }
@@ -104,7 +99,7 @@ pub struct FeatureParams {
     /// Maximum hop distance around seed nodes (defaults to 2).
     #[serde(default)]
     pub max_depth: Option<usize>,
-    /// Maximum number of nodes returned in the subgraph (defaults to 50).
+    /// Maximum number of nodes returned in the subgraph (defaults to 100).
     #[serde(default)]
     pub max_nodes: Option<usize>,
 }
@@ -117,7 +112,7 @@ pub struct ContextParams {
     /// Maximum reverse-dependency traversal depth (defaults to 2).
     #[serde(default)]
     pub max_depth: Option<usize>,
-    /// Maximum number of reverse-dependent hits rendered (defaults to 50).
+    /// Maximum number of reverse-dependent hits rendered (defaults to 100).
     #[serde(default)]
     pub max_nodes: Option<usize>,
 }

@@ -25,6 +25,12 @@ pub use git_diff::{
 pub mod store;
 pub use store::{default_cache_path, GraphStore, IncrementalUpdate, StoreError};
 
+/// Default traversal depth for impact, feature, and context queries.
+pub const DEFAULT_MAX_DEPTH: usize = 2;
+
+/// Default maximum returned hits or nodes for bounded queries.
+pub const DEFAULT_MAX_NODES: usize = 100;
+
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Confidence {
@@ -1391,6 +1397,12 @@ mod tests {
         );
 
         assert!(md.contains("truncated 1 additional hit(s) (max_nodes=2)"));
+    }
+
+    #[test]
+    fn shared_default_traversal_constants_match_contract() {
+        assert_eq!(DEFAULT_MAX_DEPTH, 2);
+        assert_eq!(DEFAULT_MAX_NODES, 100);
     }
 
     #[test]

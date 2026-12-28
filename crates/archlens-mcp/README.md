@@ -51,7 +51,7 @@ Add an entry like the following to your agent client configuration file. Replace
 - Feature subgraph returns a bounded neighborhood for a domain name or fallback node query, keeping only edges whose endpoints remain after truncation.
 - Context packet returns a Markdown summary for matching nodes, including runtime signals and reverse dependents, or a clear message when nothing matches.
 
-Each tool accepts optional depth and node limits. When omitted, traversal defaults to depth 2 and a maximum of 50 returned hits or nodes.
+Each tool accepts optional depth and node limits. When omitted, traversal defaults to depth 2 and a maximum of 100 returned hits or nodes.
 
 ## More Information
 

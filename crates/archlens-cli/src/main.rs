@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use archlens_adapters::{scan_workspace, watch_paths, WorkspaceScanOptions, WorkspaceScanResult};
 use archlens_core::{
     ArchGraph, Confidence, ContextOptions, DiagnosticSeverity, Edge, ImpactHit, Node,
-    ScanDiagnostic,
+    ScanDiagnostic, DEFAULT_MAX_DEPTH, DEFAULT_MAX_NODES,
 };
 use archlens_mcp::{run_stdio_server, ServerConfig};
 use clap::{Parser, Subcommand, ValueEnum};
@@ -28,7 +28,7 @@ struct Cli {
     project: PathBuf,
 
     /// Maximum graph traversal depth.
-    #[arg(long, global = true, default_value_t = 2)]
+    #[arg(long, global = true, default_value_t = DEFAULT_MAX_DEPTH)]
     depth: usize,
 
     /// Reuse cached SQLite graph without rescanning.
@@ -82,7 +82,7 @@ enum Command {
         query: String,
 
         /// Maximum number of reverse-dependent hits to include.
-        #[arg(long, default_value_t = 100)]
+        #[arg(long, default_value_t = DEFAULT_MAX_NODES)]
         max_nodes: usize,
     },
     /// Watch repository source directories and incrementally rescan on changes.
