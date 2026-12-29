@@ -169,6 +169,11 @@ export interface NodeDetails {
   outgoing: EdgeDetail[];
 }
 
+/** Opens the native folder picker in Rust, records user consent, and returns the selected path. */
+export function pickProjectDirectory(): Promise<string | null> {
+  return invoke<string | null>('pick_project_directory');
+}
+
 /** Opens and scans (or loads cached graph for) a local project directory. */
 export function openProject(
   path: string,

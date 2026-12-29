@@ -1,7 +1,9 @@
 use std::collections::BTreeSet;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use archseam_core::{ArchGraph, DiagnosticSeverity, ScanDiagnostic};
 pub use archseam_core::{DEFAULT_MAX_DEPTH, DEFAULT_MAX_NODES};
@@ -12,6 +14,141 @@ use crate::watcher::WatchHandle;
 
 pub const MAX_ALLOWED_DEPTH: usize = 10;
 pub const MAX_ALLOWED_NODES: usize = 500;
+pub const APPROVED_PROJECTS_FILENAME: &str = "approved_projects.json";
+
+/// Persistent allowlist of user-approved canonical project root directories.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApprovedProjectsStore {
+    approved_roots: BTreeSet<PathBuf>,
+}
+
+impl ApprovedProjectsStore {
+    /// Records `path` as an approved project root after canonicalizing it.
+    pub fn approve(&mut self, path: &Path) -> Result<PathBuf, String> {
+        let canonical = fs::canonicalize(path)
+            .map_err(|err| format!("failed to canonicalize project path {}: {err}", path.display()))?;
+        if !canonical.is_dir() {
+            return Err(format!(
+                "project path is not a directory: {}",
+                canonical.display()
+            ));
+        }
+        self.approved_roots.insert(canonical.clone());
+        Ok(canonical)
+    }
+
+    /// Returns `true` only if `path` resolves to an explicitly approved directory.
+    pub fn is_approved(&self, path: &Path) -> bool {
+        let Ok(canonical) = fs::canonicalize(path) else {
+            return false;
+        };
+        if !canonical.is_dir() {
+            return false;
+        }
+        self.approved_roots.contains(&canonical)
+    }
+
+    /// Loads the allowlist from JSON at `path`, failing closed to an empty store if missing or corrupt.
+    pub fn load_from_file(path: &Path) -> Self {
+        let raw = match fs::read_to_string(path) {
+            Ok(contents) => contents,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Self::default(),
+            Err(err) => {
+                eprintln!(
+                    "[allowlist] failed to read {}: {err}; defaulting to empty allowlist",
+                    path.display()
+                );
+                return Self::default();
+            }
+        };
+
+        match serde_json::from_str::<Self>(&raw) {
+            Ok(store) => store,
+            Err(err) => {
+                eprintln!(
+                    "[allowlist] failed to parse {}: {err}; defaulting to empty allowlist",
+                    path.display()
+                );
+                Self::default()
+            }
+        }
+    }
+
+    /// Atomically persists the allowlist to `path` via a sibling temp file and rename.
+    pub fn save_to_file(&self, path: &Path) -> Result<(), String> {
+        let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
+        fs::create_dir_all(parent).map_err(|err| {
+            format!(
+                "failed to create allowlist directory {}: {err}",
+                parent.display()
+            )
+        })?;
+
+        let payload = serde_json::to_vec_pretty(self)
+            .map_err(|err| format!("failed to serialize approved projects allowlist: {err}"))?;
+
+        let file_name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or(APPROVED_PROJECTS_FILENAME);
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let tmp_path = parent.join(format!(".{file_name}.{}.{nanos}.tmp", std::process::id()));
+
+        let write_result = (|| -> Result<(), String> {
+            let mut file = fs::File::create(&tmp_path).map_err(|err| {
+                format!(
+                    "failed to create temporary allowlist file {}: {err}",
+                    tmp_path.display()
+                )
+            })?;
+            file.write_all(&payload).map_err(|err| {
+                format!(
+                    "failed to write temporary allowlist file {}: {err}",
+                    tmp_path.display()
+                )
+            })?;
+            file.sync_all().map_err(|err| {
+                format!(
+                    "failed to sync temporary allowlist file {}: {err}",
+                    tmp_path.display()
+                )
+            })?;
+            Ok(())
+        })();
+
+        if let Err(err) = write_result {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(err);
+        }
+
+        if let Err(err) = fs::rename(&tmp_path, path) {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(format!(
+                "failed to persist allowlist file {}: {err}",
+                path.display()
+            ));
+        }
+
+        Ok(())
+    }
+}
+
+/// Ensures `path` is present in `approved_projects` before any workspace scan or state mutation.
+pub fn ensure_project_approved(
+    approved: &ApprovedProjectsStore,
+    project_root: &Path,
+) -> Result<(), String> {
+    if !approved.is_approved(project_root) {
+        return Err(format!(
+            "project path is not approved: {}. Please select the folder using Open Folder first.",
+            project_root.display()
+        ));
+    }
+    Ok(())
+}
 
 /// In-memory state for the currently opened repository and its latest scan graph.
 pub struct LoadedWorkspace {
@@ -42,12 +179,26 @@ pub struct ProjectSummary {
     pub warning_count: usize,
 }
 
-/// Shared Tauri application state guarding the active workspace and serializing disk scans.
+/// Shared Tauri application state guarding the active workspace, allowlist, and disk scans.
 #[derive(Default)]
 pub struct AppState {
     pub workspace: Arc<RwLock<Option<LoadedWorkspace>>>,
     pub scan_lock: Arc<Mutex<()>>,
     pub watch_handle: Mutex<Option<WatchHandle>>,
+    pub approved_projects: Mutex<ApprovedProjectsStore>,
+    pub allowlist_path: Option<PathBuf>,
+}
+
+impl AppState {
+    /// Creates application state initialized from the allowlist file at `allowlist_path`.
+    pub fn with_allowlist_path(allowlist_path: PathBuf) -> Self {
+        let store = ApprovedProjectsStore::load_from_file(&allowlist_path);
+        Self {
+            approved_projects: Mutex::new(store),
+            allowlist_path: Some(allowlist_path),
+            ..Self::default()
+        }
+    }
 }
 
 /// Validates that `raw` points to an existing directory and returns its canonicalized path.
@@ -299,5 +450,96 @@ mod tests {
         assert_eq!(summary.diagnostic_count, 3);
         assert_eq!(summary.error_count, 1);
         assert_eq!(summary.warning_count, 2);
+    }
+
+    #[test]
+    fn allowlist_approves_canonical_path_and_rejects_unapproved() {
+        let allowed_dir = TempDir::new("allowlist-ok");
+        let other_dir = TempDir::new("allowlist-denied");
+
+        let mut store = ApprovedProjectsStore::default();
+        assert!(!store.is_approved(&allowed_dir.0));
+        assert!(ensure_project_approved(&store, &allowed_dir.0).is_err());
+
+        let canonical = store.approve(&allowed_dir.0).expect("approve valid dir");
+        assert_eq!(
+            canonical,
+            fs::canonicalize(&allowed_dir.0).expect("canonicalize allowed dir")
+        );
+        assert!(store.is_approved(&allowed_dir.0));
+        assert!(store.is_approved(&canonical));
+        assert!(ensure_project_approved(&store, &canonical).is_ok());
+
+        let err = ensure_project_approved(&store, &other_dir.0)
+            .expect_err("unapproved dir must be rejected");
+        assert!(err.contains("not approved"));
+    }
+
+    #[test]
+    fn allowlist_rejects_nonexistent_and_file_paths() {
+        let dir = TempDir::new("allowlist-invalid");
+        let file_path = dir.0.join("notes.txt");
+        fs::write(&file_path, "not a dir").expect("write file");
+        let missing = dir.0.join("missing");
+
+        let mut store = ApprovedProjectsStore::default();
+        assert!(store.approve(&file_path).is_err());
+        assert!(store.approve(&missing).is_err());
+        assert!(!store.is_approved(&file_path));
+        assert!(!store.is_approved(&missing));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn allowlist_matches_symlink_and_real_directory_equivalently() {
+        let root = TempDir::new("allowlist-symlink");
+        let real_dir = root.0.join("real");
+        let link_dir = root.0.join("link");
+        fs::create_dir_all(&real_dir).expect("create real dir");
+        std::os::unix::fs::symlink(&real_dir, &link_dir).expect("create symlink");
+
+        let mut store = ApprovedProjectsStore::default();
+        store.approve(&link_dir).expect("approve symlink");
+        assert!(store.is_approved(&real_dir));
+        assert!(store.is_approved(&link_dir));
+    }
+
+    #[test]
+    fn allowlist_persists_round_trip_without_leaving_temp_files() {
+        let data_dir = TempDir::new("allowlist-persist");
+        let project_dir = TempDir::new("allowlist-project");
+        let allowlist_file = data_dir.0.join("nested").join(APPROVED_PROJECTS_FILENAME);
+
+        let mut store = ApprovedProjectsStore::default();
+        store.approve(&project_dir.0).expect("approve project dir");
+        store
+            .save_to_file(&allowlist_file)
+            .expect("save allowlist file");
+
+        let loaded = ApprovedProjectsStore::load_from_file(&allowlist_file);
+        assert!(loaded.is_approved(&project_dir.0));
+
+        let entries: Vec<_> = fs::read_dir(allowlist_file.parent().unwrap())
+            .expect("read allowlist dir")
+            .filter_map(Result::ok)
+            .map(|e| e.file_name())
+            .collect();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0], APPROVED_PROJECTS_FILENAME);
+    }
+
+    #[test]
+    fn allowlist_load_fails_closed_for_missing_and_corrupt_files() {
+        let data_dir = TempDir::new("allowlist-corrupt");
+        let project_dir = TempDir::new("allowlist-check");
+
+        let missing = data_dir.0.join("does-not-exist.json");
+        let from_missing = ApprovedProjectsStore::load_from_file(&missing);
+        assert!(!from_missing.is_approved(&project_dir.0));
+
+        let corrupt = data_dir.0.join("corrupt.json");
+        fs::write(&corrupt, "{ not valid json !!!").expect("write corrupt json");
+        let from_corrupt = ApprovedProjectsStore::load_from_file(&corrupt);
+        assert!(!from_corrupt.is_approved(&project_dir.0));
     }
 }

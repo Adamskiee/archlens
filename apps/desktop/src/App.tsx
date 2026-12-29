@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
-import { open } from '@tauri-apps/plugin-dialog';
 import {
   getClusteredGraph,
   getContextMarkdown,
@@ -10,6 +9,7 @@ import {
   getImpact,
   getNodeDetails,
   openProject,
+  pickProjectDirectory,
   startWatch,
   stopWatch,
   WATCH_UPDATED_EVENT,
@@ -415,8 +415,7 @@ export function App() {
 
   const handleOpenFolder = useCallback(async () => {
     try {
-      const selected = await open({ directory: true, multiple: false });
-      const selectedPath = Array.isArray(selected) ? (selected[0] ?? null) : selected;
+      const selectedPath = await pickProjectDirectory();
       if (!selectedPath) {
         return;
       }

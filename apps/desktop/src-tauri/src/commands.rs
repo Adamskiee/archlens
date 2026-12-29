@@ -9,10 +9,11 @@ use archseam_core::{
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
+use tauri_plugin_dialog::DialogExt;
 
 use crate::state::{
-    clamp_depth, clamp_max_nodes, project_summary, validate_project_path, AppState,
-    LoadedWorkspace, ProjectSummary,
+    clamp_depth, clamp_max_nodes, ensure_project_approved, project_summary, validate_project_path,
+    AppState, LoadedWorkspace, ProjectSummary,
 };
 use crate::watcher::{start_watcher, WATCH_UPDATED_EVENT};
 
@@ -339,6 +340,41 @@ fn build_context_markdown(
     ))
 }
 
+/// Opens the native folder picker from Rust, persists the selected directory to the allowlist,
+/// and returns its canonicalized path (or `None` if cancelled).
+#[tauri::command]
+pub async fn pick_project_directory(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<String>, String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog().file().pick_folder(move |folder| {
+        let _ = tx.send(folder);
+    });
+
+    let Some(file_path) = rx
+        .await
+        .map_err(|_| "folder picker was cancelled unexpectedly".to_string())?
+    else {
+        return Ok(None);
+    };
+
+    let raw_path = file_path
+        .into_path()
+        .map_err(|err| format!("selected path is not a valid local directory: {err}"))?;
+    let canonical = validate_project_path(&raw_path.to_string_lossy())?;
+
+    let mut approved = state.approved_projects.lock().await;
+    let mut updated = approved.clone();
+    updated.approve(&canonical)?;
+    if let Some(allowlist_path) = &state.allowlist_path {
+        updated.save_to_file(allowlist_path)?;
+    }
+    *approved = updated;
+
+    Ok(Some(canonical.to_string_lossy().into_owned()))
+}
+
 /// Scans or loads a cached project directory and sets it as the active workspace.
 #[tauri::command]
 pub async fn open_project(
@@ -348,6 +384,10 @@ pub async fn open_project(
     state: State<'_, AppState>,
 ) -> Result<ProjectSummary, String> {
     let project_root = validate_project_path(&path)?;
+    {
+        let approved = state.approved_projects.lock().await;
+        ensure_project_approved(&approved, &project_root)?;
+    }
     let options = WorkspaceScanOptions {
         no_scan: no_scan.unwrap_or(false),
         force_full: force_full.unwrap_or(false),
