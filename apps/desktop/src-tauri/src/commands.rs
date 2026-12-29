@@ -8,12 +8,13 @@ use archseam_core::{
     GitDiffOverlay, ImpactHit, Node, ScanDiagnostic,
 };
 use serde::{Deserialize, Serialize};
-use tauri::State;
+use tauri::{AppHandle, Emitter, State};
 
 use crate::state::{
     clamp_depth, clamp_max_nodes, project_summary, validate_project_path, AppState,
     LoadedWorkspace, ProjectSummary,
 };
+use crate::watcher::{start_watcher, WATCH_UPDATED_EVENT};
 
 /// Reverse-dependency impact hits grouped by traversal depth.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -378,6 +379,19 @@ pub async fn open_project(
     };
     let summary = project_summary(&loaded);
 
+    let next_root = loaded.project_root.clone();
+    {
+        let mut watch = state.watch_handle.lock().await;
+        if watch
+            .as_ref()
+            .is_some_and(|handle| handle.project_root() != next_root.as_path())
+        {
+            if let Some(previous) = watch.take() {
+                previous.stop();
+            }
+        }
+    }
+
     {
         let mut workspace = state.workspace.write().await;
         *workspace = Some(loaded);
@@ -530,6 +544,50 @@ pub async fn get_diagnostics(state: State<'_, AppState>) -> Result<Vec<ScanDiagn
         .as_ref()
         .ok_or_else(|| "no project is currently loaded".to_string())?;
     Ok(ws.diagnostics.clone())
+}
+
+/// Starts debounced live file watching for the currently loaded workspace.
+#[tauri::command]
+pub async fn start_watch(app: AppHandle, state: State<'_, AppState>) -> Result<bool, String> {
+    let project_root = {
+        let workspace = state.workspace.read().await;
+        let ws = workspace
+            .as_ref()
+            .ok_or_else(|| "no project is currently loaded".to_string())?;
+        ws.project_root.clone()
+    };
+
+    let mut watch = state.watch_handle.lock().await;
+    if watch
+        .as_ref()
+        .is_some_and(|handle| handle.project_root() == project_root.as_path())
+    {
+        return Ok(true);
+    }
+    if let Some(previous) = watch.take() {
+        previous.stop();
+    }
+
+    let workspace = std::sync::Arc::clone(&state.workspace);
+    let scan_lock = std::sync::Arc::clone(&state.scan_lock);
+    let app_handle = app.clone();
+    let handle = start_watcher(project_root, workspace, scan_lock, move |summary| {
+        if let Err(err) = app_handle.emit(WATCH_UPDATED_EVENT, summary) {
+            eprintln!("[watch] failed to emit workspace update: {err}");
+        }
+    })?;
+    *watch = Some(handle);
+    Ok(true)
+}
+
+/// Stops any active live file watcher.
+#[tauri::command]
+pub async fn stop_watch(state: State<'_, AppState>) -> Result<bool, String> {
+    let mut watch = state.watch_handle.lock().await;
+    if let Some(handle) = watch.take() {
+        handle.stop();
+    }
+    Ok(false)
 }
 
 #[cfg(test)]

@@ -32,11 +32,12 @@ function getTopLayerEntries(layerCounts: Record<string, number>): Array<[string,
 }
 
 function ClusterNodeComponent({ data }: NodeProps<ClusterFlowNode>) {
-  const { summary, onToggleCluster, dimmed, diffCounts } = data;
+  const { summary, onToggleCluster, onFocusCluster, dimmed, diffCounts, impactDepth } = data;
   const topLayers = getTopLayerEntries(summary.layer_counts);
   const totalLayers = Object.keys(summary.layer_counts).length;
   const hiddenLayers = Math.max(0, totalLayers - topLayers.length);
   const signalBadges = getSignalBadges(summary.signal_counts);
+  const canFocus = summary.kind === 'domain' && Boolean(onFocusCluster);
   const hasDiff =
     (diffCounts?.added ?? 0) > 0 ||
     (diffCounts?.modified ?? 0) > 0 ||
@@ -49,12 +50,21 @@ function ClusterNodeComponent({ data }: NodeProps<ClusterFlowNode>) {
         : (diffCounts?.impacted ?? 0) > 0
           ? 'impacted'
           : null;
+  const impactTone =
+    impactDepth === 0
+      ? 'target'
+      : impactDepth === 1
+        ? 'depth-1'
+        : impactDepth !== null && impactDepth !== undefined && impactDepth >= 2
+          ? 'depth-2plus'
+          : null;
 
   const rootClassName = [
     'arch-cluster',
     summary.expanded ? 'arch-cluster--expanded' : 'arch-cluster--collapsed',
     `arch-cluster--kind-${summary.kind}`,
     diffTone ? `arch-cluster--diff-${diffTone}` : '',
+    impactTone ? `arch-cluster--impact-${impactTone}` : '',
     dimmed ? 'arch-node--dimmed' : '',
   ]
     .filter(Boolean)
@@ -82,6 +92,20 @@ function ClusterNodeComponent({ data }: NodeProps<ClusterFlowNode>) {
           <span className="arch-cluster-count" title={`${summary.node_count} entities`}>
             {summary.node_count}
           </span>
+          {canFocus && (
+            <button
+              type="button"
+              className="arch-cluster-focus nodrag nopan"
+              aria-label={`Focus ${summary.label} domain`}
+              title={`Isolate ${summary.label} feature subgraph`}
+              onClick={(event) => {
+                event.stopPropagation();
+                onFocusCluster?.(summary);
+              }}
+            >
+              Focus
+            </button>
+          )}
           <button
             type="button"
             className="arch-cluster-toggle nodrag nopan"

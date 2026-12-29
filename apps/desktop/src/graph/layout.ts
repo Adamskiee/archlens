@@ -8,6 +8,12 @@ import type {
   DiffBadgeCounts,
   GitDiffOverlay,
 } from '../api/tauri';
+import {
+  getImpactRole,
+  getMinImpactDepth,
+  type ImpactHighlightMap,
+  type ImpactRole,
+} from './impact';
 
 export const COLLAPSED_CLUSTER_WIDTH = 240;
 export const COLLAPSED_CLUSTER_HEIGHT = 96;
@@ -38,6 +44,11 @@ const DIFF_EDGE_COLORS = {
   impacted: '#38bdf8',
 } as const;
 
+const IMPACT_EDGE_COLORS = {
+  'depth-1': '#f97316',
+  'depth-2plus': '#38bdf8',
+} as const;
+
 const elk = new ELK();
 
 export type DiffStatus = 'added' | 'modified' | 'impacted';
@@ -45,14 +56,18 @@ export type DiffStatus = 'added' | 'modified' | 'impacted';
 export interface ClusterNodeData extends Record<string, unknown> {
   summary: ClusterSummary;
   onToggleCluster?: (id: string) => void;
+  onFocusCluster?: (cluster: ClusterSummary) => void;
   dimmed: boolean;
   diffCounts?: DiffBadgeCounts;
+  impactDepth?: number | null;
 }
 
 export interface EntityNodeData extends Record<string, unknown> {
   node: ClusteredNode;
   dimmed: boolean;
   diffStatus?: DiffStatus | null;
+  impactRole?: ImpactRole | null;
+  impactDepth?: number | null;
   selected?: boolean;
 }
 
@@ -63,8 +78,10 @@ export interface GraphLayoutResult {
 
 export interface VisualDecorationOptions {
   onToggleCluster?: (id: string) => void;
+  onFocusCluster?: (cluster: ClusterSummary) => void;
   filterQuery?: string;
   diffOverlay?: GitDiffOverlay | null;
+  impactHighlight?: ImpactHighlightMap | null;
   selectedNodeId?: string | null;
   selectedEdgeId?: string | null;
 }
@@ -154,12 +171,28 @@ function mapEdge(
   impactedIds: Set<string>,
   clusterCounts: Record<string, DiffBadgeCounts> | null,
   selectedEdgeId: string | null = null,
+  impactHighlight: ImpactHighlightMap | null = null,
 ): Edge {
   const fromStatus = resolveDiffStatus(edge.from, addedIds, modifiedIds, impactedIds, clusterCounts);
   const toStatus = resolveDiffStatus(edge.to, addedIds, modifiedIds, impactedIds, clusterCounts);
   const diffStatus = combineEdgeDiffStatus(fromStatus, toStatus);
   const isSelected = selectedEdgeId === edge.id;
   const kindSummary = edge.kinds.join(', ');
+
+  const fromImpactRole = getImpactRole(impactHighlight, edge.from);
+  const toImpactRole = getImpactRole(impactHighlight, edge.to);
+  const isImpactActive = impactHighlight !== null;
+  const isImpactEdge =
+    isImpactActive &&
+    fromImpactRole !== 'unrelated' &&
+    toImpactRole !== 'unrelated' &&
+    fromImpactRole !== null &&
+    toImpactRole !== null;
+  const impactEdgeTone: 'depth-1' | 'depth-2plus' | null = isImpactEdge
+    ? fromImpactRole === 'depth-1' || toImpactRole === 'depth-1'
+      ? 'depth-1'
+      : 'depth-2plus'
+    : null;
 
   const style: Record<string, string | number> = {};
   if (edge.confidence === 'inferred') {
@@ -168,6 +201,12 @@ function mapEdge(
   if (diffStatus) {
     style.stroke = DIFF_EDGE_COLORS[diffStatus];
     style.strokeWidth = 2;
+  }
+  if (impactEdgeTone) {
+    style.stroke = IMPACT_EDGE_COLORS[impactEdgeTone];
+    style.strokeWidth = impactEdgeTone === 'depth-1' ? 2.5 : 2;
+  } else if (isImpactActive) {
+    style.opacity = 0.16;
   }
   if (isSelected) {
     style.stroke = '#818cf8';
@@ -190,6 +229,7 @@ function mapEdge(
     selected: isSelected,
     className: [
       diffStatus ? `arch-edge--diff-${diffStatus}` : '',
+      impactEdgeTone ? `arch-edge--impact-${impactEdgeTone}` : '',
       isSelected ? 'arch-edge--selected' : '',
     ]
       .filter(Boolean)
@@ -199,7 +239,7 @@ function mapEdge(
   };
 }
 
-/** Applies filter dimming, selection highlight, and diff overlay styling without running ELK layout. */
+/** Applies filter dimming, selection highlight, impact mode, and diff overlay styling without running ELK layout. */
 export function applyVisualDecorations(
   layout: GraphLayoutResult,
   options?: VisualDecorationOptions,
@@ -211,7 +251,9 @@ export function applyVisualDecorations(
   const normalizedQuery = options?.filterQuery?.trim().toLowerCase() ?? '';
   const hasFilter = normalizedQuery.length > 0;
   const onToggleCluster = options?.onToggleCluster;
+  const onFocusCluster = options?.onFocusCluster;
   const diffOverlay = options?.diffOverlay ?? null;
+  const impactHighlight = options?.impactHighlight ?? null;
   const selectedNodeId = options?.selectedNodeId ?? null;
   const selectedEdgeId = options?.selectedEdgeId ?? null;
 
@@ -240,8 +282,15 @@ export function applyVisualDecorations(
       const clusterEntities = data.summary.expanded
         ? (entitiesByCluster.get(data.summary.id) ?? [])
         : [];
-      const dimmed =
+      const impactDepth = impactHighlight
+        ? getMinImpactDepth(
+            impactHighlight,
+            clusterEntities.map((entity) => entity.id),
+          )
+        : null;
+      const dimmedByFilter =
         hasFilter && !matchesClusterQuery(data.summary, clusterEntities, normalizedQuery);
+      const dimmedByImpact = impactHighlight !== null && impactDepth === null;
       const diffCounts = clusterCounts?.[data.summary.id] ?? EMPTY_DIFF_COUNTS;
 
       return {
@@ -249,15 +298,22 @@ export function applyVisualDecorations(
         data: {
           ...data,
           onToggleCluster,
-          dimmed,
+          onFocusCluster,
+          dimmed: dimmedByFilter || dimmedByImpact,
           diffCounts,
+          impactDepth,
         } satisfies ClusterNodeData,
       };
     }
 
     if (flowNode.type === 'entity') {
       const data = flowNode.data as EntityNodeData;
-      const dimmed = hasFilter && !matchesEntityQuery(data.node, normalizedQuery);
+      const impactRole = getImpactRole(impactHighlight, data.node.id);
+      const impactDepth = impactHighlight
+        ? (impactHighlight.depthsByNodeId[data.node.id] ?? null)
+        : null;
+      const dimmedByFilter = hasFilter && !matchesEntityQuery(data.node, normalizedQuery);
+      const dimmedByImpact = impactRole === 'unrelated';
       const diffStatus = diffOverlay
         ? resolveDiffStatus(data.node.id, addedIds, modifiedIds, impactedIds, null)
         : null;
@@ -266,8 +322,10 @@ export function applyVisualDecorations(
         ...flowNode,
         data: {
           ...data,
-          dimmed,
+          dimmed: dimmedByFilter || dimmedByImpact,
           diffStatus,
+          impactRole,
+          impactDepth,
           selected: selectedNodeId === data.node.id,
         } satisfies EntityNodeData,
       };
@@ -288,6 +346,7 @@ export function applyVisualDecorations(
       impactedIds,
       clusterCounts,
       selectedEdgeId,
+      impactHighlight,
     );
   });
 

@@ -10,6 +10,12 @@ export interface NodeInspectorProps {
   diffStatus: DiffStatus | null;
   editorCommand?: string;
   onEditorCommandChange?: (command: string) => void;
+  impactActive?: boolean;
+  impactDepth?: number;
+  impactLoading?: boolean;
+  onImpactDepthChange?: (depth: number) => void;
+  onTriggerImpact?: (nodeId: string, label: string, depth: number) => void;
+  onClearImpact?: () => void;
   onClose: () => void;
   onSelectNeighbor: (nodeId: string, clusterId: string) => void;
   onCopyContext: (nodeId: string) => Promise<void>;
@@ -99,6 +105,12 @@ export function NodeInspector({
   diffStatus,
   editorCommand = 'code',
   onEditorCommandChange,
+  impactActive = false,
+  impactDepth = 3,
+  impactLoading = false,
+  onImpactDepthChange,
+  onTriggerImpact,
+  onClearImpact,
   onClose,
   onSelectNeighbor,
   onCopyContext,
@@ -251,6 +263,49 @@ export function NodeInspector({
                   Copy Open Command
                 </button>
               </div>
+              {onTriggerImpact && (
+                <div className="arch-inspector-impact-row">
+                  <label className="arch-editor-label" htmlFor="arch-impact-depth-select">
+                    Impact depth
+                  </label>
+                  <select
+                    id="arch-impact-depth-select"
+                    className="arch-editor-select arch-impact-depth-select"
+                    aria-label="Impact traversal depth"
+                    value={impactDepth}
+                    onChange={(event) => {
+                      const next = Number.parseInt(event.target.value, 10);
+                      if (Number.isFinite(next)) {
+                        onImpactDepthChange?.(next);
+                      }
+                    }}
+                  >
+                    {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((depth) => (
+                      <option key={depth} value={depth}>
+                        {`${depth} ${depth === 1 ? 'hop' : 'hops'}`}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className={impactActive ? 'arch-btn arch-btn--active' : 'arch-btn'}
+                    disabled={impactLoading}
+                    onClick={() => {
+                      if (impactActive && onClearImpact) {
+                        onClearImpact();
+                      } else {
+                        onTriggerImpact(details.node.id, details.node.label, impactDepth);
+                      }
+                    }}
+                  >
+                    {impactLoading
+                      ? 'Computing...'
+                      : impactActive
+                        ? 'Exit Impact Mode'
+                        : 'Impact Mode'}
+                  </button>
+                </div>
+              )}
               {feedback && (
                 <p className="arch-inspector-feedback" role="status">
                   {feedback}

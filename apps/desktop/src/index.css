@@ -1392,3 +1392,107 @@ body,
   outline: 2px solid var(--accent-primary);
   outline-offset: -1px;
 }
+
+/* Impact Mode & Feature Focus */
+.arch-banner--mode {
+  background-color: rgba(56, 189, 248, 0.12);
+  border-bottom: 1px solid rgba(56, 189, 248, 0.35);
+  color: var(--text-primary);
+}
+
+.arch-banner--impact {
+  background-color: rgba(249, 115, 22, 0.14);
+  border-bottom: 1px solid rgba(249, 115, 22, 0.42);
+  color: var(--text-primary);
+}
+
+.arch-banner-mode-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.arch-banner-select {
+  width: auto;
+  padding: 2px 6px;
+  font-size: 11px;
+}
+
+.arch-badge--impact {
+  background-color: rgba(249, 115, 22, 0.2);
+  color: #fdba74;
+  border: 1px solid rgba(249, 115, 22, 0.45);
+}
+
+.arch-cluster-focus {
+  appearance: none;
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  background-color: rgba(56, 189, 248, 0.12);
+  color: var(--accent-domain);
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.arch-cluster-focus:hover {
+  background-color: rgba(56, 189, 248, 0.22);
+  border-color: rgba(56, 189, 248, 0.65);
+}
+
+.arch-cluster-focus:focus-visible {
+  outline: 2px solid var(--accent-domain);
+  outline-offset: 1px;
+}
+
+.arch-pill--impact-target {
+  background-color: rgba(99, 102, 241, 0.24);
+  color: #c7d2fe;
+  border: 1px solid rgba(129, 140, 248, 0.55);
+}
+
+.arch-pill--impact-depth-1 {
+  background-color: rgba(249, 115, 22, 0.2);
+  color: #fdba74;
+  border: 1px solid rgba(249, 115, 22, 0.48);
+}
+
+.arch-pill--impact-depth-2plus {
+  background-color: rgba(56, 189, 248, 0.18);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+}
+
+.arch-entity--impact-target,
+.arch-cluster--impact-target {
+  border-color: #818cf8 !important;
+  box-shadow: 0 0 0 2px rgba(129, 140, 248, 0.35);
+}
+
+.arch-entity--impact-depth-1,
+.arch-cluster--impact-depth-1 {
+  border-color: rgba(249, 115, 22, 0.85) !important;
+  box-shadow: 0 0 0 1px rgba(249, 115, 22, 0.35);
+}
+
+.arch-entity--impact-depth-2plus,
+.arch-cluster--impact-depth-2plus {
+  border-color: rgba(56, 189, 248, 0.78) !important;
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.28);
+}
+
+.arch-inspector-impact-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.arch-impact-depth-select {
+  width: auto;
+  flex-shrink: 0;
+}

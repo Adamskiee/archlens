@@ -177,4 +177,79 @@ describe('ClusterNode and EntityNode rendering', () => {
     expect(entityHtml).toContain('arch-entity--selected');
     expect(entityHtml).toContain('modified');
   });
+
+  it('renders Focus button only on domain clusters and renders impact badges on entities', () => {
+    const domainHtml = renderToStaticMarkup(
+      <ReactFlowProvider>
+        <ClusterNode
+          {...makeNodeProps('domain:orders', 'cluster', {
+            summary: {
+              id: 'domain:orders',
+              label: 'Orders',
+              kind: 'domain',
+              expanded: false,
+              node_count: 2,
+              layer_counts: { action: 2 },
+              signal_counts: { lifecycle_hook: 0, transaction: 0, row_lock: 0, after_commit: 0 },
+            },
+            onFocusCluster: vi.fn(),
+            dimmed: false,
+          } satisfies ClusterNodeData)}
+        />
+      </ReactFlowProvider>,
+    );
+    expect(domainHtml).toContain('arch-cluster-focus');
+    expect(domainHtml).toContain('Focus Orders domain');
+
+    const layerHtml = renderToStaticMarkup(
+      <ReactFlowProvider>
+        <ClusterNode
+          {...makeNodeProps('layer:route', 'cluster', {
+            summary: {
+              id: 'layer:route',
+              label: 'Routes',
+              kind: 'layer',
+              expanded: false,
+              node_count: 2,
+              layer_counts: { route: 2 },
+              signal_counts: { lifecycle_hook: 0, transaction: 0, row_lock: 0, after_commit: 0 },
+            },
+            onFocusCluster: vi.fn(),
+            dimmed: false,
+          } satisfies ClusterNodeData)}
+        />
+      </ReactFlowProvider>,
+    );
+    expect(layerHtml).not.toContain('arch-cluster-focus');
+
+    const impactEntityHtml = renderToStaticMarkup(
+      <ReactFlowProvider>
+        <EntityNode
+          {...makeNodeProps('action:Pay', 'entity', {
+            node: {
+              id: 'action:Pay',
+              label: 'Pay',
+              layer: 'action',
+              parent_cluster_id: 'domain:orders',
+              domain: 'Orders',
+              file: 'app/Actions/Pay.php',
+              line: 5,
+              signals: {
+                has_lifecycle_hook: false,
+                uses_transaction: false,
+                uses_row_lock: false,
+                uses_after_commit: false,
+                extensions: {},
+              },
+            },
+            dimmed: false,
+            impactRole: 'depth-1',
+            impactDepth: 1,
+          } satisfies EntityNodeData)}
+        />
+      </ReactFlowProvider>,
+    );
+    expect(impactEntityHtml).toContain('arch-entity--impact-depth-1');
+    expect(impactEntityHtml).toContain('hop 1');
+  });
 });
