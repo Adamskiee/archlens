@@ -1,7 +1,7 @@
 {
-  "productName": "ArchLens",
+  "productName": "ArchSeam",
   "version": "0.1.0",
-  "identifier": "dev.archlens.desktop",
+  "identifier": "dev.archseam.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:5173",
@@ -12,7 +12,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "ArchLens",
+        "title": "ArchSeam",
         "width": 1280,
         "height": 800,
         "minWidth": 900,

@@ -16,13 +16,13 @@ class LaravelParityTest extends TestCase
     {
         require_once __DIR__.'/fixtures/laravel_stubs.php';
 
-        $fixtureRoot = realpath(__DIR__.'/../../../crates/archlens-adapters/tests/fixtures/laravel_parity');
+        $fixtureRoot = realpath(__DIR__.'/../../../crates/archseam-adapters/tests/fixtures/laravel_parity');
         $this->assertIsString($fixtureRoot, 'Shared Laravel parity fixture directory must exist.');
 
-        $snapshotPath = __DIR__.'/../../../crates/archlens-adapters/tests/fixtures/laravel_parity.php-reference.json';
+        $snapshotPath = __DIR__.'/../../../crates/archseam-adapters/tests/fixtures/laravel_parity.php-reference.json';
         $this->assertFileExists($snapshotPath, 'Committed PHP reference parity snapshot must exist.');
 
-        // Mirrors crates/archlens-adapters/tests/fixtures/laravel_parity/routes/web.php
+        // Mirrors crates/archseam-adapters/tests/fixtures/laravel_parity/routes/web.php
         // without booting an external vendor/autoload.php or bootstrap/app.php.
         $router = new Router(new RouteCollection([
             new Route(['GET', 'HEAD'], 'orders', null, null, 'App\Http\Controllers\OrderController@index', ['web']),

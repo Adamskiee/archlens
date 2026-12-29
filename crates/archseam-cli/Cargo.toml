@@ -1,0 +1,20 @@
+[package]
+name = "archseam-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Command-line interface for ArchSeam."
+
+[[bin]]
+name = "archseam"
+path = "src/main.rs"
+
+[dependencies]
+archseam-adapters = { path = "../archseam-adapters" }
+archseam-core = { path = "../archseam-core" }
+archseam-mcp = { path = "../archseam-mcp" }
+clap = { version = "4", features = ["derive"] }
+notify = "6"
+serde_json.workspace = true
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }

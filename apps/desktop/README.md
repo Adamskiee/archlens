@@ -1,6 +1,6 @@
-# ArchLens Desktop App
+# ArchSeam Desktop App
 
-The ArchLens desktop app is a standalone Tauri v2 application for visually exploring repository architecture. It connects directly to the ArchLens core and adapter crates to scan projects and renders interactive layered graphs using React Flow and ELKjs, with collapsible domain clusters, a node inspector, and a Git diff overlay.
+The ArchSeam desktop app is a standalone Tauri v2 application for visually exploring repository architecture. It connects directly to the ArchSeam core and adapter crates to scan projects and renders interactive layered graphs using React Flow and ELKjs, with collapsible domain clusters, a node inspector, and a Git diff overlay.
 
 The desktop Rust package keeps its own Cargo workspace configuration so root Cargo workspace checks remain headless-safe on machines without desktop webview libraries.
 
@@ -95,4 +95,4 @@ On Windows release builds, the desktop binary uses the Windows GUI subsystem so 
 ## Related Documentation
 
 - See the [workspace README](../../README.md) for overall repository layout, CLI subcommands, and Rust workspace tests.
-- See the [MCP server guide](../../crates/archlens-mcp/README.md) for connecting local AI coding agents over standard input and output.
+- See the [MCP server guide](../../crates/archseam-mcp/README.md) for connecting local AI coding agents over standard input and output.

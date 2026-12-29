@@ -3,8 +3,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use archlens_core::{ArchGraph, DiagnosticSeverity, ScanDiagnostic};
-pub use archlens_core::{DEFAULT_MAX_DEPTH, DEFAULT_MAX_NODES};
+use archseam_core::{ArchGraph, DiagnosticSeverity, ScanDiagnostic};
+pub use archseam_core::{DEFAULT_MAX_DEPTH, DEFAULT_MAX_NODES};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Mutex, RwLock};
 
@@ -122,7 +122,7 @@ pub fn project_summary(ws: &LoadedWorkspace) -> ProjectSummary {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use archlens_core::{Confidence, Edge, EdgeKind, Layer, Node, RuntimeSignals};
+    use archseam_core::{Confidence, Edge, EdgeKind, Layer, Node, RuntimeSignals};
     use std::time::{SystemTime, UNIX_EPOCH};
 
     struct TempDir(PathBuf);
@@ -134,7 +134,7 @@ mod tests {
                 .expect("clock drift")
                 .as_nanos();
             let path = std::env::temp_dir().join(format!(
-                "archlens-desktop-state-{prefix}-{}-{nanos}",
+                "archseam-desktop-state-{prefix}-{}-{nanos}",
                 std::process::id()
             ));
             fs::create_dir_all(&path).expect("create temp dir");
@@ -156,7 +156,7 @@ mod tests {
 
     #[test]
     fn validate_project_path_rejects_nonexistent_path() {
-        let missing = std::env::temp_dir().join("archlens-definitely-does-not-exist-12345");
+        let missing = std::env::temp_dir().join("archseam-definitely-does-not-exist-12345");
         let err = validate_project_path(&missing.to_string_lossy())
             .expect_err("nonexistent path should fail");
         assert!(err.contains("does not exist"));
@@ -276,7 +276,7 @@ mod tests {
                     message: "partial resolution".into(),
                 },
             ],
-            cache_path: PathBuf::from("/tmp/example-repo/.archlens/graph.db"),
+            cache_path: PathBuf::from("/tmp/example-repo/.archseam/graph.db"),
             from_cache: false,
             updated_files: 3,
             removed_files: 1,
@@ -288,7 +288,7 @@ mod tests {
         assert_eq!(summary.node_count, 3);
         assert_eq!(summary.edge_count, 2);
         assert_eq!(summary.cluster_count, 2);
-        assert_eq!(summary.cache_path, "/tmp/example-repo/.archlens/graph.db");
+        assert_eq!(summary.cache_path, "/tmp/example-repo/.archseam/graph.db");
         assert!(!summary.from_cache);
         assert_eq!(summary.updated_files, 3);
         assert_eq!(summary.removed_files, 1);

@@ -1,0 +1,20 @@
+[package]
+name = "archseam-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Model Context Protocol server exposing ArchSeam graphs to AI coding agents."
+
+[[bin]]
+name = "archseam-mcp"
+path = "src/main.rs"
+
+[dependencies]
+archseam-adapters = { path = "../archseam-adapters" }
+archseam-core = { path = "../archseam-core" }
+rmcp = { version = "3.17", default-features = false, features = ["server", "macros", "transport-io"] }
+schemars = "1"
+serde.workspace = true
+serde_json.workspace = true
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std", "sync"] }

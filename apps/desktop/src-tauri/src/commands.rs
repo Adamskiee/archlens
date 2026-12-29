@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use archlens_adapters::{scan_workspace, WorkspaceScanOptions};
-use archlens_core::{
+use archseam_adapters::{scan_workspace, WorkspaceScanOptions};
+use archseam_core::{
     cluster_assignment, collect_git_changed_files, normalize_posix_rel_path,
     resolve_default_base_ref, ArchGraph, ClusteredGraphView, Confidence, ContextOptions,
     GitDiffOverlay, ImpactHit, Node, ScanDiagnostic,
@@ -535,7 +535,7 @@ pub async fn get_diagnostics(state: State<'_, AppState>) -> Result<Vec<ScanDiagn
 #[cfg(test)]
 mod tests {
     use super::*;
-    use archlens_core::{Confidence, Edge, EdgeKind, Layer, Node, RuntimeSignals};
+    use archseam_core::{Confidence, Edge, EdgeKind, Layer, Node, RuntimeSignals};
 
     fn sample_graph() -> ArchGraph {
         let mut graph = ArchGraph::new();
@@ -677,11 +677,11 @@ mod tests {
         let mut changed = BTreeMap::new();
         changed.insert(
             "app/Actions/CreateOrder.php".to_string(),
-            archlens_core::FileChangeStatus::Modified,
+            archseam_core::FileChangeStatus::Modified,
         );
         changed.insert(
             "app/Models/Order.php".to_string(),
-            archlens_core::FileChangeStatus::Added,
+            archseam_core::FileChangeStatus::Added,
         );
         let overlay = graph.compute_git_diff_overlay("main", &changed, 2);
         let counts = build_cluster_diff_counts(&graph, &overlay);
@@ -745,7 +745,7 @@ mod tests {
 
     #[test]
     fn loaded_workspace_preserves_diagnostics() {
-        use archlens_core::DiagnosticSeverity;
+        use archseam_core::DiagnosticSeverity;
         use std::path::PathBuf;
 
         let diagnostics = vec![
@@ -766,7 +766,7 @@ mod tests {
             project_root: PathBuf::from("/repo"),
             graph: sample_graph(),
             diagnostics: diagnostics.clone(),
-            cache_path: PathBuf::from("/repo/.archlens/graph.db"),
+            cache_path: PathBuf::from("/repo/.archseam/graph.db"),
             from_cache: false,
             updated_files: 0,
             removed_files: 0,

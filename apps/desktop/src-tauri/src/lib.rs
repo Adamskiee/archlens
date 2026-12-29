@@ -3,7 +3,7 @@ pub mod state;
 
 use state::AppState;
 
-/// Configures and runs the ArchLens desktop Tauri v2 application.
+/// Configures and runs the ArchSeam desktop Tauri v2 application.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
