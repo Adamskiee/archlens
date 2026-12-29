@@ -10,6 +10,7 @@ export interface SearchModalProps {
 }
 
 const DEFAULT_LIMIT = 50;
+const SEARCH_DEBOUNCE_MS = 150;
 const FOCUSABLE_SELECTOR =
   'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
 
@@ -63,29 +64,40 @@ export function SearchModal({
     if (!open) {
       return;
     }
-    const requestId = ++requestIdRef.current;
-    setLoading(true);
-    setError(null);
-    void searchFn(query, DEFAULT_LIMIT)
-      .then((matches) => {
-        if (requestId !== requestIdRef.current) {
-          return;
-        }
-        setResults(matches);
-        setActiveIndex(0);
-      })
-      .catch((err) => {
-        if (requestId !== requestIdRef.current) {
-          return;
-        }
-        setResults([]);
-        setError(err instanceof Error ? err.message : String(err));
-      })
-      .finally(() => {
-        if (requestId === requestIdRef.current) {
-          setLoading(false);
-        }
-      });
+
+    const runSearch = () => {
+      const requestId = ++requestIdRef.current;
+      setLoading(true);
+      setError(null);
+      void searchFn(query, DEFAULT_LIMIT)
+        .then((matches) => {
+          if (requestId !== requestIdRef.current) {
+            return;
+          }
+          setResults(matches);
+          setActiveIndex(0);
+        })
+        .catch((err) => {
+          if (requestId !== requestIdRef.current) {
+            return;
+          }
+          setResults([]);
+          setError(err instanceof Error ? err.message : String(err));
+        })
+        .finally(() => {
+          if (requestId === requestIdRef.current) {
+            setLoading(false);
+          }
+        });
+    };
+
+    if (query.length === 0) {
+      runSearch();
+      return;
+    }
+
+    const timerId = setTimeout(runSearch, SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timerId);
   }, [open, query, searchFn]);
 
   if (!open) {
