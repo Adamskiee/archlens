@@ -27,6 +27,14 @@ export function GraphLegend() {
               <span className="arch-legend-line arch-legend-line--dashed" />
               <span>Inferred</span>
             </div>
+            <div className="arch-legend-row">
+              <span className="arch-legend-line arch-legend-line--incoming" />
+              <span>Caller (incoming)</span>
+            </div>
+            <div className="arch-legend-row">
+              <span className="arch-legend-line arch-legend-line--outgoing" />
+              <span>Dependency (outgoing)</span>
+            </div>
           </div>
 
           <div className="arch-legend-group">

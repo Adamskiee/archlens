@@ -1,5 +1,5 @@
 import ELK, { type ElkExtendedEdge, type ElkNode } from 'elkjs/lib/elk.bundled.js';
-import type { Edge, Node } from '@xyflow/react';
+import { MarkerType, type Edge, type Node } from '@xyflow/react';
 import type {
   ClusterSummary,
   ClusteredEdge,
@@ -14,6 +14,14 @@ import {
   type ImpactHighlightMap,
   type ImpactRole,
 } from './impact';
+import {
+  buildNeighborHighlight,
+  getNeighborEdgeDirection,
+  getNeighborNodeRole,
+  hasActiveNeighborInCluster,
+  type NeighborHighlightMap,
+  type NeighborRole,
+} from './neighbors';
 
 export const COLLAPSED_CLUSTER_WIDTH = 240;
 export const COLLAPSED_CLUSTER_HEIGHT = 96;
@@ -49,6 +57,12 @@ const IMPACT_EDGE_COLORS = {
   'depth-2plus': '#38bdf8',
 } as const;
 
+const NEIGHBOR_EDGE_COLORS = {
+  incoming: '#38bdf8',
+  outgoing: '#f59e0b',
+  both: '#a78bfa',
+} as const;
+
 const elk = new ELK();
 
 export type DiffStatus = 'added' | 'modified' | 'impacted';
@@ -60,6 +74,7 @@ export interface ClusterNodeData extends Record<string, unknown> {
   dimmed: boolean;
   diffCounts?: DiffBadgeCounts;
   impactDepth?: number | null;
+  neighborRole?: NeighborRole | null;
 }
 
 export interface EntityNodeData extends Record<string, unknown> {
@@ -68,6 +83,7 @@ export interface EntityNodeData extends Record<string, unknown> {
   diffStatus?: DiffStatus | null;
   impactRole?: ImpactRole | null;
   impactDepth?: number | null;
+  neighborRole?: NeighborRole | null;
   selected?: boolean;
 }
 
@@ -172,6 +188,7 @@ function mapEdge(
   clusterCounts: Record<string, DiffBadgeCounts> | null,
   selectedEdgeId: string | null = null,
   impactHighlight: ImpactHighlightMap | null = null,
+  neighborHighlight: NeighborHighlightMap | null = null,
 ): Edge {
   const fromStatus = resolveDiffStatus(edge.from, addedIds, modifiedIds, impactedIds, clusterCounts);
   const toStatus = resolveDiffStatus(edge.to, addedIds, modifiedIds, impactedIds, clusterCounts);
@@ -194,6 +211,11 @@ function mapEdge(
       : 'depth-2plus'
     : null;
 
+  const isNeighborActive = neighborHighlight !== null;
+  const neighborEdgeDir = isNeighborActive
+    ? getNeighborEdgeDirection(neighborHighlight, edge.id)
+    : null;
+
   const style: Record<string, string | number> = {};
   if (edge.confidence === 'inferred') {
     style.strokeDasharray = '6 4';
@@ -206,6 +228,12 @@ function mapEdge(
     style.stroke = IMPACT_EDGE_COLORS[impactEdgeTone];
     style.strokeWidth = impactEdgeTone === 'depth-1' ? 2.5 : 2;
   } else if (isImpactActive) {
+    style.opacity = 0.16;
+  }
+  if (neighborEdgeDir) {
+    style.stroke = NEIGHBOR_EDGE_COLORS[neighborEdgeDir];
+    style.strokeWidth = 2.5;
+  } else if (isNeighborActive && !isSelected) {
     style.opacity = 0.16;
   }
   if (isSelected) {
@@ -223,6 +251,17 @@ function mapEdge(
   if (diffStatus) {
     ariaParts.push(`diff: ${diffStatus}`);
   }
+  if (neighborEdgeDir === 'incoming') {
+    ariaParts.push('incoming caller');
+  } else if (neighborEdgeDir === 'outgoing') {
+    ariaParts.push('outgoing dependency');
+  } else if (neighborEdgeDir === 'both') {
+    ariaParts.push('bidirectional neighbor');
+  }
+
+  const markerEnd = neighborEdgeDir
+    ? { type: MarkerType.ArrowClosed, color: NEIGHBOR_EDGE_COLORS[neighborEdgeDir] }
+    : undefined;
 
   return {
     id: edge.id,
@@ -232,15 +271,18 @@ function mapEdge(
     ariaLabel: ariaParts.join(', '),
     interactionWidth: 16,
     selected: isSelected,
+    markerEnd,
     className: [
       diffStatus ? `arch-edge--diff-${diffStatus}` : '',
       impactEdgeTone ? `arch-edge--impact-${impactEdgeTone}` : '',
+      neighborEdgeDir ? `arch-edge--neighbor-${neighborEdgeDir}` : '',
+      (isNeighborActive && !neighborEdgeDir && !isSelected) ? 'arch-edge--dimmed' : '',
       isSelected ? 'arch-edge--selected' : '',
     ]
       .filter(Boolean)
       .join(' ') || undefined,
     style: Object.keys(style).length > 0 ? style : undefined,
-    data: { edge, diffStatus, kindSummary },
+    data: { edge, diffStatus, kindSummary, neighborDirection: neighborEdgeDir },
   };
 }
 
@@ -261,6 +303,12 @@ export function applyVisualDecorations(
   const impactHighlight = options?.impactHighlight ?? null;
   const selectedNodeId = options?.selectedNodeId ?? null;
   const selectedEdgeId = options?.selectedEdgeId ?? null;
+
+  // Impact Mode takes visual precedence over 1-hop neighbor highlighting when active.
+  const neighborHighlight =
+    impactHighlight === null && selectedNodeId
+      ? buildNeighborHighlight(selectedNodeId, layout.nodes, layout.edges)
+      : null;
 
   const addedIds = new Set(diffOverlay?.added_node_ids ?? []);
   const modifiedIds = new Set(diffOverlay?.modified_node_ids ?? []);
@@ -293,9 +341,22 @@ export function applyVisualDecorations(
             clusterEntities.map((entity) => entity.id),
           )
         : null;
+      const neighborRole = neighborHighlight
+        ? getNeighborNodeRole(neighborHighlight, data.summary.id)
+        : null;
+      const clusterHasNeighbor =
+        neighborHighlight !== null &&
+        (neighborRole !== null && neighborRole !== 'unrelated'
+          ? true
+          : data.summary.expanded &&
+            hasActiveNeighborInCluster(
+              neighborHighlight,
+              clusterEntities.map((entity) => entity.id),
+            ));
       const dimmedByFilter =
         hasFilter && !matchesClusterQuery(data.summary, clusterEntities, normalizedQuery);
       const dimmedByImpact = impactHighlight !== null && impactDepth === null;
+      const dimmedByNeighbor = neighborHighlight !== null && !clusterHasNeighbor;
       const diffCounts = clusterCounts?.[data.summary.id] ?? EMPTY_DIFF_COUNTS;
 
       return {
@@ -304,9 +365,10 @@ export function applyVisualDecorations(
           ...data,
           onToggleCluster,
           onFocusCluster,
-          dimmed: dimmedByFilter || dimmedByImpact,
+          dimmed: dimmedByFilter || dimmedByImpact || dimmedByNeighbor,
           diffCounts,
           impactDepth,
+          neighborRole,
         } satisfies ClusterNodeData,
       };
     }
@@ -317,8 +379,10 @@ export function applyVisualDecorations(
       const impactDepth = impactHighlight
         ? (impactHighlight.depthsByNodeId[data.node.id] ?? null)
         : null;
+      const neighborRole = getNeighborNodeRole(neighborHighlight, data.node.id);
       const dimmedByFilter = hasFilter && !matchesEntityQuery(data.node, normalizedQuery);
       const dimmedByImpact = impactRole === 'unrelated';
+      const dimmedByNeighbor = neighborRole === 'unrelated';
       const diffStatus = diffOverlay
         ? resolveDiffStatus(data.node.id, addedIds, modifiedIds, impactedIds, null)
         : null;
@@ -327,10 +391,11 @@ export function applyVisualDecorations(
         ...flowNode,
         data: {
           ...data,
-          dimmed: dimmedByFilter || dimmedByImpact,
+          dimmed: dimmedByFilter || dimmedByImpact || dimmedByNeighbor,
           diffStatus,
           impactRole,
           impactDepth,
+          neighborRole,
           selected: selectedNodeId === data.node.id,
         } satisfies EntityNodeData,
       };
@@ -352,6 +417,7 @@ export function applyVisualDecorations(
       clusterCounts,
       selectedEdgeId,
       impactHighlight,
+      neighborHighlight,
     );
   });
 
