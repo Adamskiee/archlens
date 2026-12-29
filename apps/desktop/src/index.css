@@ -200,14 +200,6 @@ body,
   flex-wrap: wrap;
 }
 
-.arch-brand {
-  font-size: 1.077rem;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  color: var(--text-primary);
-  margin-right: 6px;
-}
-
 .arch-btn {
   appearance: none;
   border: 1px solid var(--border-strong);
@@ -1245,6 +1237,7 @@ body,
   box-shadow: inset 0 0 0 1px var(--text-primary);
 }
 
+.arch-diagnostics-filters .arch-pill:focus-visible,
 .arch-pill--filter-active:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
