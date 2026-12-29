@@ -135,6 +135,24 @@ export interface EdgeDetail {
   line: number | null;
 }
 
+export type DiagnosticSeverity = 'warning' | 'error';
+
+export interface ScanDiagnostic {
+  severity: DiagnosticSeverity;
+  adapter: string;
+  path: string | null;
+  message: string;
+}
+
+export interface SearchNodeResult {
+  id: string;
+  label: string;
+  layer: string;
+  parent_cluster_id: string;
+  file: string | null;
+  line: number | null;
+}
+
 export interface NodeDetails {
   node: {
     id: string;
@@ -221,4 +239,17 @@ export function getNodeDetails(nodeId: string): Promise<NodeDetails> {
   return invoke<NodeDetails>('get_node_details', {
     nodeId,
   });
+}
+
+/** Searches all nodes across the active graph, including collapsed clusters. */
+export function searchNodes(query: string, limit?: number): Promise<SearchNodeResult[]> {
+  return invoke<SearchNodeResult[]>('search_nodes', {
+    query,
+    limit,
+  });
+}
+
+/** Fetches non-fatal scan diagnostics recorded for the active workspace. */
+export function getDiagnostics(): Promise<ScanDiagnostic[]> {
+  return invoke<ScanDiagnostic[]>('get_diagnostics');
 }

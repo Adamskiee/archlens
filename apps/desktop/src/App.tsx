@@ -3,6 +3,7 @@ import { open } from '@tauri-apps/plugin-dialog';
 import {
   getClusteredGraph,
   getContextMarkdown,
+  getDiagnostics,
   getGitDiffOverlay,
   getNodeDetails,
   openProject,
@@ -10,8 +11,13 @@ import {
   type GitDiffOverlay,
   type NodeDetails,
   type ProjectSummary,
+  type ScanDiagnostic,
+  type SearchNodeResult,
 } from './api/tauri';
-import { Canvas } from './graph/Canvas';
+import { DiagnosticsDrawer } from './components/DiagnosticsDrawer';
+import { RemovedFilesBar } from './components/RemovedFilesBar';
+import { SearchModal } from './components/SearchModal';
+import { Canvas, type FocusTarget } from './graph/Canvas';
 import {
   applyVisualDecorations,
   layoutClusteredGraph,
@@ -19,6 +25,13 @@ import {
   type GraphLayoutResult,
 } from './graph/layout';
 import { NodeInspector } from './inspector/NodeInspector';
+import {
+  loadEditorCommand,
+  loadRecentProjects,
+  removeRecentProject,
+  saveEditorCommand,
+  saveRecentProject,
+} from './utils/preferences';
 
 const MAX_EXPAND_ALL_NODES = 250;
 
@@ -72,16 +85,33 @@ export function App() {
   const [diffLoading, setDiffLoading] = useState(false);
 
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
+  const [focusTarget, setFocusTarget] = useState<FocusTarget | null>(null);
   const [nodeDetails, setNodeDetails] = useState<NodeDetails | null>(null);
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [detailsError, setDetailsError] = useState<string | null>(null);
+
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
+  const [diagnostics, setDiagnostics] = useState<ScanDiagnostic[]>([]);
+  const [diagnosticsLoading, setDiagnosticsLoading] = useState(false);
+  const [diagnosticsError, setDiagnosticsError] = useState<string | null>(null);
+
+  const [recentProjects, setRecentProjects] = useState<string[]>(() => loadRecentProjects());
+  const [recentMenuOpen, setRecentMenuOpen] = useState(false);
+  const [editorCommand, setEditorCommand] = useState<string>(() => loadEditorCommand());
 
   const expandedClustersRef = useRef<string[]>([]);
   const requestIdRef = useRef(0);
   const diffRequestIdRef = useRef(0);
   const detailsRequestIdRef = useRef(0);
+  const diagnosticsRequestIdRef = useRef(0);
+  const focusNonceRef = useRef(0);
   const diffEnabledRef = useRef(false);
   const baseRefRef = useRef('main');
+  const searchOpenRef = useRef(false);
+  const diagnosticsOpenRef = useRef(false);
+  const hasProjectRef = useRef(false);
 
   useEffect(() => {
     expandedClustersRef.current = expandedClusters;
@@ -94,6 +124,18 @@ export function App() {
   useEffect(() => {
     baseRefRef.current = baseRef;
   }, [baseRef]);
+
+  useEffect(() => {
+    searchOpenRef.current = searchOpen;
+  }, [searchOpen]);
+
+  useEffect(() => {
+    diagnosticsOpenRef.current = diagnosticsOpen;
+  }, [diagnosticsOpen]);
+
+  useEffect(() => {
+    hasProjectRef.current = projectSummary !== null;
+  }, [projectSummary]);
 
   const fetchDiffOverlay = useCallback(async (requestedRef?: string) => {
     const requestId = ++diffRequestIdRef.current;
@@ -171,6 +213,7 @@ export function App() {
         setExpandedClusters(nextExpanded);
         setProjectSummary(summary);
         setGraphView(view);
+        setRecentProjects(saveRecentProject(summary.project_root));
         if (diffEnabledRef.current) {
           void fetchDiffOverlay();
         }
@@ -188,6 +231,22 @@ export function App() {
     [fetchDiffOverlay],
   );
 
+  const openProjectByPath = useCallback(
+    async (selectedPath: string) => {
+      setRecentMenuOpen(false);
+      setFilterQuery('');
+      setSelectedNodeId(null);
+      setSelectedEdgeId(null);
+      setNodeDetails(null);
+      setDiffOverlay(null);
+      setDiagnosticsOpen(false);
+      setDiagnostics([]);
+      setSearchOpen(false);
+      await scanAndLoadProject(selectedPath, false, []);
+    },
+    [scanAndLoadProject],
+  );
+
   const handleOpenFolder = useCallback(async () => {
     try {
       const selected = await open({ directory: true, multiple: false });
@@ -195,15 +254,20 @@ export function App() {
       if (!selectedPath) {
         return;
       }
-      setFilterQuery('');
-      setSelectedNodeId(null);
-      setNodeDetails(null);
-      setDiffOverlay(null);
-      await scanAndLoadProject(selectedPath, false, []);
+      await openProjectByPath(selectedPath);
     } catch (err) {
       setError(formatError(err));
     }
-  }, [scanAndLoadProject]);
+  }, [openProjectByPath]);
+
+  const handleRemoveRecentProject = useCallback((projectPath: string) => {
+    setRecentProjects(removeRecentProject(projectPath));
+  }, []);
+
+  const handleEditorCommandChange = useCallback((nextCommand: string) => {
+    const saved = saveEditorCommand(nextCommand);
+    setEditorCommand(saved);
+  }, []);
 
   const handleRefresh = useCallback(() => {
     if (!projectSummary) {
@@ -271,20 +335,102 @@ export function App() {
     }
   }, []);
 
-  const handleSelectNeighbor = useCallback(
+  const focusAndSelectNode = useCallback(
     (nodeId: string, clusterId: string) => {
       if (!expandedClustersRef.current.includes(clusterId)) {
         const nextExpanded = [...expandedClustersRef.current, clusterId];
         void loadGraphForClusters(nextExpanded);
       }
+      setSelectedEdgeId(null);
       setSelectedNodeId(nodeId);
+      setFocusTarget({ nodeId, nonce: ++focusNonceRef.current });
     },
     [loadGraphForClusters],
+  );
+
+  const handleSelectNeighbor = useCallback(
+    (nodeId: string, clusterId: string) => {
+      focusAndSelectNode(nodeId, clusterId);
+    },
+    [focusAndSelectNode],
+  );
+
+  const handleSelectSearchResult = useCallback(
+    (result: SearchNodeResult) => {
+      focusAndSelectNode(result.id, result.parent_cluster_id);
+    },
+    [focusAndSelectNode],
   );
 
   const handleCopyContext = useCallback(async (nodeId: string) => {
     const markdown = await getContextMarkdown([nodeId]);
     await navigator.clipboard.writeText(markdown);
+  }, []);
+
+  const handleOpenDiagnostics = useCallback(async () => {
+    if (!projectSummary) {
+      return;
+    }
+    if (diagnosticsOpenRef.current) {
+      setDiagnosticsOpen(false);
+      return;
+    }
+    setDiagnosticsOpen(true);
+    const requestId = ++diagnosticsRequestIdRef.current;
+    setDiagnosticsLoading(true);
+    setDiagnosticsError(null);
+    try {
+      const items = await getDiagnostics();
+      if (requestId === diagnosticsRequestIdRef.current) {
+        setDiagnostics(items);
+      }
+    } catch (err) {
+      if (requestId === diagnosticsRequestIdRef.current) {
+        setDiagnostics([]);
+        setDiagnosticsError(formatError(err));
+      }
+    } finally {
+      if (requestId === diagnosticsRequestIdRef.current) {
+        setDiagnosticsLoading(false);
+      }
+    }
+  }, [projectSummary]);
+
+  // Global Cmd/Ctrl+K and Escape shortcuts.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        if (!hasProjectRef.current) {
+          return;
+        }
+        event.preventDefault();
+        setSearchOpen((prev) => !prev);
+        return;
+      }
+
+      if (event.key === 'Escape') {
+        if (searchOpenRef.current) {
+          event.preventDefault();
+          setSearchOpen(false);
+          return;
+        }
+        if (diagnosticsOpenRef.current) {
+          event.preventDefault();
+          setDiagnosticsOpen(false);
+          return;
+        }
+        setRecentMenuOpen(false);
+        setSelectedNodeId(null);
+        setSelectedEdgeId(null);
+        detailsRequestIdRef.current += 1;
+        setNodeDetails(null);
+        setDetailsError(null);
+        setDetailsLoading(false);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
   useEffect(() => {
@@ -343,6 +489,7 @@ export function App() {
         filterQuery,
         diffOverlay: diffEnabled ? diffOverlay : null,
         selectedNodeId,
+        selectedEdgeId,
       }),
     [
       baseLayoutElements,
@@ -350,6 +497,7 @@ export function App() {
       diffOverlay,
       filterQuery,
       handleToggleCluster,
+      selectedEdgeId,
       selectedNodeId,
     ],
   );
@@ -378,6 +526,43 @@ export function App() {
           >
             Open Folder
           </button>
+          {recentProjects.length > 0 && (
+            <div className="arch-recent-anchor">
+              <button
+                type="button"
+                className="arch-btn"
+                aria-expanded={recentMenuOpen}
+                onClick={() => setRecentMenuOpen((prev) => !prev)}
+                disabled={loading}
+              >
+                Recent
+              </button>
+              {recentMenuOpen && (
+                <div className="arch-recent-menu" role="menu" aria-label="Recent projects">
+                  {recentProjects.map((projectPath) => (
+                    <div key={projectPath} className="arch-recent-menu-row">
+                      <button
+                        type="button"
+                        className="arch-recent-menu-open"
+                        title={projectPath}
+                        onClick={() => void openProjectByPath(projectPath)}
+                      >
+                        {getPathBasename(projectPath)}
+                      </button>
+                      <button
+                        type="button"
+                        className="arch-recent-menu-remove"
+                        aria-label={`Remove ${projectPath} from recent projects`}
+                        onClick={() => handleRemoveRecentProject(projectPath)}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
           <button
             type="button"
             className="arch-btn"
@@ -420,6 +605,14 @@ export function App() {
             }}
             disabled={!hasProject || diffLoading}
           />
+          <button
+            type="button"
+            className="arch-btn"
+            onClick={handleApplyDiffRef}
+            disabled={!hasProject || diffLoading}
+          >
+            Apply
+          </button>
           {diffEnabled && diffOverlay && (
             <span
               className="arch-diff-summary"
@@ -433,6 +626,16 @@ export function App() {
         </div>
 
         <div className="arch-toolbar-group">
+          <button
+            type="button"
+            className="arch-btn arch-search-trigger"
+            onClick={() => setSearchOpen(true)}
+            disabled={!hasProject}
+            title="Search all nodes (Cmd/Ctrl+K)"
+          >
+            <span>Search</span>
+            <kbd className="arch-kbd">⌘K</kbd>
+          </button>
           <button
             type="button"
             className="arch-btn"
@@ -475,6 +678,13 @@ export function App() {
         </div>
       )}
 
+      {diffEnabled && diffOverlay && (
+        <RemovedFilesBar
+          baseRef={diffOverlay.base_ref}
+          removedFiles={diffOverlay.removed_files}
+        />
+      )}
+
       <main className="arch-main">
         {loading && (
           <div className="arch-loading-pill" role="status" aria-live="polite">
@@ -495,6 +705,37 @@ export function App() {
             >
               Open Folder
             </button>
+
+            {recentProjects.length > 0 && (
+              <div className="arch-recent-empty">
+                <h2 className="arch-recent-empty-title">Recent Projects</h2>
+                <ul className="arch-recent-empty-list">
+                  {recentProjects.map((projectPath) => (
+                    <li key={projectPath} className="arch-recent-empty-item">
+                      <button
+                        type="button"
+                        className="arch-recent-empty-btn"
+                        title={projectPath}
+                        onClick={() => void openProjectByPath(projectPath)}
+                      >
+                        <span className="arch-recent-empty-name">
+                          {getPathBasename(projectPath)}
+                        </span>
+                        <span className="arch-recent-empty-path">{projectPath}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="arch-recent-menu-remove"
+                        aria-label={`Remove ${projectPath} from recent projects`}
+                        onClick={() => handleRemoveRecentProject(projectPath)}
+                      >
+                        ×
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </section>
         )}
 
@@ -511,7 +752,9 @@ export function App() {
           <Canvas
             nodes={layoutElements.nodes}
             edges={layoutElements.edges}
+            focusTarget={focusTarget}
             onSelectEntity={handleSelectEntity}
+            onSelectEdge={setSelectedEdgeId}
           />
         )}
 
@@ -521,12 +764,28 @@ export function App() {
             loading={detailsLoading}
             error={detailsError}
             diffStatus={selectedDiffStatus}
+            editorCommand={editorCommand}
+            onEditorCommandChange={handleEditorCommandChange}
             onClose={() => handleSelectEntity(null)}
             onSelectNeighbor={handleSelectNeighbor}
             onCopyContext={handleCopyContext}
           />
         )}
+
+        <DiagnosticsDrawer
+          open={diagnosticsOpen}
+          diagnostics={diagnostics}
+          loading={diagnosticsLoading}
+          error={diagnosticsError}
+          onClose={() => setDiagnosticsOpen(false)}
+        />
       </main>
+
+      <SearchModal
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        onSelect={handleSelectSearchResult}
+      />
 
       <footer className="arch-statusbar">
         {projectSummary ? (
@@ -552,17 +811,20 @@ export function App() {
                 {`Cache: ${projectSummary.reused_files} reused / ${projectSummary.updated_files} updated / ${projectSummary.removed_files} removed`}
               </span>
               <span className="arch-status-sep">|</span>
-              <span
+              <button
+                type="button"
                 className={
                   projectSummary.error_count > 0
-                    ? 'arch-status-item arch-status-item--error'
+                    ? 'arch-status-btn arch-status-item--error'
                     : projectSummary.warning_count > 0
-                      ? 'arch-status-item arch-status-item--warning'
-                      : 'arch-status-item'
+                      ? 'arch-status-btn arch-status-item--warning'
+                      : 'arch-status-btn'
                 }
+                aria-expanded={diagnosticsOpen}
+                onClick={() => void handleOpenDiagnostics()}
               >
                 {`Diagnostics: ${projectSummary.diagnostic_count} (${projectSummary.error_count} errors, ${projectSummary.warning_count} warnings)`}
-              </span>
+              </button>
             </div>
           </>
         ) : (

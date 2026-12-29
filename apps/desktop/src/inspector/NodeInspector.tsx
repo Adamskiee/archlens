@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react';
 import type { EdgeDetail, NodeDetails, RuntimeSignals } from '../api/tauri';
 import type { DiffStatus } from '../graph/layout';
-import { buildEditorOpenCommand } from '../utils/shell';
+import { buildEditorOpenCommand, EDITOR_OPTIONS } from '../utils/shell';
 
 export interface NodeInspectorProps {
   details: NodeDetails | null;
   loading: boolean;
   error: string | null;
   diffStatus: DiffStatus | null;
+  editorCommand?: string;
+  onEditorCommandChange?: (command: string) => void;
   onClose: () => void;
   onSelectNeighbor: (nodeId: string, clusterId: string) => void;
   onCopyContext: (nodeId: string) => Promise<void>;
@@ -95,6 +97,8 @@ export function NodeInspector({
   loading,
   error,
   diffStatus,
+  editorCommand = 'code',
+  onEditorCommandChange,
   onClose,
   onSelectNeighbor,
   onCopyContext,
@@ -102,6 +106,9 @@ export function NodeInspector({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [copyingContext, setCopyingContext] = useState(false);
+
+  const isPreset = EDITOR_OPTIONS.some((option) => option.id === editorCommand);
+  const selectValue = isPreset ? editorCommand : 'custom';
 
   const selectedNodeId = details?.node.id ?? null;
 
@@ -134,7 +141,7 @@ export function NodeInspector({
     setActionError(null);
     setFeedback(null);
     try {
-      const cmd = buildEditorOpenCommand(details.abs_file, details.node.line);
+      const cmd = buildEditorOpenCommand(details.abs_file, details.node.line, editorCommand);
       await navigator.clipboard.writeText(cmd);
       setFeedback('Open command copied');
     } catch (err) {
@@ -189,6 +196,43 @@ export function NodeInspector({
             <section className="arch-inspector-section">
               <h3 className="arch-inspector-section-title">Location</h3>
               <p className="arch-inspector-file">{fileLocation ?? 'No source file recorded'}</p>
+              {onEditorCommandChange && (
+                <div className="arch-editor-row">
+                  <label className="arch-editor-label" htmlFor="arch-editor-select">
+                    Editor
+                  </label>
+                  <select
+                    id="arch-editor-select"
+                    className="arch-editor-select"
+                    value={selectValue}
+                    onChange={(event) => {
+                      const next = event.target.value;
+                      if (next === 'custom') {
+                        onEditorCommandChange(isPreset ? 'nvim +{line} {file}' : editorCommand);
+                      } else {
+                        onEditorCommandChange(next);
+                      }
+                    }}
+                  >
+                    {EDITOR_OPTIONS.map((option) => (
+                      <option key={option.id} value={option.id}>
+                        {option.label}
+                      </option>
+                    ))}
+                    <option value="custom">Custom command...</option>
+                  </select>
+                  {selectValue === 'custom' && (
+                    <input
+                      type="text"
+                      className="arch-editor-custom-input"
+                      aria-label="Custom editor command or template"
+                      placeholder="nvim +{line} {file}"
+                      value={editorCommand}
+                      onChange={(event) => onEditorCommandChange(event.target.value)}
+                    />
+                  )}
+                </div>
+              )}
               <div className="arch-inspector-actions">
                 <button
                   type="button"

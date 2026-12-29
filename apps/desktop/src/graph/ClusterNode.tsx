@@ -61,10 +61,19 @@ function ClusterNodeComponent({ data }: NodeProps<ClusterFlowNode>) {
     .join(' ');
 
   return (
-    <div className={rootClassName}>
+    <div
+      className={rootClassName}
+      onDoubleClick={() => onToggleCluster?.(summary.id)}
+    >
       <Handle type="target" position={Position.Left} isConnectable={false} className="arch-handle" />
 
-      <div className="arch-cluster-header">
+      <div
+        className="arch-cluster-header nodrag"
+        onClick={(event) => {
+          event.stopPropagation();
+          onToggleCluster?.(summary.id);
+        }}
+      >
         <div className="arch-cluster-title-row">
           <span className={`arch-badge arch-badge--kind-${summary.kind}`}>{summary.kind}</span>
           <span className="arch-cluster-label" title={summary.label}>
@@ -78,7 +87,10 @@ function ClusterNodeComponent({ data }: NodeProps<ClusterFlowNode>) {
             className="arch-cluster-toggle nodrag nopan"
             aria-expanded={summary.expanded}
             aria-label={`${summary.expanded ? 'Collapse' : 'Expand'} ${summary.label} cluster`}
-            onClick={() => onToggleCluster?.(summary.id)}
+            onClick={(event) => {
+              event.stopPropagation();
+              onToggleCluster?.(summary.id);
+            }}
           >
             {summary.expanded ? '−' : '+'}
           </button>
