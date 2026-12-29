@@ -654,6 +654,7 @@ mod tests {
             file: Some("routes/web.php".into()),
             line: Some(14),
             signals: RuntimeSignals::default(),
+            symbols: Vec::new(),
         });
         graph.add_node(Node {
             id: "action:CreateOrder".into(),
@@ -666,6 +667,7 @@ mod tests {
                 uses_transaction: true,
                 ..RuntimeSignals::default()
             },
+            symbols: Vec::new(),
         });
         graph.add_node(Node {
             id: "model:Order".into(),
@@ -675,6 +677,7 @@ mod tests {
             file: Some("app/Models/Order.php".into()),
             line: Some(5),
             signals: RuntimeSignals::default(),
+            symbols: Vec::new(),
         });
         graph.add_edge(Edge {
             from: "route:POST /orders".into(),

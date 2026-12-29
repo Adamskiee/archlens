@@ -266,10 +266,7 @@ fn extract_ts_visibility(node: TsNode<'_>, source: &[u8]) -> SymbolVisibility {
 fn extract_header_signature(node: TsNode<'_>, source: &[u8]) -> Option<String> {
     let raw = node_text(node, source)?;
     let end = raw.find(['{', ';']).unwrap_or(raw.len());
-    let collapsed: String = raw[..end]
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
+    let collapsed: String = raw[..end].split_whitespace().collect::<Vec<_>>().join(" ");
     if collapsed.is_empty() {
         return None;
     }
@@ -615,13 +612,43 @@ export { helper as publicHelper } from './helper';
         assert_eq!(
             summary,
             vec![
-                ("OrderClient", SymbolKind::Class, SymbolVisibility::Public, 11),
-                ("fetchOrders", SymbolKind::Method, SymbolVisibility::Public, 12),
+                (
+                    "OrderClient",
+                    SymbolKind::Class,
+                    SymbolVisibility::Public,
+                    11
+                ),
+                (
+                    "fetchOrders",
+                    SymbolKind::Method,
+                    SymbolVisibility::Public,
+                    12
+                ),
                 ("retry", SymbolKind::Method, SymbolVisibility::Protected, 15),
-                ("signHeader", SymbolKind::Method, SymbolVisibility::Private, 16),
-                ("formatTotal", SymbolKind::Function, SymbolVisibility::Public, 19),
-                ("API_VERSION", SymbolKind::Export, SymbolVisibility::Public, 23),
-                ("publicHelper", SymbolKind::Export, SymbolVisibility::Public, 24),
+                (
+                    "signHeader",
+                    SymbolKind::Method,
+                    SymbolVisibility::Private,
+                    16
+                ),
+                (
+                    "formatTotal",
+                    SymbolKind::Function,
+                    SymbolVisibility::Public,
+                    19
+                ),
+                (
+                    "API_VERSION",
+                    SymbolKind::Export,
+                    SymbolVisibility::Public,
+                    23
+                ),
+                (
+                    "publicHelper",
+                    SymbolKind::Export,
+                    SymbolVisibility::Public,
+                    24
+                ),
             ]
         );
     }

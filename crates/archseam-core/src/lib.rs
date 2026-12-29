@@ -1544,22 +1544,18 @@ mod tests {
         assert_eq!(restored_facts.symbols, symbols);
 
         // Backwards compatibility: missing symbols, visibility, and signature default cleanly.
-        let legacy_node: Node = serde_json::from_str(
-            r#"{"id":"a","label":"A","layer":"service"}"#,
-        )
-        .expect("deserialize legacy node");
+        let legacy_node: Node = serde_json::from_str(r#"{"id":"a","label":"A","layer":"service"}"#)
+            .expect("deserialize legacy node");
         assert!(legacy_node.symbols.is_empty());
 
-        let legacy_facts: FileFacts = serde_json::from_str(
-            r#"{"adapter":"ts","path":"src/a.ts","content_hash":"h"}"#,
-        )
-        .expect("deserialize legacy facts");
+        let legacy_facts: FileFacts =
+            serde_json::from_str(r#"{"adapter":"ts","path":"src/a.ts","content_hash":"h"}"#)
+                .expect("deserialize legacy facts");
         assert!(legacy_facts.symbols.is_empty());
 
-        let minimal_symbol: Symbol = serde_json::from_str(
-            r#"{"name":"run","kind":"method","line":3}"#,
-        )
-        .expect("deserialize minimal symbol");
+        let minimal_symbol: Symbol =
+            serde_json::from_str(r#"{"name":"run","kind":"method","line":3}"#)
+                .expect("deserialize minimal symbol");
         assert_eq!(minimal_symbol.visibility, SymbolVisibility::Public);
         assert_eq!(minimal_symbol.signature, None);
         assert_eq!(minimal_symbol.line, 3);

@@ -552,7 +552,9 @@ impl GraphStore {
 
         if found != SCHEMA_VERSION {
             let found_ver = found.parse::<u32>().ok();
-            let expected_ver = SCHEMA_VERSION.parse::<u32>().expect("numeric schema version");
+            let expected_ver = SCHEMA_VERSION
+                .parse::<u32>()
+                .expect("numeric schema version");
             if let Some(old_ver) = found_ver.filter(|&v| v < expected_ver) {
                 self.migrate_stale_cache(old_ver)?;
             } else {
@@ -1595,7 +1597,10 @@ mod tests {
             .expect("query migrated schema_version");
         assert_eq!(version, SCHEMA_VERSION);
         assert_eq!(SCHEMA_VERSION, "2");
-        assert!(store.load_all_file_facts().expect("facts cleared").is_empty());
+        assert!(store
+            .load_all_file_facts()
+            .expect("facts cleared")
+            .is_empty());
         assert_eq!(store.load_graph().expect("nodes cleared").node_count(), 0);
 
         let mut node = make_node("class:New", "New", Layer::Service, "app/New.php");
@@ -1608,9 +1613,14 @@ mod tests {
         });
         let mut graph = ArchGraph::new();
         graph.add_node(node.clone());
-        store.save(&graph, &[], &[]).expect("save v2 graph with symbols");
+        store
+            .save(&graph, &[], &[])
+            .expect("save v2 graph with symbols");
 
         let loaded = store.load_graph().expect("load v2 graph with symbols");
-        assert_eq!(loaded.node("class:New").expect("loaded node").symbols, node.symbols);
+        assert_eq!(
+            loaded.node("class:New").expect("loaded node").symbols,
+            node.symbols
+        );
     }
 }

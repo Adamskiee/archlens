@@ -1494,13 +1494,8 @@ fn extract_php_visibility(node: TsNode<'_>, source: &[u8]) -> SymbolVisibility {
 
 fn extract_header_signature(node: TsNode<'_>, source: &[u8]) -> Option<String> {
     let raw = node_text(node, source);
-    let end = raw
-        .find(['{', ';'])
-        .unwrap_or(raw.len());
-    let collapsed: String = raw[..end]
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
+    let end = raw.find(['{', ';']).unwrap_or(raw.len());
+    let collapsed: String = raw[..end].split_whitespace().collect::<Vec<_>>().join(" ");
     if collapsed.is_empty() {
         return None;
     }

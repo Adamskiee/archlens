@@ -367,6 +367,7 @@ mod tests {
             file: Some("app/Actions/Pay.php".into()),
             line: Some(10),
             signals: RuntimeSignals::default(),
+            symbols: Vec::new(),
         });
         graph.add_node(Node {
             id: "model:Payment".into(),
@@ -376,6 +377,7 @@ mod tests {
             file: Some("app/Models/Payment.php".into()),
             line: Some(5),
             signals: RuntimeSignals::default(),
+            symbols: Vec::new(),
         });
         graph.add_node(Node {
             id: "route:POST /pay".into(),
@@ -385,6 +387,7 @@ mod tests {
             file: Some("routes/web.php".into()),
             line: Some(12),
             signals: RuntimeSignals::default(),
+            symbols: Vec::new(),
         });
         graph.add_edge(Edge {
             from: "route:POST /pay".into(),
