@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import {
   getClusteredGraph,
   getContextMarkdown,
@@ -8,14 +10,18 @@ import {
   getGitDiffOverlay,
   getImpact,
   getNodeDetails,
+  MENU_ACTION_EVENT,
+  MENU_OPEN_RECENT_EVENT,
   openProject,
   pickProjectDirectory,
+  setRecentProjects as syncRecentProjectsMenu,
   startWatch,
   stopWatch,
   WATCH_UPDATED_EVENT,
   type ClusteredGraphView,
   type ClusterSummary,
   type GitDiffOverlay,
+  type MenuAction,
   type NodeDetails,
   type ProjectSummary,
   type ScanDiagnostic,
@@ -24,7 +30,7 @@ import {
 import { DiagnosticsDrawer } from './components/DiagnosticsDrawer';
 import { RemovedFilesBar } from './components/RemovedFilesBar';
 import { SearchModal } from './components/SearchModal';
-import { Canvas, type FocusTarget } from './graph/Canvas';
+import { Canvas, type FocusTarget, type ViewportAction, type ViewportActionType } from './graph/Canvas';
 import { buildImpactHighlight, type ImpactHighlightMap } from './graph/impact';
 import {
   applyVisualDecorations,
@@ -104,7 +110,9 @@ export function App() {
 
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
+  const [inspectorHidden, setInspectorHidden] = useState(false);
   const [focusTarget, setFocusTarget] = useState<FocusTarget | null>(null);
+  const [viewportAction, setViewportAction] = useState<ViewportAction | null>(null);
   const [nodeDetails, setNodeDetails] = useState<NodeDetails | null>(null);
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [detailsError, setDetailsError] = useState<string | null>(null);
@@ -126,6 +134,8 @@ export function App() {
   const detailsRequestIdRef = useRef(0);
   const diagnosticsRequestIdRef = useRef(0);
   const focusNonceRef = useRef(0);
+  const viewportNonceRef = useRef(0);
+  const filterInputRef = useRef<HTMLInputElement | null>(null);
   const diffEnabledRef = useRef(false);
   const baseRefRef = useRef('main');
   const impactHighlightRef = useRef<ImpactHighlightMap | null>(null);
@@ -492,12 +502,19 @@ export function App() {
 
   const handleSelectEntity = useCallback((nodeId: string | null) => {
     setSelectedNodeId(nodeId);
-    if (!nodeId) {
+    if (nodeId) {
+      setInspectorHidden(false);
+    } else {
+      setInspectorHidden(false);
       detailsRequestIdRef.current += 1;
       setNodeDetails(null);
       setDetailsError(null);
       setDetailsLoading(false);
     }
+  }, []);
+
+  const triggerViewportAction = useCallback((type: ViewportActionType) => {
+    setViewportAction({ type, nonce: ++viewportNonceRef.current });
   }, []);
 
   const focusAndSelectNode = useCallback(
@@ -508,6 +525,7 @@ export function App() {
       }
       setSelectedEdgeId(null);
       setSelectedNodeId(nodeId);
+      setInspectorHidden(false);
       setFocusTarget({ nodeId, nonce: ++focusNonceRef.current });
     },
     [loadGraphForClusters],
@@ -529,7 +547,7 @@ export function App() {
 
   const handleCopyContext = useCallback(async (nodeId: string) => {
     const markdown = await getContextMarkdown([nodeId]);
-    await navigator.clipboard.writeText(markdown);
+    await writeText(markdown);
   }, []);
 
   const handleOpenDiagnostics = useCallback(async () => {
@@ -561,15 +579,77 @@ export function App() {
     }
   }, [projectSummary]);
 
-  // Global Cmd/Ctrl+K and Escape shortcuts.
+  // Global cross-platform keyboard shortcuts.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+      const mod = event.metaKey || event.ctrlKey;
+      const key = event.key.toLowerCase();
+
+      if (mod && key === 'k') {
         if (!hasProjectRef.current) {
           return;
         }
         event.preventDefault();
         setSearchOpen((prev) => !prev);
+        return;
+      }
+
+      if (mod && key === 'o') {
+        event.preventDefault();
+        void handleOpenFolder();
+        return;
+      }
+
+      if ((mod && key === 'r') || event.key === 'F5') {
+        if (!hasProjectRef.current) {
+          return;
+        }
+        event.preventDefault();
+        handleRefresh();
+        return;
+      }
+
+      if (mod && key === 'f') {
+        const input = filterInputRef.current;
+        if (!input || input.disabled) {
+          return;
+        }
+        event.preventDefault();
+        input.focus();
+        input.select();
+        return;
+      }
+
+      if (event.key === 'F9') {
+        event.preventDefault();
+        setInspectorHidden((prev) => !prev);
+        return;
+      }
+
+      if (mod && key === '0') {
+        if (!hasProjectRef.current) {
+          return;
+        }
+        event.preventDefault();
+        triggerViewportAction('fit');
+        return;
+      }
+
+      if (mod && (event.key === '+' || event.key === '=')) {
+        if (!hasProjectRef.current) {
+          return;
+        }
+        event.preventDefault();
+        triggerViewportAction('zoom-in');
+        return;
+      }
+
+      if (mod && (event.key === '-' || event.key === '_')) {
+        if (!hasProjectRef.current) {
+          return;
+        }
+        event.preventDefault();
+        triggerViewportAction('zoom-out');
         return;
       }
 
@@ -587,6 +667,7 @@ export function App() {
         setRecentMenuOpen(false);
         setSelectedNodeId(null);
         setSelectedEdgeId(null);
+        setInspectorHidden(false);
         detailsRequestIdRef.current += 1;
         setNodeDetails(null);
         setDetailsError(null);
@@ -596,7 +677,115 @@ export function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [handleOpenFolder, handleRefresh, triggerViewportAction]);
+
+  // Keep native File -> Open Recent submenu synchronized with frontend preferences.
+  useEffect(() => {
+    void syncRecentProjectsMenu(recentProjects).catch(() => {
+      // Ignore menu sync errors outside a Tauri runtime (e.g. unit tests).
+    });
+  }, [recentProjects]);
+
+  // Keep native window title aligned with the active project.
+  useEffect(() => {
+    const title = projectSummary
+      ? `${getPathBasename(projectSummary.project_root)} — ArchSeam`
+      : 'ArchSeam';
+    void Promise.resolve()
+      .then(() => getCurrentWindow().setTitle(title))
+      .catch(() => {
+        // Ignore window title errors outside a Tauri runtime (e.g. unit tests).
+      });
+  }, [projectSummary]);
+
+  // Handle native menu bar events emitted from Rust.
+  useEffect(() => {
+    let unlistenAction: (() => void) | null = null;
+    let unlistenRecent: (() => void) | null = null;
+    let disposed = false;
+
+    void listen<MenuAction>(MENU_ACTION_EVENT, (event) => {
+      switch (event.payload) {
+        case 'open-folder':
+          void handleOpenFolder();
+          break;
+        case 'search-nodes':
+          if (hasProjectRef.current) {
+            setSearchOpen(true);
+          }
+          break;
+        case 'refresh':
+          handleRefresh();
+          break;
+        case 'expand-all':
+          handleExpandAll();
+          break;
+        case 'collapse-all':
+          handleCollapseAll();
+          break;
+        case 'toggle-diff':
+          if (hasProjectRef.current) {
+            handleToggleDiff();
+          }
+          break;
+        case 'zoom-in':
+          if (hasProjectRef.current) {
+            triggerViewportAction('zoom-in');
+          }
+          break;
+        case 'zoom-out':
+          if (hasProjectRef.current) {
+            triggerViewportAction('zoom-out');
+          }
+          break;
+        case 'fit-to-screen':
+          if (hasProjectRef.current) {
+            triggerViewportAction('fit');
+          }
+          break;
+      }
+    })
+      .then((fn) => {
+        if (disposed) {
+          fn();
+        } else {
+          unlistenAction = fn;
+        }
+      })
+      .catch(() => {
+        // Ignore listener registration errors outside a Tauri runtime.
+      });
+
+    void listen<string>(MENU_OPEN_RECENT_EVENT, (event) => {
+      if (event.payload) {
+        void openProjectByPath(event.payload);
+      }
+    })
+      .then((fn) => {
+        if (disposed) {
+          fn();
+        } else {
+          unlistenRecent = fn;
+        }
+      })
+      .catch(() => {
+        // Ignore listener registration errors outside a Tauri runtime.
+      });
+
+    return () => {
+      disposed = true;
+      unlistenAction?.();
+      unlistenRecent?.();
+    };
+  }, [
+    handleCollapseAll,
+    handleExpandAll,
+    handleOpenFolder,
+    handleRefresh,
+    handleToggleDiff,
+    openProjectByPath,
+    triggerViewportAction,
+  ]);
 
   useEffect(() => {
     if (!selectedNodeId || !projectSummary) {
@@ -869,6 +1058,7 @@ export function App() {
             Collapse All
           </button>
           <input
+            ref={filterInputRef}
             type="search"
             className="arch-filter-input"
             aria-label="Filter visible clusters and entities"
@@ -1042,12 +1232,13 @@ export function App() {
             nodes={layoutElements.nodes}
             edges={layoutElements.edges}
             focusTarget={focusTarget}
+            viewportAction={viewportAction}
             onSelectEntity={handleSelectEntity}
             onSelectEdge={setSelectedEdgeId}
           />
         )}
 
-        {selectedNodeId && (
+        {selectedNodeId && !inspectorHidden && (
           <NodeInspector
             details={nodeDetails}
             loading={detailsLoading}

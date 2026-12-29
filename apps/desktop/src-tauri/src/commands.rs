@@ -348,9 +348,12 @@ pub async fn pick_project_directory(
     state: State<'_, AppState>,
 ) -> Result<Option<String>, String> {
     let (tx, rx) = tokio::sync::oneshot::channel();
-    app.dialog().file().pick_folder(move |folder| {
-        let _ = tx.send(folder);
-    });
+    app.dialog()
+        .file()
+        .set_title("Open Project Folder — ArchSeam")
+        .pick_folder(move |folder| {
+            let _ = tx.send(folder);
+        });
 
     let Some(file_path) = rx
         .await
@@ -373,6 +376,12 @@ pub async fn pick_project_directory(
     *approved = updated;
 
     Ok(Some(canonical.to_string_lossy().into_owned()))
+}
+
+/// Synchronizes the native `File -> Open Recent` submenu with the frontend's recent projects list.
+#[tauri::command]
+pub fn set_recent_projects(app: AppHandle, paths: Vec<String>) -> Result<(), String> {
+    crate::menu::update_recent_projects(&app, paths)
 }
 
 /// Scans or loads a cached project directory and sets it as the active workspace.

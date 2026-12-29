@@ -1,10 +1,24 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the main ArchSeam window",
+  "description": "Minimal capability for the main ArchSeam window",
   "windows": ["main"],
   "permissions": [
-    "core:default",
-    "dialog:allow-open"
+    "core:event:default",
+    "core:window:allow-set-title",
+    "clipboard-manager:allow-write-text",
+    "allow-pick-project-directory",
+    "allow-open-project",
+    "allow-get-clustered-graph",
+    "allow-get-impact",
+    "allow-get-feature-subgraph",
+    "allow-get-context-markdown",
+    "allow-get-git-diff-overlay",
+    "allow-get-node-details",
+    "allow-search-nodes",
+    "allow-get-diagnostics",
+    "allow-start-watch",
+    "allow-stop-watch",
+    "allow-set-recent-projects"
   ]
 }

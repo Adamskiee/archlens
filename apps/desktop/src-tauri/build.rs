@@ -1,3 +1,23 @@
+const COMMANDS: &[&str] = &[
+    "pick_project_directory",
+    "open_project",
+    "get_clustered_graph",
+    "get_impact",
+    "get_feature_subgraph",
+    "get_context_markdown",
+    "get_git_diff_overlay",
+    "get_node_details",
+    "search_nodes",
+    "get_diagnostics",
+    "start_watch",
+    "stop_watch",
+    "set_recent_projects",
+];
+
 fn main() {
-    tauri_build::build()
+    tauri_build::try_build(
+        tauri_build::Attributes::new()
+            .app_manifest(tauri_build::AppManifest::new().commands(COMMANDS)),
+    )
+    .expect("failed to run tauri-build");
 }

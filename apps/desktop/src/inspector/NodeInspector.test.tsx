@@ -279,5 +279,55 @@ describe('NodeInspector', () => {
       tree = render(sampleDetails, copyFail);
       expect(findElement(tree, (el) => el.props.className === 'arch-inspector-error')).toBeNull();
     });
+
+    it('uses @tauri-apps/plugin-clipboard-manager writeText when copying open command', async () => {
+      const writeTextMock = vi.fn().mockResolvedValue(undefined);
+      vi.doMock('@tauri-apps/plugin-clipboard-manager', () => ({
+        writeText: writeTextMock,
+      }));
+
+      const stateValues: unknown[] = [];
+      let stateCursor = 0;
+
+      vi.doMock('react', async () => {
+        const actual = await vi.importActual<typeof import('react')>('react');
+        return {
+          ...actual,
+          useState: <T,>(initial: T) => {
+            const index = stateCursor++;
+            if (!(index in stateValues)) {
+              stateValues[index] = initial;
+            }
+            const setState = (next: T) => {
+              stateValues[index] = next;
+            };
+            return [stateValues[index] as T, setState] as const;
+          },
+          useEffect: () => {},
+        };
+      });
+
+      const { NodeInspector: HookedInspector } = await import('./NodeInspector');
+      const tree = HookedInspector({
+        details: sampleDetails,
+        loading: false,
+        error: null,
+        diffStatus: null,
+        onClose: vi.fn(),
+        onSelectNeighbor: vi.fn(),
+        onCopyContext: vi.fn().mockResolvedValue(undefined),
+      });
+
+      const openBtn = findElement(
+        tree,
+        (el) => el.type === 'button' && el.props.children === 'Copy Open Command',
+      );
+      expect(openBtn).not.toBeNull();
+      (openBtn!.props.onClick as () => void)();
+      await Promise.resolve();
+
+      expect(writeTextMock).toHaveBeenCalledTimes(1);
+      expect(writeTextMock).toHaveBeenCalledWith(expect.stringContaining('CreateOrder.php:14'));
+    });
   });
 });
