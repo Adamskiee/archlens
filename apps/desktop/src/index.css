@@ -3,8 +3,11 @@
   --bg-app: #0b0e14;
   --bg-surface: #121722;
   --bg-elevated: #181f2e;
+  --bg-elevated-hover: #20293c;
   --bg-cluster-expanded: rgba(20, 26, 39, 0.68);
   --bg-cluster-header: rgba(24, 31, 46, 0.92);
+  --bg-legend: rgba(18, 23, 34, 0.92);
+  --bg-edge-tooltip: rgba(18, 23, 34, 0.95);
   --border-subtle: #252d3d;
   --border-strong: #374357;
   --border-accent: #6366f1;
@@ -23,11 +26,131 @@
   --error-border: rgba(248, 113, 113, 0.45);
   --error-text: #fca5a5;
   --warning-text: #fcd34d;
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --edge-default: #56637a;
+  --edge-text: #e6edf7;
+  --edge-text-bg: #181f2e;
+  --shadow-soft: 0 4px 12px rgba(0, 0, 0, 0.35);
+  --shadow-elevated: 0 8px 24px rgba(0, 0, 0, 0.45);
+  --shadow-modal: 0 24px 60px rgba(0, 0, 0, 0.55);
+  --backdrop-modal: rgba(5, 8, 13, 0.68);
+  --option-bg: #121722;
+  --option-text: #e6edf7;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, ui-sans-serif, sans-serif;
   font-size: 13px;
   line-height: 1.4;
   color: var(--text-primary);
   background-color: var(--bg-app);
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --bg-app: #f8fafc;
+    --bg-surface: #ffffff;
+    --bg-elevated: #f1f5f9;
+    --bg-elevated-hover: #e2e8f0;
+    --bg-cluster-expanded: rgba(241, 245, 249, 0.78);
+    --bg-cluster-header: rgba(255, 255, 255, 0.94);
+    --bg-legend: rgba(255, 255, 255, 0.94);
+    --bg-edge-tooltip: rgba(255, 255, 255, 0.96);
+    --border-subtle: #cbd5e1;
+    --border-strong: #64748b;
+    --border-accent: #4f46e5;
+    --text-primary: #0f172a;
+    --text-secondary: #334155;
+    --text-muted: #475569;
+    --accent-primary: #4f46e5;
+    --accent-primary-hover: #4338ca;
+    --accent-domain: #0369a1;
+    --accent-layer: #6d28d9;
+    --signal-lifecycle: #b45309;
+    --signal-tx: #047857;
+    --signal-lock: #b91c1c;
+    --signal-after-commit: #7e22ce;
+    --error-bg: rgba(220, 38, 38, 0.1);
+    --error-border: rgba(185, 28, 28, 0.45);
+    --error-text: #991b1b;
+    --warning-text: #92400e;
+    --edge-default: #64748b;
+    --edge-text: #0f172a;
+    --edge-text-bg: #ffffff;
+    --shadow-soft: 0 4px 12px rgba(15, 23, 42, 0.1);
+    --shadow-elevated: 0 8px 24px rgba(15, 23, 42, 0.14);
+    --shadow-modal: 0 24px 60px rgba(15, 23, 42, 0.22);
+    --backdrop-modal: rgba(15, 23, 42, 0.42);
+    --option-bg: #ffffff;
+    --option-text: #0f172a;
+  }
+
+  .arch-cluster-header:hover .arch-cluster-label {
+    color: var(--text-primary);
+  }
+
+  .arch-btn--active {
+    background-color: rgba(3, 105, 161, 0.12);
+    border-color: rgba(3, 105, 161, 0.55);
+    color: #0369a1;
+  }
+
+  .arch-badge--layer {
+    background-color: rgba(79, 70, 229, 0.12);
+    color: #3730a3;
+    border-color: rgba(79, 70, 229, 0.35);
+  }
+
+  .arch-badge--impact {
+    background-color: rgba(194, 65, 12, 0.12);
+    color: #9a3412;
+    border-color: rgba(194, 65, 12, 0.42);
+  }
+
+  .arch-pill--diff-added {
+    color: #166534;
+    background-color: rgba(22, 163, 74, 0.12);
+    border-color: rgba(22, 163, 74, 0.45);
+  }
+
+  .arch-pill--diff-modified {
+    color: #92400e;
+    background-color: rgba(217, 119, 6, 0.12);
+    border-color: rgba(217, 119, 6, 0.45);
+  }
+
+  .arch-pill--diff-impacted {
+    color: #075985;
+    background-color: rgba(2, 132, 199, 0.12);
+    border-color: rgba(2, 132, 199, 0.45);
+  }
+
+  .arch-pill--impact-target {
+    color: #3730a3;
+    background-color: rgba(79, 70, 229, 0.14);
+    border-color: rgba(79, 70, 229, 0.5);
+  }
+
+  .arch-pill--impact-depth-1 {
+    color: #9a3412;
+    background-color: rgba(234, 88, 12, 0.14);
+    border-color: rgba(234, 88, 12, 0.45);
+  }
+
+  .arch-pill--impact-depth-2plus {
+    color: #075985;
+    background-color: rgba(2, 132, 199, 0.12);
+    border-color: rgba(2, 132, 199, 0.45);
+  }
+
+  .arch-inspector-feedback {
+    color: #166534;
+  }
+
+  .arch-inspector-error {
+    color: #991b1b;
+  }
+
+  .arch-inspector-neighbor-btn:hover .arch-inspector-neighbor-label {
+    color: #1d4ed8;
+  }
 }
 
 *,
@@ -76,7 +199,7 @@ body,
 }
 
 .arch-brand {
-  font-size: 14px;
+  font-size: 1.077rem;
   font-weight: 700;
   letter-spacing: -0.01em;
   color: var(--text-primary);
@@ -90,15 +213,15 @@ body,
   color: var(--text-primary);
   border-radius: 6px;
   padding: 5px 11px;
-  font-size: 12px;
+  font-size: 0.923rem;
   font-weight: 500;
   cursor: pointer;
   transition: background-color 120ms ease, border-color 120ms ease, opacity 120ms ease;
 }
 
 .arch-btn:hover:not(:disabled) {
-  background-color: #20293c;
-  border-color: #4b5a73;
+  background-color: var(--bg-elevated-hover);
+  border-color: var(--border-strong);
 }
 
 .arch-btn:focus-visible {
@@ -129,7 +252,7 @@ body,
   border: 1px solid var(--border-strong);
   background-color: var(--bg-app);
   color: var(--text-primary);
-  font-size: 12px;
+  font-size: 0.923rem;
 }
 
 .arch-filter-input::placeholder {
@@ -153,7 +276,7 @@ body,
   justify-content: space-between;
   gap: 12px;
   padding: 8px 14px;
-  font-size: 12px;
+  font-size: 0.923rem;
   flex-shrink: 0;
 }
 
@@ -174,7 +297,7 @@ body,
   color: var(--error-text);
   border-radius: 4px;
   padding: 2px 8px;
-  font-size: 11px;
+  font-size: 0.846rem;
   cursor: pointer;
   flex-shrink: 0;
 }
@@ -205,9 +328,9 @@ body,
   background-color: var(--bg-elevated);
   border: 1px solid var(--border-strong);
   color: var(--text-primary);
-  font-size: 12px;
+  font-size: 0.923rem;
   font-weight: 500;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--shadow-elevated);
 }
 
 .arch-empty-state {
@@ -222,14 +345,14 @@ body,
 
 .arch-empty-title {
   margin: 0 0 8px;
-  font-size: 16px;
+  font-size: 1.231rem;
   font-weight: 600;
   color: var(--text-primary);
 }
 
 .arch-empty-subtitle {
   margin: 0 0 18px;
-  font-size: 13px;
+  font-size: 1rem;
   color: var(--text-secondary);
 }
 
@@ -244,7 +367,7 @@ body,
   background-color: var(--bg-surface);
   border-top: 1px solid var(--border-subtle);
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: 0.846rem;
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
   flex-wrap: wrap;
@@ -303,7 +426,7 @@ body,
   padding: 10px 12px;
   background-color: var(--bg-surface);
   border: 1px solid var(--border-strong);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--shadow-soft);
 }
 
 .arch-cluster--collapsed.arch-cluster--kind-domain {
@@ -370,7 +493,7 @@ body,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: 1rem;
   font-weight: 600;
   color: var(--text-primary);
 }
@@ -381,7 +504,7 @@ body,
   background-color: var(--bg-elevated);
   border: 1px solid var(--border-subtle);
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: 0.846rem;
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
 }
@@ -397,14 +520,14 @@ body,
   border: 1px solid var(--border-strong);
   background-color: var(--bg-elevated);
   color: var(--text-primary);
-  font-size: 14px;
+  font-size: 1.077rem;
   line-height: 1;
   cursor: pointer;
   flex-shrink: 0;
 }
 
 .arch-cluster-toggle:hover {
-  background-color: #242f45;
+  background-color: var(--bg-elevated-hover);
   border-color: var(--border-accent);
 }
 
@@ -432,14 +555,14 @@ body,
   border-radius: 8px;
   background-color: var(--bg-elevated);
   border: 1px solid var(--border-strong);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--shadow-soft);
   cursor: pointer;
   transition: opacity 140ms ease, border-color 140ms ease, background-color 140ms ease;
 }
 
 .arch-entity:hover {
   border-color: var(--border-accent);
-  background-color: #1f283b;
+  background-color: var(--bg-elevated-hover);
 }
 
 .arch-entity-top {
@@ -458,7 +581,7 @@ body,
 }
 
 .arch-entity-label {
-  font-size: 12px;
+  font-size: 0.923rem;
   font-weight: 600;
   color: var(--text-primary);
   overflow: hidden;
@@ -468,7 +591,7 @@ body,
 
 .arch-entity-file {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 10px;
+  font-size: 0.846rem;
   color: var(--text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -480,7 +603,7 @@ body,
   display: inline-block;
   padding: 1px 6px;
   border-radius: 4px;
-  font-size: 10px;
+  font-size: 0.846rem;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.03em;
@@ -509,7 +632,7 @@ body,
   display: inline-block;
   padding: 1px 5px;
   border-radius: 4px;
-  font-size: 10px;
+  font-size: 0.846rem;
   line-height: 1.3;
   white-space: nowrap;
   flex-shrink: 0;
@@ -564,18 +687,18 @@ body,
 }
 
 .react-flow__edge-path {
-  stroke: #56637a;
+  stroke: var(--edge-default);
   stroke-width: 1.5;
 }
 
 .react-flow__edge-text {
-  fill: #e6edf7;
-  font-size: 11px;
+  fill: var(--edge-text);
+  font-size: 0.846rem;
   font-weight: 600;
 }
 
 .react-flow__edge-textbg {
-  fill: #181f2e;
+  fill: var(--edge-text-bg);
 }
 
 .react-flow__controls,
@@ -612,7 +735,7 @@ body,
   border: 1px solid var(--border-subtle);
   background-color: var(--bg-app);
   color: var(--text-primary);
-  font-size: 12px;
+  font-size: 0.923rem;
 }
 
 .arch-diff-summary {
@@ -673,7 +796,7 @@ body,
   background-color: var(--bg-surface);
   border-left: 1px solid var(--border-subtle);
   z-index: 20;
-  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--shadow-elevated);
 }
 
 .arch-inspector-header {
@@ -694,7 +817,7 @@ body,
 
 .arch-inspector-title {
   margin: 0;
-  font-size: 14px;
+  font-size: 1.077rem;
   font-weight: 600;
   color: var(--text-primary);
   word-break: break-word;
@@ -727,7 +850,7 @@ body,
 
 .arch-inspector-section-title {
   margin: 0;
-  font-size: 11px;
+  font-size: 0.846rem;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -737,7 +860,7 @@ body,
 .arch-inspector-file {
   margin: 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 12px;
+  font-size: 0.923rem;
   color: var(--text-secondary);
   word-break: break-all;
 }
@@ -750,19 +873,19 @@ body,
 
 .arch-inspector-feedback {
   margin: 0;
-  font-size: 12px;
+  font-size: 0.923rem;
   color: #4ade80;
 }
 
 .arch-inspector-error {
   margin: 0;
-  font-size: 12px;
+  font-size: 0.923rem;
   color: #f87171;
 }
 
 .arch-inspector-empty {
   margin: 0;
-  font-size: 12px;
+  font-size: 0.923rem;
   color: var(--text-muted);
 }
 
@@ -810,7 +933,7 @@ body,
 }
 
 .arch-inspector-neighbor-label {
-  font-size: 12px;
+  font-size: 0.923rem;
   font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -838,7 +961,7 @@ body,
   background-color: var(--bg-app);
   color: var(--text-muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 10px;
+  font-size: 0.846rem;
   line-height: 1.4;
 }
 
@@ -850,7 +973,7 @@ body,
   align-items: flex-start;
   justify-content: center;
   padding-top: 12vh;
-  background-color: rgba(5, 8, 13, 0.68);
+  background-color: var(--backdrop-modal);
   backdrop-filter: blur(2px);
 }
 
@@ -862,7 +985,7 @@ body,
   background-color: var(--bg-surface);
   border: 1px solid var(--border-strong);
   border-radius: 10px;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  box-shadow: var(--shadow-modal);
   overflow: hidden;
 }
 
@@ -882,7 +1005,7 @@ body,
   border: 1px solid var(--border-strong);
   background-color: var(--bg-app);
   color: var(--text-primary);
-  font-size: 13px;
+  font-size: 1rem;
 }
 
 .arch-search-input:focus {
@@ -892,7 +1015,7 @@ body,
 
 .arch-search-close {
   flex-shrink: 0;
-  font-size: 11px;
+  font-size: 0.846rem;
   padding: 4px 8px;
 }
 
@@ -904,14 +1027,14 @@ body,
 
 .arch-search-status {
   margin: 12px 8px;
-  font-size: 12px;
+  font-size: 0.923rem;
   color: var(--text-muted);
   text-align: center;
 }
 
 .arch-search-error {
   margin: 12px 8px;
-  font-size: 12px;
+  font-size: 0.923rem;
   color: var(--error-text);
   text-align: center;
 }
@@ -955,7 +1078,7 @@ body,
 }
 
 .arch-search-item-label {
-  font-size: 13px;
+  font-size: 1rem;
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -965,7 +1088,7 @@ body,
 .arch-search-item-file {
   width: 100%;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 11px;
+  font-size: 0.846rem;
   color: var(--text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -999,7 +1122,7 @@ body,
   background-color: var(--bg-surface);
   border-left: 1px solid var(--border-subtle);
   z-index: 25;
-  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--shadow-elevated);
 }
 
 .arch-diagnostics-filters {
@@ -1062,7 +1185,7 @@ body,
 
 .arch-diagnostic-path {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 11px;
+  font-size: 0.846rem;
   color: var(--text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1071,7 +1194,7 @@ body,
 
 .arch-diagnostic-message {
   margin: 0;
-  font-size: 12px;
+  font-size: 0.923rem;
   color: var(--text-primary);
   word-break: break-word;
 }
@@ -1094,7 +1217,7 @@ body,
   background: transparent;
   border: none;
   color: var(--text-primary);
-  font-size: 12px;
+  font-size: 0.923rem;
   cursor: pointer;
   text-align: left;
 }
@@ -1106,7 +1229,7 @@ body,
 }
 
 .arch-removed-chevron {
-  font-size: 11px;
+  font-size: 0.846rem;
   color: var(--text-secondary);
 }
 
@@ -1126,7 +1249,7 @@ body,
 
 .arch-removed-item {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 11px;
+  font-size: 0.846rem;
   color: var(--text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1146,10 +1269,10 @@ body,
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  background-color: rgba(18, 23, 34, 0.92);
+  background-color: var(--bg-legend);
   border: 1px solid var(--border-subtle);
   border-radius: 8px;
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
+  box-shadow: var(--shadow-elevated);
   overflow: hidden;
 }
 
@@ -1159,7 +1282,7 @@ body,
   border: none;
   padding: 5px 10px;
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: 0.846rem;
   font-weight: 600;
   cursor: pointer;
 }
@@ -1183,7 +1306,7 @@ body,
 }
 
 .arch-legend-heading {
-  font-size: 10px;
+  font-size: 0.846rem;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -1194,7 +1317,7 @@ body,
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 11px;
+  font-size: 0.846rem;
   color: var(--text-secondary);
 }
 
@@ -1226,9 +1349,9 @@ body,
   gap: 6px;
   padding: 5px 10px;
   border-radius: 999px;
-  background-color: rgba(18, 23, 34, 0.95);
+  background-color: var(--bg-edge-tooltip);
   border: 1px solid var(--border-strong);
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--shadow-elevated);
   pointer-events: none;
 }
 
@@ -1247,7 +1370,7 @@ body,
   border-radius: 8px;
   background-color: var(--bg-surface);
   border: 1px solid var(--border-strong);
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--shadow-elevated);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -1268,7 +1391,7 @@ body,
   border-radius: 5px;
   padding: 5px 8px;
   color: var(--text-primary);
-  font-size: 12px;
+  font-size: 0.923rem;
   text-align: left;
   cursor: pointer;
   overflow: hidden;
@@ -1288,7 +1411,7 @@ body,
   width: 22px;
   height: 22px;
   color: var(--text-muted);
-  font-size: 14px;
+  font-size: 1.077rem;
   line-height: 1;
   cursor: pointer;
   flex-shrink: 0;
@@ -1308,7 +1431,7 @@ body,
 
 .arch-recent-empty-title {
   margin: 0 0 8px;
-  font-size: 11px;
+  font-size: 0.846rem;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -1349,7 +1472,7 @@ body,
 }
 
 .arch-recent-empty-name {
-  font-size: 12px;
+  font-size: 0.923rem;
   font-weight: 600;
   color: var(--text-primary);
 }
@@ -1357,7 +1480,7 @@ body,
 .arch-recent-empty-path {
   width: 100%;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 10px;
+  font-size: 0.846rem;
   color: var(--text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1372,7 +1495,7 @@ body,
 }
 
 .arch-editor-label {
-  font-size: 11px;
+  font-size: 0.846rem;
   color: var(--text-secondary);
 }
 
@@ -1384,7 +1507,7 @@ body,
   border: 1px solid var(--border-strong);
   background-color: var(--bg-app);
   color: var(--text-primary);
-  font-size: 12px;
+  font-size: 0.923rem;
 }
 
 .arch-editor-select:focus,
@@ -1417,7 +1540,7 @@ body,
 .arch-banner-select {
   width: auto;
   padding: 2px 6px;
-  font-size: 11px;
+  font-size: 0.846rem;
 }
 
 .arch-badge--impact {
@@ -1433,7 +1556,7 @@ body,
   border: 1px solid rgba(56, 189, 248, 0.4);
   background-color: rgba(56, 189, 248, 0.12);
   color: var(--accent-domain);
-  font-size: 10px;
+  font-size: 0.846rem;
   font-weight: 600;
   cursor: pointer;
   flex-shrink: 0;
@@ -1495,4 +1618,71 @@ body,
 .arch-impact-depth-select {
   width: auto;
   flex-shrink: 0;
+}
+
+.arch-editor-select option,
+.arch-impact-depth-select option,
+.arch-banner-select option {
+  background-color: var(--option-bg);
+  color: var(--option-text);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media (forced-colors: active) {
+  .arch-badge,
+  .arch-pill,
+  .arch-banner,
+  .arch-entity,
+  .arch-cluster,
+  .arch-editor-select,
+  .arch-impact-depth-select,
+  .arch-banner-select {
+    forced-color-adjust: auto;
+    border-color: ButtonBorder;
+  }
+
+  .arch-entity--impact-target,
+  .arch-cluster--impact-target,
+  .arch-entity--impact-depth-1,
+  .arch-cluster--impact-depth-1,
+  .arch-entity--impact-depth-2plus,
+  .arch-cluster--impact-depth-2plus,
+  .arch-entity--diff-added,
+  .arch-cluster--diff-added,
+  .arch-entity--diff-modified,
+  .arch-cluster--diff-modified,
+  .arch-entity--diff-impacted,
+  .arch-cluster--diff-impacted {
+    border-color: Highlight !important;
+    outline: 2px solid Highlight;
+  }
+
+  .arch-btn--active,
+  .arch-btn--primary {
+    border-color: Highlight;
+    color: HighlightText;
+    background-color: Highlight;
+  }
 }
