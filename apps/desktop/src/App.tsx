@@ -30,6 +30,7 @@ import {
 import { DiagnosticsDrawer } from './components/DiagnosticsDrawer';
 import { RemovedFilesBar } from './components/RemovedFilesBar';
 import { SearchModal } from './components/SearchModal';
+import { SettingsModal } from './components/SettingsModal';
 import { Canvas, type FocusTarget, type ViewportAction, type ViewportActionType } from './graph/Canvas';
 import { buildImpactHighlight, type ImpactHighlightMap } from './graph/impact';
 import {
@@ -39,6 +40,7 @@ import {
   type GraphLayoutResult,
 } from './graph/layout';
 import { NodeInspector } from './inspector/NodeInspector';
+import { formatModShortcut } from './utils/platform';
 import {
   loadEditorCommand,
   loadRecentProjects,
@@ -118,6 +120,7 @@ export function App() {
   const [detailsError, setDetailsError] = useState<string | null>(null);
 
   const [searchOpen, setSearchOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
   const [diagnostics, setDiagnostics] = useState<ScanDiagnostic[]>([]);
   const [diagnosticsLoading, setDiagnosticsLoading] = useState(false);
@@ -143,8 +146,12 @@ export function App() {
   const focusedDomainRef = useRef<string | null>(null);
   const focusDepthRef = useRef(2);
   const searchOpenRef = useRef(false);
+  const settingsOpenRef = useRef(false);
   const diagnosticsOpenRef = useRef(false);
   const hasProjectRef = useRef(false);
+  const searchTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const settingsTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const recentAnchorRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     expandedClustersRef.current = expandedClusters;
@@ -179,8 +186,26 @@ export function App() {
   }, [searchOpen]);
 
   useEffect(() => {
+    settingsOpenRef.current = settingsOpen;
+  }, [settingsOpen]);
+
+  useEffect(() => {
     diagnosticsOpenRef.current = diagnosticsOpen;
   }, [diagnosticsOpen]);
+
+  useEffect(() => {
+    if (!recentMenuOpen) {
+      return;
+    }
+    const onMouseDown = (event: MouseEvent) => {
+      const target = event.target;
+      if (recentAnchorRef.current && target instanceof Node && !recentAnchorRef.current.contains(target)) {
+        setRecentMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    return () => document.removeEventListener('mousedown', onMouseDown);
+  }, [recentMenuOpen]);
 
   useEffect(() => {
     hasProjectRef.current = projectSummary !== null;
@@ -410,6 +435,10 @@ export function App() {
       setSelectedNodeId(null);
       setSelectedEdgeId(null);
       setNodeDetails(null);
+      diffEnabledRef.current = false;
+      setDiffEnabled(false);
+      baseRefRef.current = 'main';
+      setBaseRef('main');
       setDiffOverlay(null);
       handleClearImpact();
       focusedDomainRef.current = null;
@@ -418,6 +447,7 @@ export function App() {
       setDiagnosticsOpen(false);
       setDiagnostics([]);
       setSearchOpen(false);
+      setSettingsOpen(false);
       await scanAndLoadProject(selectedPath, false, []);
     },
     [handleClearImpact, scanAndLoadProject],
@@ -503,6 +533,7 @@ export function App() {
   const handleSelectEntity = useCallback((nodeId: string | null) => {
     setSelectedNodeId(nodeId);
     if (nodeId) {
+      setDiagnosticsOpen(false);
       setInspectorHidden(false);
     } else {
       setInspectorHidden(false);
@@ -525,6 +556,7 @@ export function App() {
       }
       setSelectedEdgeId(null);
       setSelectedNodeId(nodeId);
+      setDiagnosticsOpen(false);
       setInspectorHidden(false);
       setFocusTarget({ nodeId, nonce: ++focusNonceRef.current });
     },
@@ -558,6 +590,7 @@ export function App() {
       setDiagnosticsOpen(false);
       return;
     }
+    setInspectorHidden(true);
     setDiagnosticsOpen(true);
     const requestId = ++diagnosticsRequestIdRef.current;
     setDiagnosticsLoading(true);
@@ -591,6 +624,12 @@ export function App() {
         }
         event.preventDefault();
         setSearchOpen((prev) => !prev);
+        return;
+      }
+
+      if (mod && event.key === ',') {
+        event.preventDefault();
+        setSettingsOpen((prev) => !prev);
         return;
       }
 
@@ -654,6 +693,11 @@ export function App() {
       }
 
       if (event.key === 'Escape') {
+        if (settingsOpenRef.current) {
+          event.preventDefault();
+          setSettingsOpen(false);
+          return;
+        }
         if (searchOpenRef.current) {
           event.preventDefault();
           setSearchOpen(false);
@@ -662,6 +706,11 @@ export function App() {
         if (diagnosticsOpenRef.current) {
           event.preventDefault();
           setDiagnosticsOpen(false);
+          return;
+        }
+        const active = document.activeElement;
+        if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
+          active.blur();
           return;
         }
         setRecentMenuOpen(false);
@@ -911,31 +960,36 @@ export function App() {
   return (
     <div className="arch-app">
       <header className="arch-toolbar">
+        {hasProject && projectBasename && (
+          <h1 className="sr-only">{`${projectBasename} — ArchSeam`}</h1>
+        )}
         <div className="arch-toolbar-group">
-          <span className="arch-brand">ArchSeam</span>
           <button
             type="button"
             className="arch-btn arch-btn--primary"
             onClick={() => void handleOpenFolder()}
             disabled={loading}
+            title={`Open a local repository folder (${formatModShortcut('O')})`}
           >
             Open Folder
           </button>
           {recentProjects.length > 0 && (
-            <div className="arch-recent-anchor">
+            <div className="arch-recent-anchor" ref={recentAnchorRef}>
               <button
                 type="button"
                 className="arch-btn"
                 aria-expanded={recentMenuOpen}
+                aria-haspopup="true"
                 onClick={() => setRecentMenuOpen((prev) => !prev)}
                 disabled={loading}
+                title="Open a recently viewed project"
               >
                 Recent
               </button>
               {recentMenuOpen && (
-                <div className="arch-recent-menu" role="menu" aria-label="Recent projects">
+                <ul className="arch-recent-menu" aria-label="Recent projects">
                   {recentProjects.map((projectPath) => (
-                    <div key={projectPath} className="arch-recent-menu-row">
+                    <li key={projectPath} className="arch-recent-menu-row">
                       <button
                         type="button"
                         className="arch-recent-menu-open"
@@ -952,9 +1006,9 @@ export function App() {
                       >
                         ×
                       </button>
-                    </div>
+                    </li>
                   ))}
-                </div>
+                </ul>
               )}
             </div>
           )}
@@ -963,6 +1017,7 @@ export function App() {
             className="arch-btn"
             onClick={handleRefresh}
             disabled={!hasProject || loading}
+            title={`Refresh project graph using cache (${formatModShortcut('R')})`}
           >
             Refresh
           </button>
@@ -971,6 +1026,7 @@ export function App() {
             className="arch-btn"
             onClick={handleForceRescan}
             disabled={!hasProject || loading}
+            title="Bypass cache and run a full project rescan"
           >
             Force Rescan
           </button>
@@ -993,59 +1049,79 @@ export function App() {
             aria-pressed={diffEnabled}
             onClick={handleToggleDiff}
             disabled={!hasProject || loading || diffLoading}
+            title="Toggle Git diff overlay highlighting added, modified, and impacted nodes"
           >
             Diff Overlay
           </button>
-          <input
-            type="text"
-            className="arch-ref-input"
-            aria-label="Base Git ref for diff overlay"
-            placeholder="main"
-            value={baseRef}
-            onChange={(event) => setBaseRef(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') {
-                handleApplyDiffRef();
-              }
-            }}
-            disabled={!hasProject || diffLoading}
-          />
-          <button
-            type="button"
-            className="arch-btn"
-            onClick={handleApplyDiffRef}
-            disabled={!hasProject || diffLoading}
-          >
-            Apply
-          </button>
+          {diffEnabled && (
+            <>
+              <input
+                type="text"
+                className="arch-ref-input"
+                aria-label="Base Git ref for diff overlay"
+                placeholder="main"
+                spellCheck={false}
+                autoComplete="off"
+                title="Git base branch, tag, or commit for Diff Overlay"
+                value={baseRef}
+                onChange={(event) => setBaseRef(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    handleApplyDiffRef();
+                  }
+                }}
+                disabled={!hasProject || diffLoading}
+              />
+              <button
+                type="button"
+                className="arch-btn"
+                onClick={handleApplyDiffRef}
+                disabled={!hasProject || diffLoading}
+                title="Apply Git base ref to Diff Overlay"
+              >
+                Apply
+              </button>
+            </>
+          )}
           {diffEnabled && diffOverlay && (
             <span
               className="arch-diff-summary"
               title={`Diff against ${diffOverlay.base_ref}: ${diffOverlay.summary.changed_files} changed files`}
             >
-              <span className="arch-pill arch-pill--diff-added">{`+${diffOverlay.summary.added_nodes}`}</span>
-              <span className="arch-pill arch-pill--diff-modified">{`~${diffOverlay.summary.modified_nodes}`}</span>
-              <span className="arch-pill arch-pill--diff-impacted">{`!${diffOverlay.summary.impacted_nodes}`}</span>
+              <span className="arch-pill arch-pill--diff-added">
+                {`+${diffOverlay.summary.added_nodes}`}
+                <span className="sr-only"> added</span>
+              </span>
+              <span className="arch-pill arch-pill--diff-modified">
+                {`~${diffOverlay.summary.modified_nodes}`}
+                <span className="sr-only"> modified</span>
+              </span>
+              <span className="arch-pill arch-pill--diff-impacted">
+                {`!${diffOverlay.summary.impacted_nodes}`}
+                <span className="sr-only"> impacted</span>
+              </span>
             </span>
           )}
         </div>
 
         <div className="arch-toolbar-group">
           <button
+            ref={searchTriggerRef}
             type="button"
             className="arch-btn arch-search-trigger"
             onClick={() => setSearchOpen(true)}
             disabled={!hasProject}
-            title="Search all nodes (Cmd/Ctrl+K)"
+            title={`Search all nodes including collapsed clusters (${formatModShortcut('K')})`}
           >
             <span>Search</span>
-            <kbd className="arch-kbd">⌘K</kbd>
+            <kbd className="arch-kbd">{formatModShortcut('K')}</kbd>
           </button>
           <button
             type="button"
             className="arch-btn"
             onClick={handleExpandAll}
             disabled={!hasClusters || loading}
+            title="Expand all clusters (up to safety limit)"
           >
             Expand All
           </button>
@@ -1054,6 +1130,7 @@ export function App() {
             className="arch-btn"
             onClick={handleCollapseAll}
             disabled={!hasClusters || expandedClusters.length === 0 || loading}
+            title="Collapse all expanded clusters"
           >
             Collapse All
           </button>
@@ -1062,11 +1139,23 @@ export function App() {
             type="search"
             className="arch-filter-input"
             aria-label="Filter visible clusters and entities"
-            placeholder="Filter nodes or clusters..."
+            placeholder="Filter visible nodes…"
+            title="Dim already-visible and expanded nodes (use Search to query collapsed clusters)"
+            spellCheck={false}
+            autoComplete="off"
             value={filterQuery}
             onChange={(event) => setFilterQuery(event.target.value)}
             disabled={!hasClusters}
           />
+          <button
+            ref={settingsTriggerRef}
+            type="button"
+            className="arch-btn"
+            onClick={() => setSettingsOpen(true)}
+            title={`Settings (${formatModShortcut(',')})`}
+          >
+            Settings
+          </button>
         </div>
       </header>
 
@@ -1167,7 +1256,7 @@ export function App() {
       <main className="arch-main">
         {loading && (
           <div className="arch-loading-pill" role="status" aria-live="polite">
-            Scanning architecture graph...
+            Scanning architecture graph…
           </div>
         )}
 
@@ -1228,14 +1317,19 @@ export function App() {
         )}
 
         {hasClusters && (
-          <Canvas
-            nodes={layoutElements.nodes}
-            edges={layoutElements.edges}
-            focusTarget={focusTarget}
-            viewportAction={viewportAction}
-            onSelectEntity={handleSelectEntity}
-            onSelectEdge={setSelectedEdgeId}
-          />
+          <div
+            className={loading ? 'arch-canvas-host arch-canvas--loading' : 'arch-canvas-host'}
+            aria-busy={loading}
+          >
+            <Canvas
+              nodes={layoutElements.nodes}
+              edges={layoutElements.edges}
+              focusTarget={focusTarget}
+              viewportAction={viewportAction}
+              onSelectEntity={handleSelectEntity}
+              onSelectEdge={setSelectedEdgeId}
+            />
+          </div>
         )}
 
         {selectedNodeId && !inspectorHidden && (
@@ -1245,7 +1339,6 @@ export function App() {
             error={detailsError}
             diffStatus={selectedDiffStatus}
             editorCommand={editorCommand}
-            onEditorCommandChange={handleEditorCommandChange}
             impactActive={impactHighlight?.targetId === selectedNodeId}
             impactDepth={impactDepth}
             impactLoading={impactLoading}
@@ -1271,6 +1364,15 @@ export function App() {
         open={searchOpen}
         onClose={() => setSearchOpen(false)}
         onSelect={handleSelectSearchResult}
+        triggerRef={searchTriggerRef}
+      />
+
+      <SettingsModal
+        open={settingsOpen}
+        editorCommand={editorCommand}
+        onEditorCommandChange={handleEditorCommandChange}
+        onClose={() => setSettingsOpen(false)}
+        triggerRef={settingsTriggerRef}
       />
 
       <footer className="arch-statusbar">

@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import type { EdgeDetail, NodeDetails, RuntimeSignals } from '../api/tauri';
 import type { DiffStatus } from '../graph/layout';
-import { buildEditorOpenCommand, EDITOR_OPTIONS } from '../utils/shell';
+import { buildEditorOpenCommand } from '../utils/shell';
 
 export interface NodeInspectorProps {
   details: NodeDetails | null;
@@ -10,7 +10,6 @@ export interface NodeInspectorProps {
   error: string | null;
   diffStatus: DiffStatus | null;
   editorCommand?: string;
-  onEditorCommandChange?: (command: string) => void;
   impactActive?: boolean;
   impactDepth?: number;
   impactLoading?: boolean;
@@ -105,7 +104,6 @@ export function NodeInspector({
   error,
   diffStatus,
   editorCommand = 'code',
-  onEditorCommandChange,
   impactActive = false,
   impactDepth = 3,
   impactLoading = false,
@@ -119,16 +117,37 @@ export function NodeInspector({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [copyingContext, setCopyingContext] = useState(false);
-
-  const isPreset = EDITOR_OPTIONS.some((option) => option.id === editorCommand);
-  const selectValue = isPreset ? editorCommand : 'custom';
+  const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const selectedNodeId = details?.node.id ?? null;
 
+  const clearFeedbackTimer = () => {
+    if (feedbackTimerRef.current !== null) {
+      clearTimeout(feedbackTimerRef.current);
+      feedbackTimerRef.current = null;
+    }
+  };
+
+  const showFeedback = (message: string) => {
+    clearFeedbackTimer();
+    setFeedback(message);
+    feedbackTimerRef.current = setTimeout(() => {
+      feedbackTimerRef.current = null;
+      setFeedback(null);
+    }, 3000);
+  };
+
   useEffect(() => {
+    clearFeedbackTimer();
     setFeedback(null);
     setActionError(null);
   }, [selectedNodeId]);
+
+  useEffect(() => {
+    return () => {
+      clearFeedbackTimer();
+    };
+  }, []);
 
   const handleCopyContext = async () => {
     if (!details) {
@@ -136,10 +155,11 @@ export function NodeInspector({
     }
     setCopyingContext(true);
     setActionError(null);
+    clearFeedbackTimer();
     setFeedback(null);
     try {
       await onCopyContext(details.node.id);
-      setFeedback('Context packet copied');
+      showFeedback('Context packet copied');
     } catch (err) {
       setActionError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -152,11 +172,12 @@ export function NodeInspector({
       return;
     }
     setActionError(null);
+    clearFeedbackTimer();
     setFeedback(null);
     try {
       const cmd = buildEditorOpenCommand(details.abs_file, details.node.line, editorCommand);
       await writeText(cmd);
-      setFeedback('Open command copied');
+      showFeedback('Open command copied');
     } catch (err) {
       setActionError(err instanceof Error ? err.message : String(err));
     }
@@ -197,7 +218,11 @@ export function NodeInspector({
       </div>
 
       <div className="arch-inspector-body">
-        {loading && <p className="arch-inspector-empty">Loading node details...</p>}
+        {loading && (
+          <p className="arch-inspector-empty" aria-live="polite">
+            Loading node details…
+          </p>
+        )}
         {error && (
           <div className="arch-banner arch-banner--error" role="alert">
             <span className="arch-banner-text">{error}</span>
@@ -209,43 +234,6 @@ export function NodeInspector({
             <section className="arch-inspector-section">
               <h3 className="arch-inspector-section-title">Location</h3>
               <p className="arch-inspector-file">{fileLocation ?? 'No source file recorded'}</p>
-              {onEditorCommandChange && (
-                <div className="arch-editor-row">
-                  <label className="arch-editor-label" htmlFor="arch-editor-select">
-                    Editor
-                  </label>
-                  <select
-                    id="arch-editor-select"
-                    className="arch-editor-select"
-                    value={selectValue}
-                    onChange={(event) => {
-                      const next = event.target.value;
-                      if (next === 'custom') {
-                        onEditorCommandChange(isPreset ? 'nvim +{line} {file}' : editorCommand);
-                      } else {
-                        onEditorCommandChange(next);
-                      }
-                    }}
-                  >
-                    {EDITOR_OPTIONS.map((option) => (
-                      <option key={option.id} value={option.id}>
-                        {option.label}
-                      </option>
-                    ))}
-                    <option value="custom">Custom command...</option>
-                  </select>
-                  {selectValue === 'custom' && (
-                    <input
-                      type="text"
-                      className="arch-editor-custom-input"
-                      aria-label="Custom editor command or template"
-                      placeholder="nvim +{line} {file}"
-                      value={editorCommand}
-                      onChange={(event) => onEditorCommandChange(event.target.value)}
-                    />
-                  )}
-                </div>
-              )}
               <div className="arch-inspector-actions">
                 <button
                   type="button"
@@ -253,7 +241,7 @@ export function NodeInspector({
                   onClick={() => void handleCopyContext()}
                   disabled={copyingContext}
                 >
-                  {copyingContext ? 'Copying...' : 'Copy Context Packet'}
+                  {copyingContext ? 'Copying…' : 'Copy Context Packet'}
                 </button>
                 <button
                   type="button"
@@ -300,7 +288,7 @@ export function NodeInspector({
                     }}
                   >
                     {impactLoading
-                      ? 'Computing...'
+                      ? 'Computing…'
                       : impactActive
                         ? 'Exit Impact Mode'
                         : 'Impact Mode'}

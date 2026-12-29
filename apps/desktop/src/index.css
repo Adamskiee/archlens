@@ -349,7 +349,20 @@ body,
   flex: 1;
   min-height: 0;
   display: flex;
+  overflow-y: auto;
   background-color: var(--bg-app);
+}
+
+.arch-canvas-host {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+}
+
+.arch-canvas--loading {
+  pointer-events: none;
+  opacity: 0.72;
 }
 
 .arch-canvas {
@@ -375,7 +388,8 @@ body,
 }
 
 .arch-empty-state {
-  margin: auto;
+  margin: 16px auto;
+  align-self: center;
   max-width: 420px;
   padding: 28px 32px;
   text-align: center;
@@ -1031,6 +1045,33 @@ body,
   overflow: hidden;
 }
 
+.arch-settings-modal {
+  width: min(460px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  box-shadow: var(--shadow-modal);
+  overflow: hidden;
+}
+
+.arch-settings-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.arch-settings-body {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
 .arch-search-input-row {
   display: flex;
   align-items: center;
@@ -1422,6 +1463,8 @@ body,
 }
 
 .arch-recent-menu {
+  list-style: none;
+  margin: 0;
   position: absolute;
   top: calc(100% + 4px);
   left: 0;
@@ -1704,6 +1747,23 @@ body,
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border: 0;
+}
+
+@media (max-height: 700px) {
+  .arch-banner {
+    padding: 4px 12px;
+  }
+}
+
+@media (max-width: 960px) {
+  .arch-inspector,
+  .arch-diagnostics-drawer {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(360px, 100%);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
