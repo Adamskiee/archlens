@@ -27,7 +27,7 @@ pub use workspace::{
 ///
 /// Bump this whenever adapter extraction or cross-adapter linking semantics change
 /// so cached `file_facts` are invalidated and re-extracted on the next workspace scan.
-pub const EXTRACTOR_CACHE_VERSION: &str = "1";
+pub const EXTRACTOR_CACHE_VERSION: &str = "2";
 
 /// Fatal errors returned when an adapter scan cannot proceed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -330,10 +330,12 @@ mod tests {
                     file: Some(file.path.clone()),
                     line: Some(1),
                     signals: RuntimeSignals::default(),
+                    symbols: Vec::new(),
                 }],
                 edges: Vec::new(),
                 link_refs: Vec::new(),
                 diagnostics: Vec::new(),
+                symbols: Vec::new(),
             };
 
             if let Some(page) = file.content.strip_prefix("render:") {
@@ -396,10 +398,12 @@ mod tests {
                     file: Some(file.path.clone()),
                     line: Some(1),
                     signals: RuntimeSignals::default(),
+                    symbols: Vec::new(),
                 }],
                 edges: Vec::new(),
                 link_refs: Vec::new(),
                 diagnostics: Vec::new(),
+                symbols: Vec::new(),
             })
         }
     }
@@ -570,6 +574,7 @@ mod tests {
                 file: Some("app/Http/Controllers/UserController.php".to_string()),
                 line: Some(12),
                 signals: RuntimeSignals::default(),
+                symbols: Vec::new(),
             }],
             edges: Vec::new(),
             link_refs: vec![LinkRef {
@@ -584,6 +589,7 @@ mod tests {
                 path: Some("app/Http/Controllers/UserController.php".to_string()),
                 message: "dynamic view name".to_string(),
             }],
+            symbols: Vec::new(),
         };
 
         let json = serde_json::to_string(&facts).expect("serialize");

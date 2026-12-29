@@ -68,6 +68,35 @@ impl Adapter for TypeScriptAdapter {
         let ext = file_extension(&file.path);
         let (node_id, layer, label, domain) = classify_file(&file.path, &ext);
 
+        let mut link_refs = Vec::new();
+        let mut symbols = Vec::new();
+        let mut diagnostics = Vec::new();
+
+        if ext.eq_ignore_ascii_case("vue") {
+            for slice in slice_vue_scripts(&file.content) {
+                let extracted = extract_script(
+                    &file.path,
+                    slice.content,
+                    &node_id,
+                    slice.dialect,
+                    slice.line_offset,
+                )?;
+                link_refs.extend(extracted.link_refs);
+                symbols.extend(extracted.symbols);
+                diagnostics.extend(extracted.diagnostics);
+            }
+        } else {
+            let dialect = if ext.eq_ignore_ascii_case("tsx") || ext.eq_ignore_ascii_case("jsx") {
+                TsDialect::Tsx
+            } else {
+                TsDialect::TypeScript
+            };
+            let extracted = extract_script(&file.path, &file.content, &node_id, dialect, 0)?;
+            link_refs.extend(extracted.link_refs);
+            symbols.extend(extracted.symbols);
+            diagnostics.extend(extracted.diagnostics);
+        }
+
         let node = Node {
             id: node_id.clone(),
             label,
@@ -76,33 +105,8 @@ impl Adapter for TypeScriptAdapter {
             file: Some(file.path.clone()),
             line: Some(1),
             signals: RuntimeSignals::default(),
+            symbols: symbols.clone(),
         };
-
-        let mut link_refs = Vec::new();
-        let mut diagnostics = Vec::new();
-
-        if ext.eq_ignore_ascii_case("vue") {
-            for slice in slice_vue_scripts(&file.content) {
-                let (refs, diags) = extract_script(
-                    &file.path,
-                    slice.content,
-                    &node_id,
-                    slice.dialect,
-                    slice.line_offset,
-                )?;
-                link_refs.extend(refs);
-                diagnostics.extend(diags);
-            }
-        } else {
-            let dialect = if ext.eq_ignore_ascii_case("tsx") || ext.eq_ignore_ascii_case("jsx") {
-                TsDialect::Tsx
-            } else {
-                TsDialect::TypeScript
-            };
-            let (refs, diags) = extract_script(&file.path, &file.content, &node_id, dialect, 0)?;
-            link_refs.extend(refs);
-            diagnostics.extend(diags);
-        }
 
         if let Some(tsconfig) = load_tsconfig_aliases(project_root) {
             for link_ref in &mut link_refs {
@@ -130,6 +134,7 @@ impl Adapter for TypeScriptAdapter {
             edges: Vec::new(),
             link_refs,
             diagnostics,
+            symbols,
         })
     }
 

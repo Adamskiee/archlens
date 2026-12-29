@@ -284,6 +284,7 @@ mod tests {
             file: None,
             line: None,
             signals: RuntimeSignals::default(),
+            symbols: Vec::new(),
         }
     }
 

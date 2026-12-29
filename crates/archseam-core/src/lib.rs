@@ -39,6 +39,41 @@ pub enum Confidence {
     Inferred,
 }
 
+/// Kind of structured symbol extracted from a source file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SymbolKind {
+    Class,
+    Interface,
+    Trait,
+    Enum,
+    Method,
+    Function,
+    Export,
+}
+
+/// Visibility modifier for an extracted symbol.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SymbolVisibility {
+    #[default]
+    Public,
+    Protected,
+    Private,
+}
+
+/// Structured symbol metadata attached to a [`Node`] and [`FileFacts`].
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Symbol {
+    pub name: String,
+    pub kind: SymbolKind,
+    #[serde(default)]
+    pub visibility: SymbolVisibility,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signature: Option<String>,
+    pub line: u32,
+}
+
 #[derive(Debug, Default, Clone, PartialEq, Eq, Hash)]
 pub enum Layer {
     Route,
@@ -285,6 +320,8 @@ pub struct Node {
     pub line: Option<u32>,
     #[serde(default)]
     pub signals: RuntimeSignals,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub symbols: Vec<Symbol>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -435,6 +472,11 @@ impl ArchGraph {
                 existing.line = node.line;
             }
             existing.signals.merge_from(node.signals);
+            for symbol in node.symbols {
+                if !existing.symbols.contains(&symbol) {
+                    existing.symbols.push(symbol);
+                }
+            }
             return;
         }
         self.nodes.insert(node.id.clone(), node);
@@ -814,6 +856,7 @@ mod tests {
             file: Some("app/Events/MemberRemoved.php".into()),
             line: Some(10),
             signals: RuntimeSignals::default(),
+            symbols: Vec::new(),
         });
         graph.add_node(Node {
             id: "action:LeaveAction".into(),
@@ -828,6 +871,7 @@ mod tests {
                 uses_after_commit: true,
                 ..RuntimeSignals::default()
             },
+            symbols: Vec::new(),
         });
         graph.add_node(Node {
             id: "controller:MembershipController".into(),
@@ -837,6 +881,7 @@ mod tests {
             file: Some("app/Http/Controllers/MembershipController.php".into()),
             line: Some(15),
             signals: RuntimeSignals::default(),
+            symbols: Vec::new(),
         });
         let mut route_ext = BTreeMap::new();
         route_ext.insert(
@@ -856,6 +901,7 @@ mod tests {
                 extensions,
                 ..RuntimeSignals::default()
             },
+            symbols: Vec::new(),
         });
         graph.add_node(Node {
             id: "route:POST /join".into(),
@@ -865,6 +911,7 @@ mod tests {
             file: Some("routes/groups.php".into()),
             line: Some(12),
             signals: RuntimeSignals::default(),
+            symbols: Vec::new(),
         });
 
         graph.add_edge(Edge {
@@ -1070,6 +1117,7 @@ mod tests {
             file: None,
             line: None,
             signals: RuntimeSignals::default(),
+            symbols: Vec::new(),
         });
         graph.add_node(Node {
             id: "b".into(),
@@ -1079,6 +1127,7 @@ mod tests {
             file: None,
             line: None,
             signals: RuntimeSignals::default(),
+            symbols: Vec::new(),
         });
 
         graph.add_edge(Edge {
@@ -1144,6 +1193,7 @@ mod tests {
                 extensions: ext1,
                 ..RuntimeSignals::default()
             },
+            symbols: Vec::new(),
         });
 
         let mut g2 = ArchGraph::new();
@@ -1165,6 +1215,7 @@ mod tests {
                 extensions: ext2,
                 ..RuntimeSignals::default()
             },
+            symbols: Vec::new(),
         });
 
         g1.merge(g2);
@@ -1196,6 +1247,7 @@ mod tests {
                 file: None,
                 line: None,
                 signals: RuntimeSignals::default(),
+                symbols: Vec::new(),
             });
         }
         graph.add_edge(Edge {
@@ -1255,6 +1307,7 @@ mod tests {
                 file: None,
                 line: None,
                 signals: RuntimeSignals::default(),
+                symbols: Vec::new(),
             });
         }
 
@@ -1362,6 +1415,7 @@ mod tests {
             file: Some("app/Services/BillingService.php".into()),
             line: Some(1),
             signals: RuntimeSignals::default(),
+            symbols: Vec::new(),
         });
 
         assert_eq!(
@@ -1426,5 +1480,84 @@ mod tests {
             graph.node("action:LeaveAction")
         );
         assert_eq!(restored.edges(), graph.edges());
+    }
+
+    #[test]
+    fn node_and_file_facts_serialize_and_deserialize_symbols_with_defaults() {
+        let symbols = vec![
+            Symbol {
+                name: "OrderService".into(),
+                kind: SymbolKind::Class,
+                visibility: SymbolVisibility::Public,
+                signature: Some("class OrderService".into()),
+                line: 5,
+            },
+            Symbol {
+                name: "charge".into(),
+                kind: SymbolKind::Method,
+                visibility: SymbolVisibility::Protected,
+                signature: Some("protected function charge(int $cents): void".into()),
+                line: 9,
+            },
+            Symbol {
+                name: "helper".into(),
+                kind: SymbolKind::Function,
+                visibility: SymbolVisibility::Private,
+                signature: None,
+                line: 14,
+            },
+        ];
+
+        let node = Node {
+            id: "service:OrderService".into(),
+            label: "OrderService".into(),
+            layer: Layer::Service,
+            domain: Some("Billing".into()),
+            file: Some("app/Services/OrderService.php".into()),
+            line: Some(5),
+            signals: RuntimeSignals::default(),
+            symbols: symbols.clone(),
+        };
+
+        let node_json = serde_json::to_string(&node).expect("serialize node");
+        let node_value: serde_json::Value = serde_json::from_str(&node_json).expect("node value");
+        assert_eq!(node_value["symbols"][0]["kind"], "class");
+        assert_eq!(node_value["symbols"][0]["visibility"], "public");
+        assert_eq!(node_value["symbols"][1]["visibility"], "protected");
+        assert!(node_value["symbols"][2].get("signature").is_none());
+        let restored_node: Node = serde_json::from_str(&node_json).expect("deserialize node");
+        assert_eq!(restored_node.symbols, symbols);
+
+        let facts = FileFacts {
+            adapter: "laravel".into(),
+            path: "app/Services/OrderService.php".into(),
+            content_hash: "abc".into(),
+            nodes: vec![node],
+            edges: Vec::new(),
+            link_refs: Vec::new(),
+            diagnostics: Vec::new(),
+            symbols: symbols.clone(),
+        };
+        let facts_json = serde_json::to_string(&facts).expect("serialize facts");
+        let restored_facts: FileFacts =
+            serde_json::from_str(&facts_json).expect("deserialize facts");
+        assert_eq!(restored_facts.symbols, symbols);
+
+        // Backwards compatibility: missing symbols, visibility, and signature default cleanly.
+        let legacy_node: Node = serde_json::from_str(r#"{"id":"a","label":"A","layer":"service"}"#)
+            .expect("deserialize legacy node");
+        assert!(legacy_node.symbols.is_empty());
+
+        let legacy_facts: FileFacts =
+            serde_json::from_str(r#"{"adapter":"ts","path":"src/a.ts","content_hash":"h"}"#)
+                .expect("deserialize legacy facts");
+        assert!(legacy_facts.symbols.is_empty());
+
+        let minimal_symbol: Symbol =
+            serde_json::from_str(r#"{"name":"run","kind":"method","line":3}"#)
+                .expect("deserialize minimal symbol");
+        assert_eq!(minimal_symbol.visibility, SymbolVisibility::Public);
+        assert_eq!(minimal_symbol.signature, None);
+        assert_eq!(minimal_symbol.line, 3);
     }
 }

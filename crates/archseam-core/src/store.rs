@@ -9,7 +9,7 @@ use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use crate::facts::{DiagnosticSeverity, FileFacts, ScanDiagnostic};
 use crate::{ArchGraph, Confidence, Edge, EdgeKind, Layer, Node, RuntimeSignals};
 
-const SCHEMA_VERSION: &str = "1";
+const SCHEMA_VERSION: &str = "2";
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Errors returned by the SQLite incremental graph store.
@@ -382,7 +382,7 @@ impl GraphStore {
 
         {
             let mut stmt = tx.prepare(
-                "SELECT id, label, layer, domain, file, line, signals_json
+                "SELECT id, label, layer, domain, file, line, signals_json, symbols_json
                  FROM nodes
                  ORDER BY id ASC",
             )?;
@@ -390,6 +390,7 @@ impl GraphStore {
                 let layer_raw: String = row.get(2)?;
                 let line: Option<i64> = row.get(5)?;
                 let signals_json: String = row.get(6)?;
+                let symbols_json: String = row.get(7)?;
                 Ok((
                     Node {
                         id: row.get(0)?,
@@ -399,16 +400,23 @@ impl GraphStore {
                         file: row.get(4)?,
                         line: None,
                         signals: RuntimeSignals::default(),
+                        symbols: Vec::new(),
                     },
                     line,
                     signals_json,
+                    symbols_json,
                 ))
             })?;
 
             for row in rows {
-                let (mut node, line, signals_json) = row?;
+                let (mut node, line, signals_json, symbols_json) = row?;
                 node.line = parse_line_number(line)?;
                 node.signals = serde_json::from_str(&signals_json).map_err(|err| {
+                    StoreError::Serialization {
+                        message: err.to_string(),
+                    }
+                })?;
+                node.symbols = serde_json::from_str(&symbols_json).map_err(|err| {
                     StoreError::Serialization {
                         message: err.to_string(),
                     }
@@ -507,7 +515,8 @@ impl GraphStore {
                  domain       TEXT,
                  file         TEXT,
                  line         INTEGER,
-                 signals_json TEXT NOT NULL
+                 signals_json TEXT NOT NULL,
+                 symbols_json TEXT NOT NULL DEFAULT '[]'
              );
              CREATE TABLE IF NOT EXISTS edges (
                  from_id     TEXT NOT NULL,
@@ -542,12 +551,65 @@ impl GraphStore {
         )?;
 
         if found != SCHEMA_VERSION {
-            return Err(StoreError::SchemaVersionMismatch {
-                found,
-                expected: SCHEMA_VERSION.to_string(),
-            });
+            let found_ver = found.parse::<u32>().ok();
+            let expected_ver = SCHEMA_VERSION
+                .parse::<u32>()
+                .expect("numeric schema version");
+            if let Some(old_ver) = found_ver.filter(|&v| v < expected_ver) {
+                self.migrate_stale_cache(old_ver)?;
+            } else {
+                return Err(StoreError::SchemaVersionMismatch {
+                    found,
+                    expected: SCHEMA_VERSION.to_string(),
+                });
+            }
         }
 
+        self.ensure_nodes_symbols_column()?;
+
+        Ok(())
+    }
+
+    /// Rebuilds stale older-version cache tables atomically so callers can re-scan without errors.
+    fn migrate_stale_cache(&self, _from_version: u32) -> Result<(), StoreError> {
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute("DELETE FROM file_facts", [])?;
+        tx.execute("DELETE FROM edges", [])?;
+        tx.execute("DELETE FROM diagnostics", [])?;
+        tx.execute("DROP TABLE IF EXISTS nodes", [])?;
+        tx.execute_batch(
+            "CREATE TABLE nodes (
+                 id           TEXT PRIMARY KEY,
+                 label        TEXT NOT NULL,
+                 layer        TEXT NOT NULL,
+                 domain       TEXT,
+                 file         TEXT,
+                 line         INTEGER,
+                 signals_json TEXT NOT NULL,
+                 symbols_json TEXT NOT NULL DEFAULT '[]'
+             );",
+        )?;
+        tx.execute(
+            "UPDATE meta SET value = ?1 WHERE key = 'schema_version'",
+            params![SCHEMA_VERSION],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn ensure_nodes_symbols_column(&self) -> Result<(), StoreError> {
+        let mut stmt = self.conn.prepare("PRAGMA table_info(nodes)")?;
+        let has_symbols = stmt
+            .query_map([], |row| row.get::<_, String>(1))?
+            .collect::<Result<Vec<_>, _>>()?
+            .iter()
+            .any(|name| name == "symbols_json");
+        if !has_symbols {
+            self.conn.execute(
+                "ALTER TABLE nodes ADD COLUMN symbols_json TEXT NOT NULL DEFAULT '[]'",
+                [],
+            )?;
+        }
         Ok(())
     }
 }
@@ -596,12 +658,16 @@ fn replace_materialized(
 
     {
         let mut node_stmt = tx.prepare(
-            "INSERT INTO nodes (id, label, layer, domain, file, line, signals_json)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            "INSERT INTO nodes (id, label, layer, domain, file, line, signals_json, symbols_json)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         )?;
         for node in graph.nodes() {
             let signals_json =
                 serde_json::to_string(&node.signals).map_err(|err| StoreError::Serialization {
+                    message: err.to_string(),
+                })?;
+            let symbols_json =
+                serde_json::to_string(&node.symbols).map_err(|err| StoreError::Serialization {
                     message: err.to_string(),
                 })?;
             node_stmt.execute(params![
@@ -612,6 +678,7 @@ fn replace_materialized(
                 node.file,
                 node.line.map(i64::from),
                 signals_json,
+                symbols_json,
             ])?;
         }
     }
@@ -834,6 +901,7 @@ mod tests {
             file: Some(file.to_string()),
             line: Some(12),
             signals: RuntimeSignals::default(),
+            symbols: Vec::new(),
         }
     }
 
@@ -852,6 +920,7 @@ mod tests {
             edges,
             link_refs: Vec::new(),
             diagnostics: Vec::new(),
+            symbols: Vec::new(),
         }
     }
 
@@ -1465,5 +1534,93 @@ mod tests {
         assert!(snapshot_after_commit.node("v2:X").is_some());
         assert!(snapshot_after_commit.node("v1:A").is_none());
         assert_eq!(snapshot_after_commit.edge_count(), 0);
+    }
+
+    #[test]
+    fn open_migrates_stale_v1_cache_without_symbols_column() {
+        let temp = TempDir::new("migrate-v1");
+        let db_path = temp.path.join("graph.db");
+
+        {
+            let conn = Connection::open(&db_path).expect("create legacy v1 db");
+            conn.execute_batch(
+                "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                 INSERT INTO meta (key, value) VALUES ('schema_version', '1');
+                 CREATE TABLE file_facts (
+                     adapter TEXT NOT NULL,
+                     relative_path TEXT NOT NULL,
+                     content_hash TEXT NOT NULL,
+                     facts_json TEXT NOT NULL,
+                     updated_at INTEGER NOT NULL,
+                     PRIMARY KEY (adapter, relative_path)
+                 );
+                 INSERT INTO file_facts VALUES ('laravel', 'app/Old.php', 'h1', '{}', 0);
+                 CREATE TABLE nodes (
+                     id TEXT PRIMARY KEY,
+                     label TEXT NOT NULL,
+                     layer TEXT NOT NULL,
+                     domain TEXT,
+                     file TEXT,
+                     line INTEGER,
+                     signals_json TEXT NOT NULL
+                 );
+                 INSERT INTO nodes VALUES ('class:Old', 'Old', 'service', NULL, 'app/Old.php', 1, '{}');
+                 CREATE TABLE edges (
+                     from_id TEXT NOT NULL,
+                     to_id TEXT NOT NULL,
+                     kind TEXT NOT NULL,
+                     confidence TEXT NOT NULL,
+                     label TEXT,
+                     from_method TEXT,
+                     file TEXT,
+                     line INTEGER
+                 );
+                 CREATE TABLE diagnostics (
+                     id INTEGER PRIMARY KEY AUTOINCREMENT,
+                     severity TEXT NOT NULL,
+                     adapter TEXT NOT NULL,
+                     path TEXT,
+                     message TEXT NOT NULL
+                 );",
+            )
+            .expect("seed v1 schema");
+        }
+
+        let mut store = GraphStore::open(&db_path).expect("open should migrate v1 cache");
+        let version: String = store
+            .conn
+            .query_row(
+                "SELECT value FROM meta WHERE key = 'schema_version'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("query migrated schema_version");
+        assert_eq!(version, SCHEMA_VERSION);
+        assert_eq!(SCHEMA_VERSION, "2");
+        assert!(store
+            .load_all_file_facts()
+            .expect("facts cleared")
+            .is_empty());
+        assert_eq!(store.load_graph().expect("nodes cleared").node_count(), 0);
+
+        let mut node = make_node("class:New", "New", Layer::Service, "app/New.php");
+        node.symbols.push(crate::Symbol {
+            name: "New".into(),
+            kind: crate::SymbolKind::Class,
+            visibility: crate::SymbolVisibility::Public,
+            signature: Some("class New".into()),
+            line: 3,
+        });
+        let mut graph = ArchGraph::new();
+        graph.add_node(node.clone());
+        store
+            .save(&graph, &[], &[])
+            .expect("save v2 graph with symbols");
+
+        let loaded = store.load_graph().expect("load v2 graph with symbols");
+        assert_eq!(
+            loaded.node("class:New").expect("loaded node").symbols,
+            node.symbols
+        );
     }
 }

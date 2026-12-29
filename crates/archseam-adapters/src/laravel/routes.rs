@@ -71,6 +71,7 @@ pub(crate) fn extract_routes(file: &FileInput) -> Result<FileFacts, ScanError> {
         edges: state.edges,
         link_refs: state.link_refs,
         diagnostics,
+        symbols: Vec::new(),
     })
 }
 
@@ -459,6 +460,7 @@ fn push_route_node(
         file: Some(state.file.path.clone()),
         line: Some(line),
         signals,
+        symbols: Vec::new(),
     });
 
     id

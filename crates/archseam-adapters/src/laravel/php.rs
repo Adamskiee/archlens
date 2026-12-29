@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use archseam_core::{
     Confidence, DiagnosticSeverity, Edge, EdgeKind, Layer, LinkRef, Node, RuntimeSignals,
-    ScanDiagnostic,
+    ScanDiagnostic, Symbol, SymbolKind, SymbolVisibility,
 };
 use serde_json::Value;
 use tree_sitter::{Node as TsNode, Parser, Tree};
@@ -75,6 +75,7 @@ struct ClassContext {
     domain: Option<String>,
     line: u32,
     signals: RuntimeSignals,
+    symbols: Vec<Symbol>,
     pending_edges: Vec<Edge>,
     callers_by_callee: BTreeMap<String, BTreeSet<String>>,
 }
@@ -90,6 +91,7 @@ struct ExtractState<'a> {
     nodes: Vec<Node>,
     edges: Vec<Edge>,
     link_refs: Vec<LinkRef>,
+    symbols: Vec<Symbol>,
 }
 
 /// Parses PHP source code with `tree-sitter-php` and records syntax errors as warning diagnostics.
@@ -148,12 +150,19 @@ pub(crate) fn extract_php(file: &FileInput) -> Result<FileFacts, ScanError> {
         nodes: Vec::new(),
         edges: Vec::new(),
         link_refs: Vec::new(),
+        symbols: Vec::new(),
     };
 
     visit_node(&mut state, root);
 
     while let Some(ctx) = state.class_stack.pop() {
-        finalize_class(ctx, &state.file.path, &mut state.nodes, &mut state.edges);
+        finalize_class(
+            ctx,
+            &state.file.path,
+            &mut state.nodes,
+            &mut state.edges,
+            &mut state.symbols,
+        );
     }
 
     Ok(FileFacts {
@@ -164,6 +173,7 @@ pub(crate) fn extract_php(file: &FileInput) -> Result<FileFacts, ScanError> {
         edges: state.edges,
         link_refs: state.link_refs,
         diagnostics,
+        symbols: state.symbols,
     })
 }
 
@@ -457,6 +467,19 @@ fn visit_node(state: &mut ExtractState<'_>, node: TsNode<'_>) {
             let layer = classify_layer(&fqcn, &label);
             let domain = domain_from_fqcn(&fqcn);
             let line = node.start_position().row as u32 + 1;
+            let symbol_kind = match node.kind() {
+                "interface_declaration" => SymbolKind::Interface,
+                "trait_declaration" => SymbolKind::Trait,
+                "enum_declaration" => SymbolKind::Enum,
+                _ => SymbolKind::Class,
+            };
+            let class_symbol = Symbol {
+                name: label.clone(),
+                kind: symbol_kind,
+                visibility: SymbolVisibility::Public,
+                signature: extract_header_signature(node, state.source),
+                line,
+            };
 
             let mut ctx = ClassContext {
                 id: format!("class:{fqcn}"),
@@ -465,6 +488,7 @@ fn visit_node(state: &mut ExtractState<'_>, node: TsNode<'_>) {
                 domain,
                 line,
                 signals: RuntimeSignals::default(),
+                symbols: vec![class_symbol],
                 pending_edges: Vec::new(),
                 callers_by_callee: BTreeMap::new(),
             };
@@ -482,6 +506,7 @@ fn visit_node(state: &mut ExtractState<'_>, node: TsNode<'_>) {
                     &state.file.path,
                     &mut state.nodes,
                     &mut state.edges,
+                    &mut state.symbols,
                 );
             }
         }
@@ -499,6 +524,18 @@ fn visit_node(state: &mut ExtractState<'_>, node: TsNode<'_>) {
                     if let Some(ctx) = state.class_stack.last_mut() {
                         ctx.signals.has_lifecycle_hook = true;
                     }
+                }
+                let method_symbol = Symbol {
+                    name: name.clone(),
+                    kind: SymbolKind::Method,
+                    visibility: extract_php_visibility(node, state.source),
+                    signature: extract_header_signature(node, state.source),
+                    line: node.start_position().row as u32 + 1,
+                };
+                if let Some(ctx) = state.class_stack.last_mut() {
+                    ctx.symbols.push(method_symbol);
+                } else {
+                    state.symbols.push(method_symbol);
                 }
             }
 
@@ -1180,7 +1217,9 @@ fn finalize_class(
     file_path: &str,
     nodes: &mut Vec<Node>,
     edges: &mut Vec<Edge>,
+    file_symbols: &mut Vec<Symbol>,
 ) {
+    file_symbols.extend(ctx.symbols.iter().cloned());
     nodes.push(Node {
         id: ctx.id.clone(),
         label: ctx.label,
@@ -1189,6 +1228,7 @@ fn finalize_class(
         file: Some(file_path.to_string()),
         line: Some(ctx.line),
         signals: ctx.signals,
+        symbols: ctx.symbols,
     });
 
     let mut seen = BTreeSet::new();
@@ -1436,6 +1476,35 @@ fn short_name(fqcn: &str) -> &str {
 
 fn node_text<'a>(node: TsNode<'_>, source: &'a [u8]) -> &'a str {
     node.utf8_text(source).unwrap_or("")
+}
+
+fn extract_php_visibility(node: TsNode<'_>, source: &[u8]) -> SymbolVisibility {
+    let mut cursor = node.walk();
+    for child in node.children(&mut cursor) {
+        if child.kind() == "visibility_modifier" {
+            return match node_text(child, source).trim() {
+                "private" => SymbolVisibility::Private,
+                "protected" => SymbolVisibility::Protected,
+                _ => SymbolVisibility::Public,
+            };
+        }
+    }
+    SymbolVisibility::Public
+}
+
+fn extract_header_signature(node: TsNode<'_>, source: &[u8]) -> Option<String> {
+    let raw = node_text(node, source);
+    let end = raw.find(['{', ';']).unwrap_or(raw.len());
+    let collapsed: String = raw[..end].split_whitespace().collect::<Vec<_>>().join(" ");
+    if collapsed.is_empty() {
+        return None;
+    }
+    if collapsed.chars().count() > 200 {
+        let truncated: String = collapsed.chars().take(200).collect();
+        Some(truncated)
+    } else {
+        Some(collapsed)
+    }
 }
 
 #[cfg(test)]
@@ -1896,5 +1965,59 @@ namespace App\Enums {
         assert!(node_ids.contains("class:App\\Contracts\\Billable"));
         assert!(node_ids.contains("class:App\\Concerns\\HasInvoices"));
         assert!(node_ids.contains("class:App\\Enums\\InvoiceStatus"));
+    }
+
+    #[test]
+    fn extracts_php_class_and_method_symbols_with_visibility_signature_and_line() {
+        let code = r#"<?php
+namespace App\Services;
+
+class PaymentService extends BaseService
+{
+    public function charge(int $amount): bool
+    {
+        return $this->authorize($amount);
+    }
+
+    protected function authorize(int $amount): bool
+    {
+        return true;
+    }
+
+    private function logAttempt(): void {}
+}
+"#;
+        let facts = extract_php(&file_input("app/Services/PaymentService.php", code)).unwrap();
+        assert!(facts.diagnostics.is_empty());
+        assert_eq!(facts.nodes.len(), 1);
+        let node = &facts.nodes[0];
+        assert_eq!(node.symbols.len(), 4);
+        assert_eq!(facts.symbols, node.symbols);
+
+        assert_eq!(node.symbols[0].name, "PaymentService");
+        assert_eq!(node.symbols[0].kind, SymbolKind::Class);
+        assert_eq!(node.symbols[0].visibility, SymbolVisibility::Public);
+        assert_eq!(
+            node.symbols[0].signature.as_deref(),
+            Some("class PaymentService extends BaseService")
+        );
+        assert_eq!(node.symbols[0].line, 4);
+
+        assert_eq!(node.symbols[1].name, "charge");
+        assert_eq!(node.symbols[1].kind, SymbolKind::Method);
+        assert_eq!(node.symbols[1].visibility, SymbolVisibility::Public);
+        assert_eq!(
+            node.symbols[1].signature.as_deref(),
+            Some("public function charge(int $amount): bool")
+        );
+        assert_eq!(node.symbols[1].line, 6);
+
+        assert_eq!(node.symbols[2].name, "authorize");
+        assert_eq!(node.symbols[2].visibility, SymbolVisibility::Protected);
+        assert_eq!(node.symbols[2].line, 11);
+
+        assert_eq!(node.symbols[3].name, "logAttempt");
+        assert_eq!(node.symbols[3].visibility, SymbolVisibility::Private);
+        assert_eq!(node.symbols[3].line, 16);
     }
 }
