@@ -219,12 +219,17 @@ function mapEdge(
       ? String(edge.weight)
       : undefined;
 
+  const ariaParts = [kindSummary, `${edge.confidence}`, `weight ${edge.weight}`];
+  if (diffStatus) {
+    ariaParts.push(`diff: ${diffStatus}`);
+  }
+
   return {
     id: edge.id,
     source: edge.from,
     target: edge.to,
     label,
-    ariaLabel: `${kindSummary} (${edge.confidence}, weight ${edge.weight})`,
+    ariaLabel: ariaParts.join(', '),
     interactionWidth: 16,
     selected: isSelected,
     className: [

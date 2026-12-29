@@ -64,7 +64,10 @@ describe('SearchModal', () => {
       />,
     );
     expect(html).toContain('role="dialog"');
-    expect(html).toContain('Search nodes across all clusters...');
+    expect(html).toContain('role="combobox"');
+    expect(html).toContain('aria-controls="arch-search-listbox"');
+    expect(html).toContain('aria-live="polite"');
+    expect(html).toContain('Search all nodes (including collapsed)…');
   });
 
   it('calls onSelect and onClose when a result is clicked', async () => {
@@ -98,12 +101,17 @@ describe('SearchModal', () => {
       searchFn: vi.fn().mockResolvedValue(sampleResults),
     });
 
-    const resultButton = findElement(
+    const resultOption = findElement(
       tree,
-      (el) => el.type === 'button' && String(el.props.className ?? '').includes('arch-search-item'),
+      (el) =>
+        el.type === 'li' &&
+        el.props.role === 'option' &&
+        String(el.props.className ?? '').includes('arch-search-item'),
     );
-    expect(resultButton).not.toBeNull();
-    (resultButton!.props.onClick as () => void)();
+    expect(resultOption).not.toBeNull();
+    const nestedButton = findElement(resultOption!.props.children as ReactNode, (el) => el.type === 'button');
+    expect(nestedButton).toBeNull();
+    (resultOption!.props.onClick as () => void)();
     expect(onSelect).toHaveBeenCalledWith(sampleResults[0]);
     expect(onClose).toHaveBeenCalledTimes(1);
   });

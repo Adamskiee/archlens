@@ -49,6 +49,7 @@ describe('ClusterNode and EntityNode rendering', () => {
     );
 
     expect(html).toContain('arch-cluster--collapsed');
+    expect(html).toContain('arch-cluster-header-btn');
     expect(html).toContain('arch-node--dimmed');
     expect(html).toContain('aria-expanded="false"');
     expect(html).toContain('&lt;script&gt;Orders&lt;/script&gt;');
@@ -142,8 +143,11 @@ describe('ClusterNode and EntityNode rendering', () => {
 
     expect(clusterHtml).toContain('arch-cluster--diff-added');
     expect(clusterHtml).toContain('+1');
+    expect(clusterHtml).toContain('<span class="sr-only"> added</span>');
     expect(clusterHtml).toContain('~2');
+    expect(clusterHtml).toContain('<span class="sr-only"> modified</span>');
     expect(clusterHtml).toContain('!3');
+    expect(clusterHtml).toContain('<span class="sr-only"> impacted</span>');
 
     const entityHtml = renderToStaticMarkup(
       <ReactFlowProvider>

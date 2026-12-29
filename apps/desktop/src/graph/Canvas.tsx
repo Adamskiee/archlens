@@ -16,6 +16,7 @@ import type { ClusteredEdge } from '../api/tauri';
 import { GraphLegend } from '../components/GraphLegend';
 import { ClusterNode } from './ClusterNode';
 import { EntityNode } from './EntityNode';
+import type { DiffStatus } from './layout';
 
 const nodeTypes: NodeTypes = {
   cluster: ClusterNode,
@@ -50,10 +51,11 @@ interface EdgeTooltipState {
   kinds: string[];
   confidence: string;
   weight: number;
+  diffStatus?: DiffStatus | null;
 }
 
 function getEdgeTooltip(edge: Edge): EdgeTooltipState | null {
-  const data = edge.data as { edge?: ClusteredEdge } | undefined;
+  const data = edge.data as { edge?: ClusteredEdge; diffStatus?: DiffStatus | null } | undefined;
   if (!data?.edge) {
     return null;
   }
@@ -62,6 +64,7 @@ function getEdgeTooltip(edge: Edge): EdgeTooltipState | null {
     kinds: data.edge.kinds,
     confidence: data.edge.confidence,
     weight: data.edge.weight,
+    diffStatus: data.diffStatus ?? null,
   };
 }
 
@@ -256,6 +259,11 @@ function CanvasInner({
           <span className="arch-pill arch-pill--muted">{hoveredEdge.confidence}</span>
           {hoveredEdge.weight > 1 && (
             <span className="arch-pill arch-pill--muted">{`×${hoveredEdge.weight}`}</span>
+          )}
+          {hoveredEdge.diffStatus && (
+            <span className={`arch-pill arch-pill--diff-${hoveredEdge.diffStatus}`}>
+              {hoveredEdge.diffStatus}
+            </span>
           )}
         </div>
       )}
