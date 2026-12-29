@@ -32,7 +32,15 @@ function getTopLayerEntries(layerCounts: Record<string, number>): Array<[string,
 }
 
 function ClusterNodeComponent({ data }: NodeProps<ClusterFlowNode>) {
-  const { summary, onToggleCluster, onFocusCluster, dimmed, diffCounts, impactDepth } = data;
+  const {
+    summary,
+    onToggleCluster,
+    onFocusCluster,
+    dimmed,
+    diffCounts,
+    impactDepth,
+    neighborRole,
+  } = data;
   const topLayers = getTopLayerEntries(summary.layer_counts);
   const totalLayers = Object.keys(summary.layer_counts).length;
   const hiddenLayers = Math.max(0, totalLayers - topLayers.length);
@@ -59,12 +67,18 @@ function ClusterNodeComponent({ data }: NodeProps<ClusterFlowNode>) {
           ? 'depth-2plus'
           : null;
 
+  const neighborTone =
+    neighborRole === 'incoming' || neighborRole === 'outgoing' || neighborRole === 'both'
+      ? neighborRole
+      : null;
+
   const rootClassName = [
     'arch-cluster',
     summary.expanded ? 'arch-cluster--expanded' : 'arch-cluster--collapsed',
     `arch-cluster--kind-${summary.kind}`,
     diffTone ? `arch-cluster--diff-${diffTone}` : '',
     impactTone ? `arch-cluster--impact-${impactTone}` : '',
+    neighborTone ? `arch-cluster--neighbor-${neighborTone}` : '',
     dimmed ? 'arch-node--dimmed' : '',
   ]
     .filter(Boolean)

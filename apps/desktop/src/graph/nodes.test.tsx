@@ -256,4 +256,86 @@ describe('ClusterNode and EntityNode rendering', () => {
     expect(impactEntityHtml).toContain('arch-entity--impact-depth-1');
     expect(impactEntityHtml).toContain('hop 1');
   });
+
+  it('renders 1-hop neighbor direction pills and classes on EntityNode and ClusterNode', () => {
+    const baseNode = {
+      id: 'action:Caller',
+      label: 'Caller',
+      layer: 'action',
+      parent_cluster_id: 'domain:orders',
+      domain: 'Orders',
+      file: 'app/Actions/Caller.php',
+      line: 8,
+      signals: {
+        has_lifecycle_hook: false,
+        uses_transaction: false,
+        uses_row_lock: false,
+        uses_after_commit: false,
+        extensions: {},
+      },
+    };
+
+    const incomingHtml = renderToStaticMarkup(
+      <ReactFlowProvider>
+        <EntityNode
+          {...makeNodeProps('action:Caller', 'entity', {
+            node: baseNode,
+            dimmed: false,
+            neighborRole: 'incoming',
+          } satisfies EntityNodeData)}
+        />
+      </ReactFlowProvider>,
+    );
+    expect(incomingHtml).toContain('arch-entity--neighbor-incoming');
+    expect(incomingHtml).toContain('caller');
+
+    const outgoingHtml = renderToStaticMarkup(
+      <ReactFlowProvider>
+        <EntityNode
+          {...makeNodeProps('action:Dep', 'entity', {
+            node: { ...baseNode, id: 'action:Dep', label: 'Dep' },
+            dimmed: false,
+            neighborRole: 'outgoing',
+          } satisfies EntityNodeData)}
+        />
+      </ReactFlowProvider>,
+    );
+    expect(outgoingHtml).toContain('arch-entity--neighbor-outgoing');
+    expect(outgoingHtml).toContain('dep');
+
+    const bothHtml = renderToStaticMarkup(
+      <ReactFlowProvider>
+        <EntityNode
+          {...makeNodeProps('action:Both', 'entity', {
+            node: { ...baseNode, id: 'action:Both', label: 'Both' },
+            dimmed: false,
+            neighborRole: 'both',
+          } satisfies EntityNodeData)}
+        />
+      </ReactFlowProvider>,
+    );
+    expect(bothHtml).toContain('arch-entity--neighbor-both');
+    expect(bothHtml).toContain('both');
+
+    const clusterHtml = renderToStaticMarkup(
+      <ReactFlowProvider>
+        <ClusterNode
+          {...makeNodeProps('domain:billing', 'cluster', {
+            summary: {
+              id: 'domain:billing',
+              label: 'Billing',
+              kind: 'domain',
+              expanded: false,
+              node_count: 2,
+              layer_counts: { action: 2 },
+              signal_counts: { lifecycle_hook: 0, transaction: 0, row_lock: 0, after_commit: 0 },
+            },
+            dimmed: false,
+            neighborRole: 'outgoing',
+          } satisfies ClusterNodeData)}
+        />
+      </ReactFlowProvider>,
+    );
+    expect(clusterHtml).toContain('arch-cluster--neighbor-outgoing');
+  });
 });

@@ -309,11 +309,12 @@ describe('layoutClusteredGraph', () => {
 
     const edge = result.edges.find((e) => e.id === 'route->pay');
     expect(edge?.ariaLabel).toContain('diff: modified');
-    expect(edge?.className).toBe('arch-edge--diff-modified');
+    expect(edge?.ariaLabel).toContain('incoming caller');
+    expect(edge?.className).toBe('arch-edge--diff-modified arch-edge--neighbor-incoming');
     expect(edge?.style).toEqual({
       strokeDasharray: '6 4',
-      stroke: '#f59e0b',
-      strokeWidth: 2,
+      stroke: '#38bdf8',
+      strokeWidth: 2.5,
     });
   });
 
