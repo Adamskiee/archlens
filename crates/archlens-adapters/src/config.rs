@@ -532,10 +532,7 @@ fn parse_quoted_string(raw: &str, line_no: usize, path: &str) -> Result<String, 
     {
         return Ok(inner.to_string());
     }
-    if let Some(inner) = trimmed
-        .strip_prefix('"')
-        .and_then(|s| s.strip_suffix('"'))
-    {
+    if let Some(inner) = trimmed.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
         let mut out = String::with_capacity(inner.len());
         let mut chars = inner.chars();
         while let Some(ch) = chars.next() {
@@ -789,7 +786,10 @@ to = "domain:auth"
             config.scan.include,
             vec!["modules/Billing", "packages/shared"]
         );
-        assert_eq!(config.scan.exclude, vec!["app/Legacy/**", "**/*.stories.tsx"]);
+        assert_eq!(
+            config.scan.exclude,
+            vec!["app/Legacy/**", "**/*.stories.tsx"]
+        );
         assert_eq!(
             config.domains,
             vec![
@@ -933,7 +933,9 @@ to = "domain:auth"
 
         let diags = evaluate_boundaries(&graph, &rules);
         assert_eq!(diags.len(), 2);
-        assert!(diags.iter().all(|d| d.severity == DiagnosticSeverity::Warning));
+        assert!(diags
+            .iter()
+            .all(|d| d.severity == DiagnosticSeverity::Warning));
         assert!(diags[0].message.contains("no-controller-to-model"));
         assert!(diags[0].message.contains("controller:OrderController"));
         assert!(diags[0].message.contains("model:User"));

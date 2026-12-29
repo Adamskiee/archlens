@@ -155,7 +155,8 @@ pub fn scan_workspace(
             .into_iter()
             .map(|p| normalize_posix_path(&p))
             .collect();
-        for extra in discover_extra_include_files(&adapter_name, project_root, &config.scan.include)?
+        for extra in
+            discover_extra_include_files(&adapter_name, project_root, &config.scan.include)?
         {
             discovered.insert(normalize_posix_path(&extra));
         }

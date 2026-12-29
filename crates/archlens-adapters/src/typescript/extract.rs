@@ -379,12 +379,7 @@ export type { Baz } from './baz';
 
         assert_eq!(
             imports,
-            vec![
-                ("./foo", 2),
-                ("./bar", 3),
-                ("./ns", 4),
-                ("./baz", 5),
-            ]
+            vec![("./foo", 2), ("./bar", 3), ("./ns", 4), ("./baz", 5),]
         );
     }
 }

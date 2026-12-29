@@ -449,8 +449,14 @@ export type { CardProps } from './types';
     let output = run_pipeline(&project.path, &[&TypeScriptAdapter], &[]).expect("pipeline");
     assert!(output.diagnostics.is_empty(), "{:?}", output.diagnostics);
 
-    assert!(output.graph.node("component:app/dashboard/page.tsx").is_some());
-    assert!(output.graph.node("module:app/components/index.ts").is_some());
+    assert!(output
+        .graph
+        .node("component:app/dashboard/page.tsx")
+        .is_some());
+    assert!(output
+        .graph
+        .node("module:app/components/index.ts")
+        .is_some());
 
     let barrel_targets: Vec<&str> = output
         .graph
