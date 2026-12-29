@@ -1,14 +1,27 @@
 import { useEffect, useRef, useState } from 'react';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
-import type { EdgeDetail, NodeDetails, RuntimeSignals } from '../api/tauri';
+import {
+  getGitDiffHunk,
+  getSourceSnippet,
+  openInIde,
+  type EdgeDetail,
+  type GitDiffHunk,
+  type NodeDetails,
+  type RuntimeSignals,
+  type SourceSnippet,
+} from '../api/tauri';
 import type { DiffStatus } from '../graph/layout';
 import { buildEditorOpenCommand } from '../utils/shell';
+
+type PeekMode = 'source' | 'diff';
 
 export interface NodeInspectorProps {
   details: NodeDetails | null;
   loading: boolean;
   error: string | null;
   diffStatus: DiffStatus | null;
+  diffActive?: boolean;
+  diffBaseRef?: string | null;
   editorCommand?: string;
   impactActive?: boolean;
   impactDepth?: number;
@@ -97,12 +110,30 @@ function EdgeList({
   );
 }
 
+function classifyDiffLine(line: string): string {
+  if (line.startsWith('@@')) {
+    return 'arch-peek-diff-line arch-peek-diff-hunk';
+  }
+  if (line.startsWith('+++') || line.startsWith('---') || line.startsWith('diff --git')) {
+    return 'arch-peek-diff-line arch-peek-diff-meta';
+  }
+  if (line.startsWith('+')) {
+    return 'arch-peek-diff-line arch-peek-diff-add';
+  }
+  if (line.startsWith('-')) {
+    return 'arch-peek-diff-line arch-peek-diff-del';
+  }
+  return 'arch-peek-diff-line';
+}
+
 /** Right-hand sidebar displaying metadata, signals, edges, and copy actions for a selected node. */
 export function NodeInspector({
   details,
   loading,
   error,
   diffStatus,
+  diffActive = false,
+  diffBaseRef = null,
   editorCommand = 'code',
   impactActive = false,
   impactDepth = 3,
@@ -117,9 +148,21 @@ export function NodeInspector({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [copyingContext, setCopyingContext] = useState(false);
+  const [openingIde, setOpeningIde] = useState(false);
+  const [peekOpen, setPeekOpen] = useState(false);
+  const [peekMode, setPeekMode] = useState<PeekMode>('source');
+  const [peekLoading, setPeekLoading] = useState(false);
+  const [peekError, setPeekError] = useState<string | null>(null);
+  const [snippet, setSnippet] = useState<SourceSnippet | null>(null);
+  const [diffHunk, setDiffHunk] = useState<GitDiffHunk | null>(null);
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const peekRequestIdRef = useRef(0);
+  const peekOpenRef = useRef(false);
+  peekOpenRef.current = peekOpen;
 
   const selectedNodeId = details?.node.id ?? null;
+  const canShowDiff =
+    diffActive && (diffStatus === 'added' || diffStatus === 'modified') && Boolean(details?.node.file);
 
   const clearFeedbackTimer = () => {
     if (feedbackTimerRef.current !== null) {
@@ -137,10 +180,60 @@ export function NodeInspector({
     }, 3000);
   };
 
+  const fetchPeekContent = async (mode: PeekMode, nodeDetails: NodeDetails | null) => {
+    if (!nodeDetails?.node.file) {
+      setSnippet(null);
+      setDiffHunk(null);
+      setPeekError(null);
+      setPeekLoading(false);
+      return;
+    }
+    const requestId = ++peekRequestIdRef.current;
+    setPeekLoading(true);
+    setPeekError(null);
+    try {
+      if (mode === 'diff') {
+        const result = await getGitDiffHunk(nodeDetails.node.file, diffBaseRef);
+        if (requestId === peekRequestIdRef.current) {
+          setDiffHunk(result);
+        }
+      } else {
+        const result = await getSourceSnippet(nodeDetails.node.file, nodeDetails.node.line);
+        if (requestId === peekRequestIdRef.current) {
+          setSnippet(result);
+        }
+      }
+    } catch (err) {
+      if (requestId === peekRequestIdRef.current) {
+        if (mode === 'diff') {
+          setDiffHunk(null);
+        } else {
+          setSnippet(null);
+        }
+        setPeekError(err instanceof Error ? err.message : String(err));
+      }
+    } finally {
+      if (requestId === peekRequestIdRef.current) {
+        setPeekLoading(false);
+      }
+    }
+  };
+
   useEffect(() => {
     clearFeedbackTimer();
     setFeedback(null);
     setActionError(null);
+    peekRequestIdRef.current += 1;
+    setSnippet(null);
+    setDiffHunk(null);
+    setPeekError(null);
+    setPeekLoading(false);
+    const nextMode: PeekMode =
+      diffActive && (diffStatus === 'added' || diffStatus === 'modified') ? 'diff' : 'source';
+    setPeekMode(nextMode);
+    if (peekOpenRef.current && details?.node.file) {
+      void fetchPeekContent(nextMode, details);
+    }
   }, [selectedNodeId]);
 
   useEffect(() => {
@@ -167,6 +260,24 @@ export function NodeInspector({
     }
   };
 
+  const handleOpenInIde = async () => {
+    if (!details?.node.file) {
+      return;
+    }
+    setOpeningIde(true);
+    setActionError(null);
+    clearFeedbackTimer();
+    setFeedback(null);
+    try {
+      await openInIde(details.node.file, details.node.line, editorCommand);
+      showFeedback('Opened in editor');
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setOpeningIde(false);
+    }
+  };
+
   const handleCopyOpenCommand = async () => {
     if (!details?.abs_file) {
       return;
@@ -180,6 +291,26 @@ export function NodeInspector({
       showFeedback('Open command copied');
     } catch (err) {
       setActionError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleTogglePeek = () => {
+    const nextOpen = !peekOpen;
+    peekOpenRef.current = nextOpen;
+    setPeekOpen(nextOpen);
+    if (nextOpen && details?.node.file) {
+      const targetMode: PeekMode = canShowDiff ? peekMode : 'source';
+      if (!canShowDiff && peekMode === 'diff') {
+        setPeekMode('source');
+      }
+      void fetchPeekContent(targetMode, details);
+    }
+  };
+
+  const handleSelectPeekMode = (mode: PeekMode) => {
+    setPeekMode(mode);
+    if (peekOpen && details?.node.file) {
+      void fetchPeekContent(mode, details);
     }
   };
 
@@ -246,6 +377,14 @@ export function NodeInspector({
                 <button
                   type="button"
                   className="arch-btn"
+                  onClick={() => void handleOpenInIde()}
+                  disabled={!details.node.file || openingIde}
+                >
+                  {openingIde ? 'Opening…' : 'Open in IDE'}
+                </button>
+                <button
+                  type="button"
+                  className="arch-btn"
                   onClick={() => void handleCopyOpenCommand()}
                   disabled={!details.abs_file}
                 >
@@ -306,6 +445,121 @@ export function NodeInspector({
                 </p>
               )}
             </section>
+
+            {details.node.file && (
+              <section className="arch-inspector-section arch-peek-section">
+                <button
+                  type="button"
+                  className="arch-btn arch-peek-toggle"
+                  aria-expanded={peekOpen}
+                  aria-controls="arch-peek-drawer"
+                  onClick={handleTogglePeek}
+                >
+                  <span>{canShowDiff ? 'Source / Diff Peek' : 'Source Peek'}</span>
+                  <span aria-hidden="true">{peekOpen ? '▾' : '▸'}</span>
+                </button>
+
+                {peekOpen && (
+                  <div id="arch-peek-drawer" className="arch-peek-drawer">
+                    {canShowDiff && (
+                      <div className="arch-peek-tabs" role="tablist" aria-label="Peek view mode">
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={peekMode === 'source'}
+                          className={
+                            peekMode === 'source' ? 'arch-btn arch-btn--active' : 'arch-btn'
+                          }
+                          onClick={() => handleSelectPeekMode('source')}
+                        >
+                          Source
+                        </button>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={peekMode === 'diff'}
+                          className={
+                            peekMode === 'diff' ? 'arch-btn arch-btn--active' : 'arch-btn'
+                          }
+                          onClick={() => handleSelectPeekMode('diff')}
+                        >
+                          Diff Hunk
+                        </button>
+                      </div>
+                    )}
+
+                    {peekLoading && (
+                      <p className="arch-inspector-empty" aria-live="polite">
+                        {peekMode === 'diff' ? 'Loading diff hunk…' : 'Loading source snippet…'}
+                      </p>
+                    )}
+
+                    {peekError && (
+                      <p className="arch-inspector-error" role="alert">
+                        {peekError}
+                      </p>
+                    )}
+
+                    {!peekLoading && !peekError && peekMode === 'source' && snippet && (
+                      <div className="arch-peek-code-wrap">
+                        <pre className="arch-peek-code">
+                          <code>
+                            {snippet.lines.map((entry) => {
+                              const isFocus =
+                                snippet.focus_line !== null &&
+                                entry.line_number === snippet.focus_line;
+                              return (
+                                <span
+                                  key={entry.line_number}
+                                  className={
+                                    isFocus
+                                      ? 'arch-peek-line arch-peek-line--focus'
+                                      : 'arch-peek-line'
+                                  }
+                                >
+                                  <span className="arch-peek-lineno">{entry.line_number}</span>
+                                  <span className="arch-peek-text">{entry.content}</span>
+                                </span>
+                              );
+                            })}
+                          </code>
+                        </pre>
+                        {snippet.truncated && (
+                          <p className="arch-peek-meta">
+                            {`Showing lines ${snippet.start_line}–${snippet.end_line} of ${snippet.total_lines}.`}
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {!peekLoading && !peekError && peekMode === 'diff' && diffHunk && (
+                      <div className="arch-peek-code-wrap">
+                        {diffHunk.diff.length === 0 ? (
+                          <p className="arch-inspector-empty">
+                            {`No diff hunk available against ${diffHunk.base_ref}.`}
+                          </p>
+                        ) : (
+                          <>
+                            <pre className="arch-peek-code">
+                              <code>
+                                {diffHunk.diff.split('\n').map((line, idx) => (
+                                  <span key={idx} className={classifyDiffLine(line)}>
+                                    {line}
+                                  </span>
+                                ))}
+                              </code>
+                            </pre>
+                            <p className="arch-peek-meta">
+                              {`Diff vs ${diffHunk.base_ref}${diffHunk.truncated ? ' (truncated)' : ''}`}
+                            </p>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </section>
+            )}
 
             <section className="arch-inspector-section">
               <h3 className="arch-inspector-section-title">Runtime Signals</h3>

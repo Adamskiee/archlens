@@ -1,5 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+use std::process::{Command, Stdio};
 
 use archseam_adapters::{scan_workspace, WorkspaceScanOptions};
 use archseam_core::{
@@ -13,7 +15,7 @@ use tauri_plugin_dialog::DialogExt;
 
 use crate::state::{
     clamp_depth, clamp_max_nodes, ensure_project_approved, project_summary, validate_project_path,
-    AppState, LoadedWorkspace, ProjectSummary,
+    AppState, ApprovedProjectsStore, LoadedWorkspace, ProjectSummary,
 };
 use crate::watcher::{start_watcher, WATCH_UPDATED_EVENT};
 
@@ -77,8 +79,442 @@ pub struct SearchNodeResult {
     pub line: Option<u32>,
 }
 
+/// A single numbered source line returned by the peek drawer command.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceSnippetLine {
+    pub line_number: usize,
+    pub content: String,
+}
+
+/// Bounded source file snippet scoped strictly to an approved project root.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceSnippet {
+    pub rel_path: String,
+    pub start_line: usize,
+    pub end_line: usize,
+    pub total_lines: usize,
+    pub focus_line: Option<usize>,
+    pub truncated: bool,
+    pub lines: Vec<SourceSnippetLine>,
+}
+
+/// Bounded unified Git diff hunk for a single file within an approved project root.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitDiffHunk {
+    pub rel_path: String,
+    pub base_ref: String,
+    pub diff: String,
+    pub line_count: usize,
+    pub truncated: bool,
+}
+
 const DEFAULT_SEARCH_LIMIT: usize = 50;
 const MAX_SEARCH_LIMIT: usize = 200;
+const DEFAULT_SNIPPET_CONTEXT_LINES: usize = 12;
+const MAX_SNIPPET_LINES: usize = 200;
+const MAX_SNIPPET_FILE_BYTES: u64 = 5 * 1024 * 1024;
+const MAX_SNIPPET_RESPONSE_BYTES: usize = 256 * 1024;
+const MAX_DIFF_HUNK_LINES: usize = 200;
+const MAX_DIFF_HUNK_BYTES: usize = 256 * 1024;
+
+/// Rejects traversal, absolute paths, drive prefixes, and NUL bytes, returning a clean POSIX relative path.
+fn sanitize_relative_path(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("file path must not be empty".to_string());
+    }
+    if trimmed.contains('\0') {
+        return Err("file path must not contain NUL bytes".to_string());
+    }
+    if trimmed.starts_with('/') || trimmed.starts_with('\\') {
+        return Err(format!("absolute file paths are not allowed: {trimmed}"));
+    }
+
+    let bytes = trimmed.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return Err(format!(
+            "drive-prefixed file paths are not allowed: {trimmed}"
+        ));
+    }
+
+    let unified = trimmed.replace('\\', "/");
+    let mut segments = Vec::new();
+    for component in Path::new(&unified).components() {
+        match component {
+            Component::Normal(part) => {
+                let text = part
+                    .to_str()
+                    .ok_or_else(|| "file path must be valid UTF-8".to_string())?;
+                if !text.is_empty() {
+                    segments.push(text.to_string());
+                }
+            }
+            Component::CurDir => {}
+            Component::ParentDir => {
+                return Err(format!(
+                    "path traversal is not allowed outside project root: {trimmed}"
+                ));
+            }
+            Component::RootDir | Component::Prefix(_) => {
+                return Err(format!("absolute file paths are not allowed: {trimmed}"));
+            }
+        }
+    }
+
+    if segments.is_empty() {
+        return Err("file path must not be empty".to_string());
+    }
+    Ok(segments.join("/"))
+}
+
+/// Resolves an existing regular file strictly inside the canonicalized `project_root`.
+fn resolve_safe_project_file(
+    project_root: &Path,
+    rel_path: &str,
+) -> Result<(PathBuf, String), String> {
+    let safe_rel = sanitize_relative_path(rel_path)?;
+    let canonical_root = fs::canonicalize(project_root).map_err(|err| {
+        format!(
+            "failed to canonicalize project root {}: {err}",
+            project_root.display()
+        )
+    })?;
+    if !canonical_root.is_dir() {
+        return Err(format!(
+            "project root is not a directory: {}",
+            canonical_root.display()
+        ));
+    }
+
+    let mut candidate = canonical_root.clone();
+    for segment in safe_rel.split('/') {
+        candidate.push(segment);
+    }
+
+    let canonical_file = fs::canonicalize(&candidate)
+        .map_err(|err| format!("failed to resolve file '{safe_rel}': {err}"))?;
+    if !canonical_file.starts_with(&canonical_root) || canonical_file == canonical_root {
+        return Err(format!(
+            "file path escapes project root boundary: {safe_rel}"
+        ));
+    }
+    if !canonical_file.is_file() {
+        return Err(format!("target path is not a regular file: {safe_rel}"));
+    }
+
+    Ok((canonical_file, safe_rel))
+}
+
+/// Validates that a relative path (which may not exist on disk, e.g. deleted in git)
+/// cannot traverse or symlink outside the canonicalized `project_root`.
+fn validate_diff_path_within_root(project_root: &Path, rel_path: &str) -> Result<String, String> {
+    let safe_rel = sanitize_relative_path(rel_path)?;
+    let canonical_root = fs::canonicalize(project_root).map_err(|err| {
+        format!(
+            "failed to canonicalize project root {}: {err}",
+            project_root.display()
+        )
+    })?;
+
+    let mut candidate = canonical_root.clone();
+    for segment in safe_rel.split('/') {
+        candidate.push(segment);
+    }
+
+    if candidate.exists() || fs::symlink_metadata(&candidate).is_ok() {
+        let canonical_target = fs::canonicalize(&candidate).map_err(|err| {
+            format!("failed to resolve diff path '{safe_rel}': {err}")
+        })?;
+        if !canonical_target.starts_with(&canonical_root) || canonical_target == canonical_root {
+            return Err(format!(
+                "diff path escapes project root boundary: {safe_rel}"
+            ));
+        }
+    } else {
+        let mut ancestor = candidate.parent();
+        while let Some(dir) = ancestor {
+            if dir.exists() {
+                let canonical_dir = fs::canonicalize(dir).map_err(|err| {
+                    format!("failed to resolve parent directory for '{safe_rel}': {err}")
+                })?;
+                if !canonical_dir.starts_with(&canonical_root) {
+                    return Err(format!(
+                        "diff path parent escapes project root boundary: {safe_rel}"
+                    ));
+                }
+                break;
+            }
+            ancestor = dir.parent();
+        }
+    }
+
+    Ok(safe_rel)
+}
+
+/// Validates a Git base ref to prevent flag injection and malformed inputs.
+fn validate_git_ref(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("git base ref must not be empty".to_string());
+    }
+    if trimmed.starts_with('-') {
+        return Err(format!("invalid git base ref (must not start with '-'): {trimmed}"));
+    }
+    if trimmed
+        .chars()
+        .any(|ch| ch.is_control() || ch.is_whitespace() || ch == '\0')
+    {
+        return Err(format!("invalid git base ref: {trimmed}"));
+    }
+    Ok(trimmed.to_string())
+}
+
+/// Reads bounded UTF-8 source lines from an approved project file.
+fn read_source_snippet_impl(
+    project_root: &Path,
+    approved: &ApprovedProjectsStore,
+    rel_path: &str,
+    line: Option<usize>,
+    context_lines: Option<usize>,
+    max_lines: Option<usize>,
+) -> Result<SourceSnippet, String> {
+    ensure_project_approved(approved, project_root)?;
+    let (canonical_file, safe_rel) = resolve_safe_project_file(project_root, rel_path)?;
+
+    let metadata = fs::metadata(&canonical_file)
+        .map_err(|err| format!("failed to inspect file '{safe_rel}': {err}"))?;
+    if metadata.len() > MAX_SNIPPET_FILE_BYTES {
+        return Err(format!(
+            "file '{safe_rel}' is too large to preview ({} bytes; max {} bytes)",
+            metadata.len(),
+            MAX_SNIPPET_FILE_BYTES
+        ));
+    }
+
+    let bytes = fs::read(&canonical_file)
+        .map_err(|err| format!("failed to read file '{safe_rel}': {err}"))?;
+    let text = String::from_utf8(bytes)
+        .map_err(|_| format!("file '{safe_rel}' is not valid UTF-8 text"))?;
+
+    let all_lines: Vec<&str> = text.lines().collect();
+    let total_lines = all_lines.len();
+    let focus_line = line.filter(|&l| l > 0);
+    let capped_max = max_lines
+        .unwrap_or(MAX_SNIPPET_LINES)
+        .clamp(1, MAX_SNIPPET_LINES);
+
+    if total_lines == 0 {
+        return Ok(SourceSnippet {
+            rel_path: safe_rel,
+            start_line: 0,
+            end_line: 0,
+            total_lines: 0,
+            focus_line,
+            truncated: false,
+            lines: Vec::new(),
+        });
+    }
+
+    let (start_line, mut end_line) = if let Some(target) = focus_line {
+        let clamped_target = target.clamp(1, total_lines);
+        let ctx = context_lines
+            .unwrap_or(DEFAULT_SNIPPET_CONTEXT_LINES)
+            .min(MAX_SNIPPET_LINES / 2);
+        let s = clamped_target.saturating_sub(ctx).max(1);
+        let e = clamped_target.saturating_add(ctx).min(total_lines);
+        (s, e.min(s.saturating_add(capped_max - 1)))
+    } else {
+        (1, total_lines.min(capped_max))
+    };
+
+    let mut lines = Vec::new();
+    let mut byte_count = 0usize;
+    let mut byte_truncated = false;
+    for (idx, content) in all_lines[(start_line - 1)..end_line].iter().enumerate() {
+        let next_bytes = content.len();
+        if byte_count + next_bytes > MAX_SNIPPET_RESPONSE_BYTES {
+            byte_truncated = true;
+            end_line = start_line + idx.saturating_sub(1);
+            if idx == 0 {
+                end_line = start_line;
+                let clipped: String = content
+                    .chars()
+                    .take(MAX_SNIPPET_RESPONSE_BYTES / 4)
+                    .collect();
+                lines.push(SourceSnippetLine {
+                    line_number: start_line,
+                    content: clipped,
+                });
+            }
+            break;
+        }
+        byte_count += next_bytes;
+        lines.push(SourceSnippetLine {
+            line_number: start_line + idx,
+            content: (*content).to_string(),
+        });
+    }
+
+    let truncated = byte_truncated || start_line > 1 || end_line < total_lines;
+    Ok(SourceSnippet {
+        rel_path: safe_rel,
+        start_line,
+        end_line,
+        total_lines,
+        focus_line,
+        truncated,
+        lines,
+    })
+}
+
+/// Bounds a unified diff string by maximum line and byte counts.
+fn bound_diff_output(raw: &str, max_lines: usize, max_bytes: usize) -> (String, usize, bool) {
+    let mut kept = Vec::new();
+    let mut byte_count = 0usize;
+    let mut truncated = false;
+
+    for (idx, line) in raw.lines().enumerate() {
+        if idx >= max_lines {
+            truncated = true;
+            break;
+        }
+        let added_bytes = line.len() + usize::from(!kept.is_empty());
+        if byte_count + added_bytes > max_bytes {
+            truncated = true;
+            break;
+        }
+        byte_count += added_bytes;
+        kept.push(line);
+    }
+
+    let line_count = kept.len();
+    (kept.join("\n"), line_count, truncated)
+}
+
+/// Computes the bounded unified Git diff hunk for a single file using direct argv invocation.
+fn get_git_diff_hunk_impl(
+    project_root: &Path,
+    approved: &ApprovedProjectsStore,
+    rel_path: &str,
+    base_ref: Option<&str>,
+) -> Result<GitDiffHunk, String> {
+    ensure_project_approved(approved, project_root)?;
+    let safe_rel = validate_diff_path_within_root(project_root, rel_path)?;
+    let canonical_root = fs::canonicalize(project_root).map_err(|err| {
+        format!(
+            "failed to canonicalize project root {}: {err}",
+            project_root.display()
+        )
+    })?;
+
+    let target_ref = match base_ref.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(r) => validate_git_ref(r)?,
+        None => {
+            let resolved =
+                resolve_default_base_ref(&canonical_root).map_err(|err| err.to_string())?;
+            validate_git_ref(&resolved)?
+        }
+    };
+
+    let output = Command::new("git")
+        .args([
+            "-C",
+            &canonical_root.to_string_lossy(),
+            "diff",
+            "--no-color",
+            "--no-ext-diff",
+            "-U3",
+            &target_ref,
+            "--",
+            &safe_rel,
+        ])
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|err| format!("failed to run git diff: {err}"))?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(if stderr.is_empty() {
+            format!("git diff exited with status {}", output.status)
+        } else {
+            format!("git diff failed: {stderr}")
+        });
+    }
+
+    let raw_diff = String::from_utf8_lossy(&output.stdout);
+    let (diff, line_count, truncated) =
+        bound_diff_output(&raw_diff, MAX_DIFF_HUNK_LINES, MAX_DIFF_HUNK_BYTES);
+
+    Ok(GitDiffHunk {
+        rel_path: safe_rel,
+        base_ref: target_ref,
+        diff,
+        line_count,
+        truncated,
+    })
+}
+
+/// Builds a shell-free `(program, args)` invocation for launching the configured editor.
+fn build_editor_invocation(
+    abs_file: &Path,
+    line: Option<usize>,
+    editor: Option<&str>,
+) -> Result<(String, Vec<String>), String> {
+    let file_str = abs_file.to_string_lossy().into_owned();
+    let has_line = line.filter(|&l| l > 0);
+    let target = match has_line {
+        Some(l) => format!("{file_str}:{l}"),
+        None => file_str.clone(),
+    };
+
+    let trimmed = editor.unwrap_or("code").trim();
+    let normalized = if trimmed.is_empty() { "code" } else { trimmed };
+
+    match normalized {
+        "code" | "cursor" => Ok((normalized.to_string(), vec!["-g".to_string(), target])),
+        "phpstorm" => {
+            if let Some(l) = has_line {
+                Ok((
+                    "phpstorm".to_string(),
+                    vec!["--line".to_string(), l.to_string(), file_str],
+                ))
+            } else {
+                Ok(("phpstorm".to_string(), vec![file_str]))
+            }
+        }
+        "zed" => Ok(("zed".to_string(), vec![target])),
+        custom => {
+            const UNSAFE_CHARS: &[char] = &[
+                ';', '&', '|', '`', '$', '<', '>', '(', ')', '\n', '\r', '\0', '\'', '"',
+            ];
+            if custom.chars().any(|c| UNSAFE_CHARS.contains(&c)) {
+                return Err(format!(
+                    "editor command contains unsupported shell characters: {custom}"
+                ));
+            }
+            let parts: Vec<&str> = custom.split_ascii_whitespace().collect();
+            let Some((&program, rest)) = parts.split_first() else {
+                return Err("editor command must not be empty".to_string());
+            };
+            let has_placeholder = rest
+                .iter()
+                .any(|p| p.contains("{target}") || p.contains("{file}") || p.contains("{line}"));
+            let line_str = has_line.unwrap_or(1).to_string();
+            let mut args: Vec<String> = rest
+                .iter()
+                .map(|part| {
+                    part.replace("{target}", &target)
+                        .replace("{file}", &file_str)
+                        .replace("{line}", &line_str)
+                })
+                .collect();
+            if !has_placeholder {
+                args.push(target);
+            }
+            Ok((program.to_string(), args))
+        }
+    }
+}
 
 fn search_graph_nodes(
     graph: &ArchGraph,
@@ -629,6 +1065,92 @@ pub async fn start_watch(app: AppHandle, state: State<'_, AppState>) -> Result<b
     Ok(true)
 }
 
+/// Reads a bounded source snippet for a file strictly within the approved active project root.
+#[tauri::command]
+pub async fn get_source_snippet(
+    rel_path: String,
+    line: Option<usize>,
+    context_lines: Option<usize>,
+    max_lines: Option<usize>,
+    state: State<'_, AppState>,
+) -> Result<SourceSnippet, String> {
+    let project_root = {
+        let workspace = state.workspace.read().await;
+        let ws = workspace
+            .as_ref()
+            .ok_or_else(|| "no project is currently loaded".to_string())?;
+        ws.project_root.clone()
+    };
+    let approved = state.approved_projects.lock().await.clone();
+
+    tauri::async_runtime::spawn_blocking(move || {
+        read_source_snippet_impl(
+            &project_root,
+            &approved,
+            &rel_path,
+            line,
+            context_lines,
+            max_lines,
+        )
+    })
+    .await
+    .map_err(|err| format!("source snippet task failed: {err}"))?
+}
+
+/// Returns the bounded unified Git diff hunk for a file within the approved active project root.
+#[tauri::command]
+pub async fn get_git_diff_hunk(
+    rel_path: String,
+    base_ref: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<GitDiffHunk, String> {
+    let project_root = {
+        let workspace = state.workspace.read().await;
+        let ws = workspace
+            .as_ref()
+            .ok_or_else(|| "no project is currently loaded".to_string())?;
+        ws.project_root.clone()
+    };
+    let approved = state.approved_projects.lock().await.clone();
+
+    tauri::async_runtime::spawn_blocking(move || {
+        get_git_diff_hunk_impl(&project_root, &approved, &rel_path, base_ref.as_deref())
+    })
+    .await
+    .map_err(|err| format!("git diff hunk task failed: {err}"))?
+}
+
+/// Launches the configured editor directly without shell interpolation for a file in the approved workspace.
+#[tauri::command]
+pub async fn open_in_ide(
+    rel_path: String,
+    line: Option<usize>,
+    editor: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let project_root = {
+        let workspace = state.workspace.read().await;
+        let ws = workspace
+            .as_ref()
+            .ok_or_else(|| "no project is currently loaded".to_string())?;
+        ws.project_root.clone()
+    };
+    let approved = state.approved_projects.lock().await.clone();
+    ensure_project_approved(&approved, &project_root)?;
+    let (canonical_file, _) = resolve_safe_project_file(&project_root, &rel_path)?;
+    let (program, args) = build_editor_invocation(&canonical_file, line, editor.as_deref())?;
+
+    Command::new(&program)
+        .args(&args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|err| format!("failed to launch editor '{program}': {err}"))?;
+
+    Ok(())
+}
+
 /// Stops any active live file watcher.
 #[tauri::command]
 pub async fn stop_watch(state: State<'_, AppState>) -> Result<bool, String> {
@@ -880,5 +1402,219 @@ mod tests {
             reused_files: 0,
         };
         assert_eq!(ws.diagnostics, diagnostics);
+    }
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new(prefix: &str) -> Self {
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock drift")
+                .as_nanos();
+            let path = std::env::temp_dir().join(format!(
+                "archseam-desktop-cmd-{prefix}-{}-{nanos}",
+                std::process::id()
+            ));
+            fs::create_dir_all(&path).expect("create temp dir");
+            Self(path)
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn approved_store(root: &Path) -> ApprovedProjectsStore {
+        let mut store = ApprovedProjectsStore::default();
+        store.approve(root).expect("approve temp root");
+        store
+    }
+
+    #[test]
+    fn sanitize_relative_path_rejects_traversal_and_absolute_paths() {
+        assert!(sanitize_relative_path("").is_err());
+        assert!(sanitize_relative_path("   ").is_err());
+        assert!(sanitize_relative_path("/etc/passwd").is_err());
+        assert!(sanitize_relative_path("\\windows\\system32").is_err());
+        assert!(sanitize_relative_path("C:\\Windows\\win.ini").is_err());
+        assert!(sanitize_relative_path("../secret.txt").is_err());
+        assert!(sanitize_relative_path("src/../../secret.txt").is_err());
+        assert!(sanitize_relative_path("src/ok.rs\0.png").is_err());
+        assert_eq!(
+            sanitize_relative_path("src/./orders\\order.rs").expect("valid path"),
+            "src/orders/order.rs"
+        );
+    }
+
+    #[test]
+    fn read_source_snippet_enforces_approval_and_boundaries() {
+        let project = TempDir::new("snippet-ok");
+        let outside = TempDir::new("snippet-out");
+        let inside_file = project.0.join("src/main.rs");
+        fs::create_dir_all(inside_file.parent().unwrap()).expect("create src dir");
+        fs::write(&inside_file, "fn main() {\n    println!(\"hi\");\n}\n").expect("write file");
+        let outside_file = outside.0.join("secret.txt");
+        fs::write(&outside_file, "top secret").expect("write outside file");
+
+        let empty_store = ApprovedProjectsStore::default();
+        let err = read_source_snippet_impl(
+            &project.0,
+            &empty_store,
+            "src/main.rs",
+            None,
+            None,
+            None,
+        )
+        .expect_err("unapproved project must fail");
+        assert!(err.contains("not approved"));
+
+        let store = approved_store(&project.0);
+        assert!(read_source_snippet_impl(
+            &project.0,
+            &store,
+            "../secret.txt",
+            None,
+            None,
+            None,
+        )
+        .is_err());
+        assert!(read_source_snippet_impl(
+            &project.0,
+            &store,
+            &outside_file.to_string_lossy(),
+            None,
+            None,
+            None,
+        )
+        .is_err());
+
+        #[cfg(unix)]
+        {
+            let link_path = project.0.join("src/escape.rs");
+            std::os::unix::fs::symlink(&outside_file, &link_path).expect("create symlink");
+            let sym_err = read_source_snippet_impl(
+                &project.0,
+                &store,
+                "src/escape.rs",
+                None,
+                None,
+                None,
+            )
+            .expect_err("symlink escaping root must fail");
+            assert!(sym_err.contains("escapes project root"));
+        }
+    }
+
+    #[test]
+    fn read_source_snippet_slices_lines_and_bounds_max_lines() {
+        let project = TempDir::new("snippet-slice");
+        let file = project.0.join("sample.txt");
+        let content: String = (1..=300).map(|i| format!("line {i}\n")).collect();
+        fs::write(&file, content).expect("write sample");
+        let store = approved_store(&project.0);
+
+        let centered =
+            read_source_snippet_impl(&project.0, &store, "sample.txt", Some(50), Some(3), Some(20))
+                .expect("centered snippet");
+        assert_eq!(centered.start_line, 47);
+        assert_eq!(centered.end_line, 53);
+        assert_eq!(centered.total_lines, 300);
+        assert_eq!(centered.focus_line, Some(50));
+        assert!(centered.truncated);
+        assert_eq!(centered.lines.len(), 7);
+        assert_eq!(centered.lines[0].content, "line 47");
+        assert_eq!(centered.lines[3].line_number, 50);
+
+        let capped =
+            read_source_snippet_impl(&project.0, &store, "sample.txt", None, None, Some(500))
+                .expect("capped snippet");
+        assert_eq!(capped.start_line, 1);
+        assert_eq!(capped.end_line, MAX_SNIPPET_LINES);
+        assert_eq!(capped.lines.len(), MAX_SNIPPET_LINES);
+        assert!(capped.truncated);
+    }
+
+    #[test]
+    fn validate_git_ref_rejects_flag_injection_and_whitespace() {
+        assert!(validate_git_ref("").is_err());
+        assert!(validate_git_ref("--exec=whoami").is_err());
+        assert!(validate_git_ref("-U999").is_err());
+        assert!(validate_git_ref("main --stat").is_err());
+        assert_eq!(validate_git_ref("  origin/main ").expect("valid ref"), "origin/main");
+    }
+
+    #[test]
+    fn bound_diff_output_clips_by_line_and_byte_limits() {
+        let raw = "diff --git a/a.rs b/a.rs\n@@ -1 +1 @@\n-old\n+new\n";
+        let (clipped, count, truncated) = bound_diff_output(raw, 2, 1024);
+        assert_eq!(count, 2);
+        assert!(truncated);
+        assert_eq!(clipped, "diff --git a/a.rs b/a.rs\n@@ -1 +1 @@");
+
+        let (full, full_count, full_truncated) = bound_diff_output(raw, 50, 1024);
+        assert_eq!(full_count, 4);
+        assert!(!full_truncated);
+        assert!(full.contains("+new"));
+    }
+
+    #[test]
+    fn build_editor_invocation_builds_safe_argv_and_rejects_shell_chars() {
+        let file = Path::new("/repo/app/Actions/CreateOrder.php");
+
+        let (prog, args) = build_editor_invocation(file, Some(14), Some("code")).expect("code");
+        assert_eq!(prog, "code");
+        assert_eq!(args, vec!["-g", "/repo/app/Actions/CreateOrder.php:14"]);
+
+        let (prog, args) =
+            build_editor_invocation(file, Some(14), Some("phpstorm")).expect("phpstorm");
+        assert_eq!(prog, "phpstorm");
+        assert_eq!(args, vec!["--line", "14", "/repo/app/Actions/CreateOrder.php"]);
+
+        let (prog, args) = build_editor_invocation(file, Some(7), Some("nvim +{line} {file}"))
+            .expect("custom template");
+        assert_eq!(prog, "nvim");
+        assert_eq!(args, vec!["+7", "/repo/app/Actions/CreateOrder.php"]);
+
+        assert!(build_editor_invocation(file, Some(1), Some("code; rm -rf /")).is_err());
+        assert!(build_editor_invocation(file, Some(1), Some("code $(id)")).is_err());
+        assert!(build_editor_invocation(file, Some(1), Some("code && whoami")).is_err());
+    }
+
+    #[test]
+    fn get_git_diff_hunk_returns_unified_diff_for_modified_file() {
+        let project = TempDir::new("diff-hunk");
+        let run_git = |args: &[&str]| {
+            let status = Command::new("git")
+                .current_dir(&project.0)
+                .args(args)
+                .status()
+                .expect("run git");
+            assert!(status.success(), "git {args:?} failed");
+        };
+
+        run_git(&["init"]);
+        run_git(&["config", "user.email", "test@example.com"]);
+        run_git(&["config", "user.name", "Test"]);
+        let file = project.0.join("hello.txt");
+        fs::write(&file, "line1\nline2\n").expect("write initial");
+        run_git(&["add", "hello.txt"]);
+        run_git(&["commit", "-m", "initial"]);
+
+        fs::write(&file, "line1\nline2-updated\n").expect("modify file");
+        let store = approved_store(&project.0);
+
+        let hunk = get_git_diff_hunk_impl(&project.0, &store, "hello.txt", Some("HEAD"))
+            .expect("git diff hunk");
+        assert_eq!(hunk.rel_path, "hello.txt");
+        assert_eq!(hunk.base_ref, "HEAD");
+        assert!(hunk.diff.contains("-line2"));
+        assert!(hunk.diff.contains("+line2-updated"));
+        assert!(!hunk.truncated);
+
+        assert!(get_git_diff_hunk_impl(&project.0, &store, "hello.txt", Some("--exec=id")).is_err());
+        assert!(get_git_diff_hunk_impl(&project.0, &store, "../escape.txt", Some("HEAD")).is_err());
     }
 }
