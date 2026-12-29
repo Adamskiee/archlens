@@ -361,3 +361,112 @@ Route::view('/about', 'marketing.about');
         Some("app/Http/Controllers/MixedController.php")
     );
 }
+
+#[test]
+fn resolves_tsconfig_paths_and_base_url_with_jsonc() {
+    let project = TempProject::new("tsconfig-paths");
+    project.write(
+        "tsconfig.json",
+        r#"{
+  // Path aliases with comments and trailing commas
+  "compilerOptions": {
+    "baseUrl": "./src", /* base */
+    "paths": {
+      "@ui/*": ["components/*",],
+      "@lib/*": ["lib/*",],
+    },
+  },
+}
+"#,
+    );
+    project.write(
+        "src/app/page.tsx",
+        r#"import { Button } from '@ui/Button';
+import { format } from '@lib/format';
+import { helper } from 'shared/helper';
+export default function Page() { return <Button title={format(helper())} />; }
+"#,
+    );
+    project.write(
+        "src/components/Button.tsx",
+        "export const Button = ({ title }: { title: string }) => <button>{title}</button>;\n",
+    );
+    project.write(
+        "src/lib/format.ts",
+        "export const format = (s: string) => s.trim();\n",
+    );
+    project.write(
+        "src/shared/helper.ts",
+        "export const helper = () => 'ok';\n",
+    );
+
+    let output = run_pipeline(&project.path, &[&TypeScriptAdapter], &[]).expect("pipeline");
+    assert!(output.diagnostics.is_empty(), "{:?}", output.diagnostics);
+
+    let targets: Vec<&str> = output
+        .graph
+        .edges()
+        .iter()
+        .filter(|e| e.from == "component:src/app/page.tsx" && e.kind == EdgeKind::Imports)
+        .map(|e| e.to.as_str())
+        .collect();
+    assert_eq!(targets.len(), 3, "got: {targets:?}");
+    assert!(targets.contains(&"component:src/components/Button.tsx"));
+    assert!(targets.contains(&"module:src/lib/format.ts"));
+    assert!(targets.contains(&"module:src/shared/helper.ts"));
+}
+
+#[test]
+fn discovers_nextjs_app_directory_and_resolves_barrel_reexports() {
+    let project = TempProject::new("nextjs-barrel");
+    project.write("package.json", r#"{ "name": "nextjs-fixture" }"#);
+    project.write(
+        "app/dashboard/page.tsx",
+        r#"import { Card, type CardProps } from '../components';
+export default function DashboardPage(props: CardProps) { return <Card {...props} />; }
+"#,
+    );
+    project.write(
+        "app/components/index.ts",
+        r#"export { Card } from './Card';
+export * from './utils';
+export type { CardProps } from './types';
+"#,
+    );
+    project.write(
+        "app/components/Card.tsx",
+        "export const Card = () => <div />;\n",
+    );
+    project.write(
+        "app/components/utils.ts",
+        "export const cn = (...s: string[]) => s.join(' ');\n",
+    );
+    project.write(
+        "app/components/types.ts",
+        "export interface CardProps { title: string; }\n",
+    );
+
+    let output = run_pipeline(&project.path, &[&TypeScriptAdapter], &[]).expect("pipeline");
+    assert!(output.diagnostics.is_empty(), "{:?}", output.diagnostics);
+
+    assert!(output
+        .graph
+        .node("component:app/dashboard/page.tsx")
+        .is_some());
+    assert!(output
+        .graph
+        .node("module:app/components/index.ts")
+        .is_some());
+
+    let barrel_targets: Vec<&str> = output
+        .graph
+        .edges()
+        .iter()
+        .filter(|e| e.from == "module:app/components/index.ts" && e.kind == EdgeKind::Imports)
+        .map(|e| e.to.as_str())
+        .collect();
+    assert_eq!(barrel_targets.len(), 3, "got: {barrel_targets:?}");
+    assert!(barrel_targets.contains(&"component:app/components/Card.tsx"));
+    assert!(barrel_targets.contains(&"module:app/components/utils.ts"));
+    assert!(barrel_targets.contains(&"module:app/components/types.ts"));
+}
