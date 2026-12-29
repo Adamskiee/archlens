@@ -1,5 +1,6 @@
 pub mod commands;
 pub mod state;
+pub mod watcher;
 
 use state::AppState;
 
@@ -19,6 +20,8 @@ pub fn run() {
             commands::get_node_details,
             commands::search_nodes,
             commands::get_diagnostics,
+            commands::start_watch,
+            commands::stop_watch,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

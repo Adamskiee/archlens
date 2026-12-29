@@ -109,6 +109,29 @@ describe('NodeInspector', () => {
     expect(html).toContain('Node lookup failed');
   });
 
+  it('renders Impact Mode button and depth selector when onTriggerImpact is provided', () => {
+    const html = renderToStaticMarkup(
+      <NodeInspector
+        details={sampleDetails}
+        loading={false}
+        error={null}
+        diffStatus={null}
+        impactActive={false}
+        impactDepth={4}
+        onImpactDepthChange={vi.fn()}
+        onTriggerImpact={vi.fn()}
+        onClearImpact={vi.fn()}
+        onClose={vi.fn()}
+        onSelectNeighbor={vi.fn()}
+        onCopyContext={vi.fn().mockResolvedValue(undefined)}
+      />,
+    );
+
+    expect(html).toContain('Impact Mode');
+    expect(html).toContain('Impact traversal depth');
+    expect(html).toContain('4 hops');
+  });
+
   describe('feedback reset on node switch', () => {
     const secondDetails: NodeDetails = {
       ...sampleDetails,

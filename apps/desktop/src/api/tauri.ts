@@ -253,3 +253,16 @@ export function searchNodes(query: string, limit?: number): Promise<SearchNodeRe
 export function getDiagnostics(): Promise<ScanDiagnostic[]> {
   return invoke<ScanDiagnostic[]>('get_diagnostics');
 }
+
+/** Tauri event emitted when the background file watcher finishes an incremental rescan. */
+export const WATCH_UPDATED_EVENT = 'archseam://workspace-updated';
+
+/** Starts debounced live file watching for the active workspace. */
+export function startWatch(): Promise<boolean> {
+  return invoke<boolean>('start_watch');
+}
+
+/** Stops any active live file watcher. */
+export function stopWatch(): Promise<boolean> {
+  return invoke<boolean>('stop_watch');
+}

@@ -1,13 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { listen } from '@tauri-apps/api/event';
 import { open } from '@tauri-apps/plugin-dialog';
 import {
   getClusteredGraph,
   getContextMarkdown,
   getDiagnostics,
+  getFeatureSubgraph,
   getGitDiffOverlay,
+  getImpact,
   getNodeDetails,
   openProject,
+  startWatch,
+  stopWatch,
+  WATCH_UPDATED_EVENT,
   type ClusteredGraphView,
+  type ClusterSummary,
   type GitDiffOverlay,
   type NodeDetails,
   type ProjectSummary,
@@ -18,6 +25,7 @@ import { DiagnosticsDrawer } from './components/DiagnosticsDrawer';
 import { RemovedFilesBar } from './components/RemovedFilesBar';
 import { SearchModal } from './components/SearchModal';
 import { Canvas, type FocusTarget } from './graph/Canvas';
+import { buildImpactHighlight, type ImpactHighlightMap } from './graph/impact';
 import {
   applyVisualDecorations,
   layoutClusteredGraph,
@@ -84,6 +92,16 @@ export function App() {
   const [diffOverlay, setDiffOverlay] = useState<GitDiffOverlay | null>(null);
   const [diffLoading, setDiffLoading] = useState(false);
 
+  const [impactHighlight, setImpactHighlight] = useState<ImpactHighlightMap | null>(null);
+  const [impactDepth, setImpactDepth] = useState(3);
+  const [impactLoading, setImpactLoading] = useState(false);
+
+  const [focusedDomain, setFocusedDomain] = useState<string | null>(null);
+  const [focusDepth, setFocusDepth] = useState(2);
+
+  const [watchEnabled, setWatchEnabled] = useState(false);
+  const [watchBusy, setWatchBusy] = useState(false);
+
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [focusTarget, setFocusTarget] = useState<FocusTarget | null>(null);
@@ -104,11 +122,16 @@ export function App() {
   const expandedClustersRef = useRef<string[]>([]);
   const requestIdRef = useRef(0);
   const diffRequestIdRef = useRef(0);
+  const impactRequestIdRef = useRef(0);
   const detailsRequestIdRef = useRef(0);
   const diagnosticsRequestIdRef = useRef(0);
   const focusNonceRef = useRef(0);
   const diffEnabledRef = useRef(false);
   const baseRefRef = useRef('main');
+  const impactHighlightRef = useRef<ImpactHighlightMap | null>(null);
+  const impactDepthRef = useRef(3);
+  const focusedDomainRef = useRef<string | null>(null);
+  const focusDepthRef = useRef(2);
   const searchOpenRef = useRef(false);
   const diagnosticsOpenRef = useRef(false);
   const hasProjectRef = useRef(false);
@@ -124,6 +147,22 @@ export function App() {
   useEffect(() => {
     baseRefRef.current = baseRef;
   }, [baseRef]);
+
+  useEffect(() => {
+    impactHighlightRef.current = impactHighlight;
+  }, [impactHighlight]);
+
+  useEffect(() => {
+    impactDepthRef.current = impactDepth;
+  }, [impactDepth]);
+
+  useEffect(() => {
+    focusedDomainRef.current = focusedDomain;
+  }, [focusedDomain]);
+
+  useEffect(() => {
+    focusDepthRef.current = focusDepth;
+  }, [focusDepth]);
 
   useEffect(() => {
     searchOpenRef.current = searchOpen;
@@ -163,29 +202,88 @@ export function App() {
     }
   }, []);
 
-  const loadGraphForClusters = useCallback(async (nextExpanded: string[]) => {
-    const requestId = ++requestIdRef.current;
-    setLoading(true);
-    setError(null);
-    try {
-      const view = await getClusteredGraph(nextExpanded);
-      if (requestId !== requestIdRef.current) {
-        return;
+  const fetchImpactHighlight = useCallback(
+    async (nodeId: string, label: string, depth: number) => {
+      const requestId = ++impactRequestIdRef.current;
+      setImpactLoading(true);
+      setError(null);
+      try {
+        const response = await getImpact([nodeId], depth);
+        if (requestId !== impactRequestIdRef.current) {
+          return;
+        }
+        const highlight = buildImpactHighlight(nodeId, label, response, depth);
+        impactHighlightRef.current = highlight;
+        setImpactHighlight(highlight);
+      } catch (err) {
+        if (requestId !== impactRequestIdRef.current) {
+          return;
+        }
+        impactHighlightRef.current = null;
+        setImpactHighlight(null);
+        setError(formatError(err));
+      } finally {
+        if (requestId === impactRequestIdRef.current) {
+          setImpactLoading(false);
+        }
       }
-      expandedClustersRef.current = nextExpanded;
-      setExpandedClusters(nextExpanded);
-      setGraphView(view);
-    } catch (err) {
-      if (requestId !== requestIdRef.current) {
-        return;
-      }
-      setError(formatError(err));
-    } finally {
-      if (requestId === requestIdRef.current) {
-        setLoading(false);
-      }
-    }
+    },
+    [],
+  );
+
+  const handleClearImpact = useCallback(() => {
+    impactRequestIdRef.current += 1;
+    impactHighlightRef.current = null;
+    setImpactHighlight(null);
+    setImpactLoading(false);
   }, []);
+
+  const handleImpactDepthChange = useCallback(
+    (nextDepth: number) => {
+      impactDepthRef.current = nextDepth;
+      setImpactDepth(nextDepth);
+      const current = impactHighlightRef.current;
+      if (current) {
+        void fetchImpactHighlight(current.targetId, current.targetLabel, nextDepth);
+      }
+    },
+    [fetchImpactHighlight],
+  );
+
+  const loadGraphForClusters = useCallback(
+    async (nextExpanded: string[], nextFocus?: string | null, nextFocusDepth?: number) => {
+      const requestId = ++requestIdRef.current;
+      const domain = nextFocus !== undefined ? nextFocus : focusedDomainRef.current;
+      const depth = nextFocusDepth ?? focusDepthRef.current;
+      setLoading(true);
+      setError(null);
+      try {
+        const view = domain
+          ? await getFeatureSubgraph(domain, depth, nextExpanded)
+          : await getClusteredGraph(nextExpanded);
+        if (requestId !== requestIdRef.current) {
+          return;
+        }
+        expandedClustersRef.current = nextExpanded;
+        focusedDomainRef.current = domain;
+        focusDepthRef.current = depth;
+        setExpandedClusters(nextExpanded);
+        setFocusedDomain(domain);
+        setFocusDepth(depth);
+        setGraphView(view);
+      } catch (err) {
+        if (requestId !== requestIdRef.current) {
+          return;
+        }
+        setError(formatError(err));
+      } finally {
+        if (requestId === requestIdRef.current) {
+          setLoading(false);
+        }
+      }
+    },
+    [],
+  );
 
   const handleToggleCluster = useCallback(
     (clusterId: string) => {
@@ -198,6 +296,59 @@ export function App() {
     [loadGraphForClusters],
   );
 
+  const handleFocusCluster = useCallback(
+    (cluster: ClusterSummary) => {
+      if (cluster.kind !== 'domain') {
+        return;
+      }
+      const nextExpanded = expandedClustersRef.current.includes(cluster.id)
+        ? expandedClustersRef.current
+        : [...expandedClustersRef.current, cluster.id];
+      void loadGraphForClusters(nextExpanded, cluster.label, focusDepthRef.current);
+    },
+    [loadGraphForClusters],
+  );
+
+  const handleFocusDepthChange = useCallback(
+    (nextDepth: number) => {
+      focusDepthRef.current = nextDepth;
+      setFocusDepth(nextDepth);
+      if (focusedDomainRef.current) {
+        void loadGraphForClusters(
+          expandedClustersRef.current,
+          focusedDomainRef.current,
+          nextDepth,
+        );
+      }
+    },
+    [loadGraphForClusters],
+  );
+
+  const handleClearFocus = useCallback(() => {
+    void loadGraphForClusters(expandedClustersRef.current, null);
+  }, [loadGraphForClusters]);
+
+  const handleToggleWatch = useCallback(async () => {
+    if (!projectSummary || watchBusy) {
+      return;
+    }
+    setWatchBusy(true);
+    setError(null);
+    try {
+      if (watchEnabled) {
+        const active = await stopWatch();
+        setWatchEnabled(active);
+      } else {
+        const active = await startWatch();
+        setWatchEnabled(active);
+      }
+    } catch (err) {
+      setError(formatError(err));
+    } finally {
+      setWatchBusy(false);
+    }
+  }, [projectSummary, watchBusy, watchEnabled]);
+
   const scanAndLoadProject = useCallback(
     async (projectPath: string, forceFull: boolean, nextExpanded: string[]) => {
       const requestId = ++requestIdRef.current;
@@ -205,7 +356,10 @@ export function App() {
       setError(null);
       try {
         const summary = await openProject(projectPath, forceFull, false);
-        const view = await getClusteredGraph(nextExpanded);
+        const domain = focusedDomainRef.current;
+        const view = domain
+          ? await getFeatureSubgraph(domain, focusDepthRef.current, nextExpanded)
+          : await getClusteredGraph(nextExpanded);
         if (requestId !== requestIdRef.current) {
           return;
         }
@@ -216,6 +370,14 @@ export function App() {
         setRecentProjects(saveRecentProject(summary.project_root));
         if (diffEnabledRef.current) {
           void fetchDiffOverlay();
+        }
+        const currentImpact = impactHighlightRef.current;
+        if (currentImpact) {
+          void fetchImpactHighlight(
+            currentImpact.targetId,
+            currentImpact.targetLabel,
+            impactDepthRef.current,
+          );
         }
       } catch (err) {
         if (requestId !== requestIdRef.current) {
@@ -228,7 +390,7 @@ export function App() {
         }
       }
     },
-    [fetchDiffOverlay],
+    [fetchDiffOverlay, fetchImpactHighlight],
   );
 
   const openProjectByPath = useCallback(
@@ -239,12 +401,16 @@ export function App() {
       setSelectedEdgeId(null);
       setNodeDetails(null);
       setDiffOverlay(null);
+      handleClearImpact();
+      focusedDomainRef.current = null;
+      setFocusedDomain(null);
+      setWatchEnabled(false);
       setDiagnosticsOpen(false);
       setDiagnostics([]);
       setSearchOpen(false);
       await scanAndLoadProject(selectedPath, false, []);
     },
-    [scanAndLoadProject],
+    [handleClearImpact, scanAndLoadProject],
   );
 
   const handleOpenFolder = useCallback(async () => {
@@ -482,12 +648,51 @@ export function App() {
     };
   }, [graphView]);
 
+  useEffect(() => {
+    let unlisten: (() => void) | null = null;
+    let disposed = false;
+
+    void listen<ProjectSummary>(WATCH_UPDATED_EVENT, (event) => {
+      const summary = event.payload;
+      setProjectSummary(summary);
+      void loadGraphForClusters(expandedClustersRef.current);
+      if (diffEnabledRef.current) {
+        void fetchDiffOverlay();
+      }
+      const currentImpact = impactHighlightRef.current;
+      if (currentImpact) {
+        void fetchImpactHighlight(
+          currentImpact.targetId,
+          currentImpact.targetLabel,
+          impactDepthRef.current,
+        );
+      }
+    })
+      .then((fn) => {
+        if (disposed) {
+          fn();
+        } else {
+          unlisten = fn;
+        }
+      })
+      .catch(() => {
+        // Ignore listener registration errors outside a Tauri runtime (e.g. unit tests).
+      });
+
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [fetchDiffOverlay, fetchImpactHighlight, loadGraphForClusters]);
+
   const layoutElements = useMemo(
     () =>
       applyVisualDecorations(baseLayoutElements, {
         onToggleCluster: handleToggleCluster,
+        onFocusCluster: handleFocusCluster,
         filterQuery,
         diffOverlay: diffEnabled ? diffOverlay : null,
+        impactHighlight,
         selectedNodeId,
         selectedEdgeId,
       }),
@@ -496,7 +701,9 @@ export function App() {
       diffEnabled,
       diffOverlay,
       filterQuery,
+      handleFocusCluster,
       handleToggleCluster,
+      impactHighlight,
       selectedEdgeId,
       selectedNodeId,
     ],
@@ -578,6 +785,16 @@ export function App() {
             disabled={!hasProject || loading}
           >
             Force Rescan
+          </button>
+          <button
+            type="button"
+            className={watchEnabled ? 'arch-btn arch-btn--active' : 'arch-btn'}
+            aria-pressed={watchEnabled}
+            onClick={() => void handleToggleWatch()}
+            disabled={!hasProject || watchBusy}
+            title="Watch source files and incrementally rescan on edits"
+          >
+            {watchEnabled ? 'Watching' : 'Watch'}
           </button>
         </div>
 
@@ -685,6 +902,79 @@ export function App() {
         />
       )}
 
+      {focusedDomain && (
+        <div className="arch-banner arch-banner--mode" role="status" aria-live="polite">
+          <div className="arch-banner-mode-group">
+            <span className="arch-badge arch-badge--kind-domain">Feature Focus</span>
+            <span className="arch-banner-text">
+              <strong>{focusedDomain}</strong>
+              {graphView ? ` (${graphView.total_node_count} nodes)` : ''}
+            </span>
+            <select
+              className="arch-editor-select arch-banner-select"
+              aria-label="Feature focus traversal depth"
+              value={focusDepth}
+              onChange={(event) => {
+                const next = Number.parseInt(event.target.value, 10);
+                if (Number.isFinite(next)) {
+                  handleFocusDepthChange(next);
+                }
+              }}
+            >
+              {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((depth) => (
+                <option key={depth} value={depth}>
+                  {`${depth} ${depth === 1 ? 'hop' : 'hops'}`}
+                </option>
+              ))}
+            </select>
+          </div>
+          <button
+            type="button"
+            className="arch-btn"
+            onClick={handleClearFocus}
+            disabled={loading}
+          >
+            Return to Full Graph
+          </button>
+        </div>
+      )}
+
+      {impactHighlight && (
+        <div className="arch-banner arch-banner--impact" role="status" aria-live="polite">
+          <div className="arch-banner-mode-group">
+            <span className="arch-badge arch-badge--impact">Impact Mode</span>
+            <span className="arch-banner-text">
+              <strong>{impactHighlight.targetLabel}</strong>
+              {` — ${impactHighlight.impactedCount} reverse ${impactHighlight.impactedCount === 1 ? 'dependent' : 'dependents'} (≤ ${impactHighlight.maxDepth} ${impactHighlight.maxDepth === 1 ? 'hop' : 'hops'})`}
+            </span>
+            <select
+              className="arch-editor-select arch-banner-select"
+              aria-label="Active impact traversal depth"
+              value={impactDepth}
+              onChange={(event) => {
+                const next = Number.parseInt(event.target.value, 10);
+                if (Number.isFinite(next)) {
+                  handleImpactDepthChange(next);
+                }
+              }}
+            >
+              {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((depth) => (
+                <option key={depth} value={depth}>
+                  {`${depth} ${depth === 1 ? 'hop' : 'hops'}`}
+                </option>
+              ))}
+            </select>
+          </div>
+          <button
+            type="button"
+            className="arch-btn"
+            onClick={handleClearImpact}
+          >
+            Exit Impact Mode
+          </button>
+        </div>
+      )}
+
       <main className="arch-main">
         {loading && (
           <div className="arch-loading-pill" role="status" aria-live="polite">
@@ -766,6 +1056,12 @@ export function App() {
             diffStatus={selectedDiffStatus}
             editorCommand={editorCommand}
             onEditorCommandChange={handleEditorCommandChange}
+            impactActive={impactHighlight?.targetId === selectedNodeId}
+            impactDepth={impactDepth}
+            impactLoading={impactLoading}
+            onImpactDepthChange={handleImpactDepthChange}
+            onTriggerImpact={(nodeId, label, depth) => void fetchImpactHighlight(nodeId, label, depth)}
+            onClearImpact={handleClearImpact}
             onClose={() => handleSelectEntity(null)}
             onSelectNeighbor={handleSelectNeighbor}
             onCopyContext={handleCopyContext}

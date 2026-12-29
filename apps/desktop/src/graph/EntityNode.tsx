@@ -23,15 +23,28 @@ function getEntitySignals(signals: RuntimeSignals): Array<{ key: string; label: 
 }
 
 function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
-  const { node, dimmed, diffStatus, selected } = data;
+  const { node, dimmed, diffStatus, impactRole, impactDepth, selected } = data;
   const signalPills = getEntitySignals(node.signals);
   const fileLocation = node.file
     ? `${node.file}${node.line !== null ? `:${node.line}` : ''}`
     : null;
+  const impactTone =
+    impactRole === 'target' || impactRole === 'depth-1' || impactRole === 'depth-2plus'
+      ? impactRole
+      : null;
+  const impactLabel =
+    impactTone === 'target'
+      ? 'target'
+      : impactTone === 'depth-1'
+        ? 'hop 1'
+        : impactTone === 'depth-2plus'
+          ? `hop ${impactDepth ?? '2+'}`
+          : null;
 
   const rootClassName = [
     'arch-entity',
     diffStatus ? `arch-entity--diff-${diffStatus}` : '',
+    impactTone ? `arch-entity--impact-${impactTone}` : '',
     selected ? 'arch-entity--selected' : '',
     dimmed ? 'arch-node--dimmed' : '',
   ]
@@ -44,6 +57,9 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
 
       <div className="arch-entity-top">
         <span className="arch-badge arch-badge--layer">{node.layer}</span>
+        {impactLabel && (
+          <span className={`arch-pill arch-pill--impact-${impactTone}`}>{impactLabel}</span>
+        )}
         {diffStatus && (
           <span className={`arch-pill arch-pill--diff-${diffStatus}`}>{diffStatus}</span>
         )}

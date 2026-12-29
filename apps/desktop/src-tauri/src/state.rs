@@ -8,6 +8,8 @@ pub use archseam_core::{DEFAULT_MAX_DEPTH, DEFAULT_MAX_NODES};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Mutex, RwLock};
 
+use crate::watcher::WatchHandle;
+
 pub const MAX_ALLOWED_DEPTH: usize = 10;
 pub const MAX_ALLOWED_NODES: usize = 500;
 
@@ -43,8 +45,9 @@ pub struct ProjectSummary {
 /// Shared Tauri application state guarding the active workspace and serializing disk scans.
 #[derive(Default)]
 pub struct AppState {
-    pub workspace: RwLock<Option<LoadedWorkspace>>,
+    pub workspace: Arc<RwLock<Option<LoadedWorkspace>>>,
     pub scan_lock: Arc<Mutex<()>>,
+    pub watch_handle: Mutex<Option<WatchHandle>>,
 }
 
 /// Validates that `raw` points to an existing directory and returns its canonicalized path.
