@@ -120,10 +120,12 @@ mod tests {
                 file: Some(path.to_string()),
                 line: Some(1),
                 signals: RuntimeSignals::default(),
+                symbols: Vec::new(),
             }],
             edges: Vec::new(),
             link_refs: Vec::new(),
             diagnostics: Vec::new(),
+            symbols: Vec::new(),
         }
     }
 
@@ -145,6 +147,7 @@ mod tests {
                 metadata,
             }],
             diagnostics: Vec::new(),
+            symbols: Vec::new(),
         }
     }
 

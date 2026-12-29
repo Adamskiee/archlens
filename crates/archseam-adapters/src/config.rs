@@ -847,6 +847,7 @@ to = "domain:auth"
                 file: Some("app/Billing/Invoice.php".to_string()),
                 line: Some(1),
                 signals: RuntimeSignals::default(),
+                symbols: Vec::new(),
             },
             Node {
                 id: "class:Helper".to_string(),
@@ -856,6 +857,7 @@ to = "domain:auth"
                 file: Some("app/Support/Helper.php".to_string()),
                 line: Some(1),
                 signals: RuntimeSignals::default(),
+                symbols: Vec::new(),
             },
         ];
 
@@ -892,6 +894,7 @@ to = "domain:auth"
             file: Some("app/Billing/OrderController.php".to_string()),
             line: Some(1),
             signals: RuntimeSignals::default(),
+            symbols: Vec::new(),
         });
         graph.add_node(Node {
             id: "model:User".to_string(),
@@ -901,6 +904,7 @@ to = "domain:auth"
             file: Some("app/Auth/User.php".to_string()),
             line: Some(1),
             signals: RuntimeSignals::default(),
+            symbols: Vec::new(),
         });
         graph.add_edge(Edge {
             from: "controller:OrderController".to_string(),

@@ -584,6 +584,7 @@ mod tests {
             file: Some(format!("app/{id}.php")),
             line: Some(line),
             signals: RuntimeSignals::default(),
+            symbols: Vec::new(),
         }
     }
 
@@ -781,6 +782,7 @@ mod tests {
                 uses_after_commit: true,
                 ..RuntimeSignals::default()
             },
+            symbols: Vec::new(),
         };
         all_after.signals.has_lifecycle_hook = true;
         head.add_node(all_after);

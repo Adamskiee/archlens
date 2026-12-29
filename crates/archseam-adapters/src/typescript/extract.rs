@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 
-use archseam_core::{DiagnosticSeverity, LinkRef, ScanDiagnostic};
+use archseam_core::{
+    DiagnosticSeverity, LinkRef, ScanDiagnostic, Symbol, SymbolKind, SymbolVisibility,
+};
 use serde_json::Value;
 use tree_sitter::{Node as TsNode, Parser};
 
@@ -14,9 +16,16 @@ pub(crate) enum TsDialect {
     Tsx,
 }
 
-/// Parses a TypeScript/TSX/JS/JSX source slice and extracts import and frontend route references.
+/// Output produced by parsing a TypeScript/TSX/JS/JSX source slice.
+pub(crate) struct ExtractedScript {
+    pub(crate) link_refs: Vec<LinkRef>,
+    pub(crate) symbols: Vec<Symbol>,
+    pub(crate) diagnostics: Vec<ScanDiagnostic>,
+}
+
+/// Parses a TypeScript/TSX/JS/JSX source slice and extracts imports, route references, and symbols.
 ///
-/// Line numbers in emitted `LinkRef` metadata and syntax warning diagnostics are 1-based and
+/// Line numbers in emitted metadata, symbols, and syntax warning diagnostics are 1-based and
 /// shifted by `line_offset` so embedded `.vue` `<script>` blocks report original file lines.
 pub(crate) fn extract_script(
     path: &str,
@@ -24,7 +33,7 @@ pub(crate) fn extract_script(
     from_node_id: &str,
     dialect: TsDialect,
     line_offset: u32,
-) -> Result<(Vec<LinkRef>, Vec<ScanDiagnostic>), ScanError> {
+) -> Result<ExtractedScript, ScanError> {
     let mut parser = Parser::new();
     let language = match dialect {
         TsDialect::TypeScript => tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(),
@@ -60,16 +69,91 @@ pub(crate) fn extract_script(
     }
 
     let mut link_refs = Vec::new();
+    let mut symbols = Vec::new();
     let bytes = source.as_bytes();
     let mut stack = vec![root];
 
     while let Some(node) = stack.pop() {
         match node.kind() {
-            "import_statement" | "export_statement" => {
+            "import_statement" => {
                 if let Some(source_node) = node.child_by_field_name("source") {
                     if let Some(target) = extract_string_literal(source_node, bytes) {
                         let line = node_line(node, line_offset);
                         link_refs.push(make_import_ref(from_node_id, target, line));
+                    }
+                }
+            }
+            "export_statement" => {
+                if let Some(source_node) = node.child_by_field_name("source") {
+                    if let Some(target) = extract_string_literal(source_node, bytes) {
+                        let line = node_line(node, line_offset);
+                        link_refs.push(make_import_ref(from_node_id, target, line));
+                    }
+                }
+                extract_export_symbols(node, bytes, line_offset, &mut symbols);
+            }
+            "class_declaration" | "abstract_class_declaration" => {
+                if let Some(name_node) = node.child_by_field_name("name") {
+                    if let Some(name) = node_text(name_node, bytes) {
+                        symbols.push(Symbol {
+                            name: name.to_string(),
+                            kind: SymbolKind::Class,
+                            visibility: SymbolVisibility::Public,
+                            signature: extract_header_signature(node, bytes),
+                            line: node_line(node, line_offset),
+                        });
+                    }
+                }
+            }
+            "interface_declaration" => {
+                if let Some(name_node) = node.child_by_field_name("name") {
+                    if let Some(name) = node_text(name_node, bytes) {
+                        symbols.push(Symbol {
+                            name: name.to_string(),
+                            kind: SymbolKind::Interface,
+                            visibility: SymbolVisibility::Public,
+                            signature: extract_header_signature(node, bytes),
+                            line: node_line(node, line_offset),
+                        });
+                    }
+                }
+            }
+            "enum_declaration" => {
+                if let Some(name_node) = node.child_by_field_name("name") {
+                    if let Some(name) = node_text(name_node, bytes) {
+                        symbols.push(Symbol {
+                            name: name.to_string(),
+                            kind: SymbolKind::Enum,
+                            visibility: SymbolVisibility::Public,
+                            signature: extract_header_signature(node, bytes),
+                            line: node_line(node, line_offset),
+                        });
+                    }
+                }
+            }
+            "method_definition" => {
+                if let Some(name_node) = node.child_by_field_name("name") {
+                    if let Some(name) = node_text(name_node, bytes) {
+                        symbols.push(Symbol {
+                            name: name.to_string(),
+                            kind: SymbolKind::Method,
+                            visibility: extract_ts_visibility(node, bytes),
+                            signature: extract_header_signature(node, bytes),
+                            line: node_line(node, line_offset),
+                        });
+                    }
+                }
+            }
+            "function_declaration" | "generator_function_declaration" => {
+                if let Some(name_node) = node.child_by_field_name("name") {
+                    if let Some(name) = node_text(name_node, bytes) {
+                        symbols.push(Symbol {
+                            name: name.to_string(),
+                            kind: SymbolKind::Function,
+                            visibility: SymbolVisibility::Public,
+                            signature: extract_header_signature(node, bytes),
+                            line: node_line(node, line_offset),
+                        });
                     }
                 }
             }
@@ -86,7 +170,114 @@ pub(crate) fn extract_script(
         }
     }
 
-    Ok((link_refs, diagnostics))
+    Ok(ExtractedScript {
+        link_refs,
+        symbols,
+        diagnostics,
+    })
+}
+
+fn extract_export_symbols(
+    node: TsNode<'_>,
+    source: &[u8],
+    line_offset: u32,
+    symbols: &mut Vec<Symbol>,
+) {
+    let line = node_line(node, line_offset);
+
+    if let Some(decl) = node.child_by_field_name("declaration") {
+        match decl.kind() {
+            "lexical_declaration" | "variable_declaration" => {
+                let mut cursor = decl.walk();
+                for child in decl.named_children(&mut cursor) {
+                    if child.kind() == "variable_declarator" {
+                        if let Some(name_node) = child.child_by_field_name("name") {
+                            if let Some(name) = node_text(name_node, source) {
+                                symbols.push(Symbol {
+                                    name: name.to_string(),
+                                    kind: SymbolKind::Export,
+                                    visibility: SymbolVisibility::Public,
+                                    signature: extract_header_signature(node, source),
+                                    line,
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+            "type_alias_declaration" => {
+                if let Some(name_node) = decl.child_by_field_name("name") {
+                    if let Some(name) = node_text(name_node, source) {
+                        symbols.push(Symbol {
+                            name: name.to_string(),
+                            kind: SymbolKind::Export,
+                            visibility: SymbolVisibility::Public,
+                            signature: extract_header_signature(node, source),
+                            line,
+                        });
+                    }
+                }
+            }
+            _ => {}
+        }
+        return;
+    }
+
+    let mut cursor = node.walk();
+    for child in node.named_children(&mut cursor) {
+        if child.kind() == "export_clause" {
+            let mut inner = child.walk();
+            for spec in child.named_children(&mut inner) {
+                if spec.kind() == "export_specifier" {
+                    let exported = spec
+                        .child_by_field_name("alias")
+                        .or_else(|| spec.child_by_field_name("name"));
+                    if let Some(name_node) = exported {
+                        if let Some(name) = node_text(name_node, source) {
+                            symbols.push(Symbol {
+                                name: name.to_string(),
+                                kind: SymbolKind::Export,
+                                visibility: SymbolVisibility::Public,
+                                signature: None,
+                                line,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn extract_ts_visibility(node: TsNode<'_>, source: &[u8]) -> SymbolVisibility {
+    let mut cursor = node.walk();
+    for child in node.children(&mut cursor) {
+        if child.kind() == "accessibility_modifier" {
+            return match node_text(child, source).map(str::trim) {
+                Some("private") => SymbolVisibility::Private,
+                Some("protected") => SymbolVisibility::Protected,
+                _ => SymbolVisibility::Public,
+            };
+        }
+    }
+    SymbolVisibility::Public
+}
+
+fn extract_header_signature(node: TsNode<'_>, source: &[u8]) -> Option<String> {
+    let raw = node_text(node, source)?;
+    let end = raw.find(['{', ';']).unwrap_or(raw.len());
+    let collapsed: String = raw[..end]
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if collapsed.is_empty() {
+        return None;
+    }
+    if collapsed.chars().count() > 200 {
+        Some(collapsed.chars().take(200).collect())
+    } else {
+        Some(collapsed)
+    }
 }
 
 fn extract_call_ref(
@@ -230,7 +421,7 @@ import '@/styles/app.css';
 export { Card } from '../ui/Card';
 const LazyPage = () => import('./LazyPage');
 "#;
-        let (refs, diags) = extract_script(
+        let extracted = extract_script(
             "resources/js/pages/Home.tsx",
             source,
             "page:resources/js/pages/Home.tsx",
@@ -238,6 +429,7 @@ const LazyPage = () => import('./LazyPage');
             0,
         )
         .expect("extract succeeds");
+        let (refs, diags) = (extracted.link_refs, extracted.diagnostics);
 
         assert!(diags.is_empty());
         let imports: Vec<(&str, u64)> = refs
@@ -272,7 +464,7 @@ const dynamic = route(`users.${id}`);
 router.visit('/users/create');
 Inertia.visit("/dashboard");
 "#;
-        let (refs, diags) = extract_script(
+        let extracted = extract_script(
             "resources/js/pages/Users/Index.tsx",
             source,
             "page:resources/js/pages/Users/Index.tsx",
@@ -280,6 +472,7 @@ Inertia.visit("/dashboard");
             0,
         )
         .expect("extract succeeds");
+        let (refs, diags) = (extracted.link_refs, extracted.diagnostics);
 
         assert!(diags.is_empty());
         let routes: Vec<(&str, &str, u64)> = refs
@@ -307,7 +500,7 @@ Inertia.visit("/dashboard");
     #[test]
     fn shifts_syntax_error_diagnostic_line_by_vue_offset() {
         let source = "import { broken from './foo';\n";
-        let (_refs, diags) = extract_script(
+        let extracted = extract_script(
             "resources/js/pages/Broken.vue",
             source,
             "page:resources/js/pages/Broken.vue",
@@ -315,6 +508,7 @@ Inertia.visit("/dashboard");
             4,
         )
         .expect("returns warning instead of aborting");
+        let (_refs, diags) = (extracted.link_refs, extracted.diagnostics);
 
         assert_eq!(diags.len(), 1);
         assert_eq!(diags[0].severity, DiagnosticSeverity::Warning);
@@ -331,7 +525,7 @@ Inertia.visit("/dashboard");
 const Lazy = () => import(/* @vite-ignore */ './LazyPage');
 const url = route(/* named */ 'users.show');
 "#;
-        let (refs, diags) = extract_script(
+        let extracted = extract_script(
             "resources/js/pages/App.tsx",
             source,
             "page:resources/js/pages/App.tsx",
@@ -339,6 +533,7 @@ const url = route(/* named */ 'users.show');
             0,
         )
         .expect("extract succeeds");
+        let (refs, diags) = (extracted.link_refs, extracted.diagnostics);
 
         assert!(diags.is_empty());
         assert_eq!(refs.len(), 2);
@@ -356,7 +551,7 @@ export * from './bar';
 export * as ns from './ns';
 export type { Baz } from './baz';
 "#;
-        let (refs, diags) = extract_script(
+        let extracted = extract_script(
             "src/components/index.ts",
             source,
             "module:src/components/index.ts",
@@ -364,6 +559,7 @@ export type { Baz } from './baz';
             0,
         )
         .expect("extract succeeds");
+        let (refs, diags) = (extracted.link_refs, extracted.diagnostics);
 
         assert!(diags.is_empty());
         let imports: Vec<(&str, u64)> = refs
@@ -380,6 +576,53 @@ export type { Baz } from './baz';
         assert_eq!(
             imports,
             vec![("./foo", 2), ("./bar", 3), ("./ns", 4), ("./baz", 5),]
+        );
+    }
+
+    #[test]
+    fn extracts_classes_methods_functions_and_exports_with_line_offsets() {
+        let source = r#"export class OrderClient {
+  public fetchOrders(page: number): Promise<void> {
+    return Promise.resolve();
+  }
+  protected retry() {}
+  private signHeader() {}
+}
+
+export function formatTotal(cents: number): string {
+  return `$${cents}`;
+}
+
+export const API_VERSION = 'v2';
+export { helper as publicHelper } from './helper';
+"#;
+        let extracted = extract_script(
+            "src/client.ts",
+            source,
+            "module:src/client.ts",
+            TsDialect::TypeScript,
+            10,
+        )
+        .expect("extract succeeds");
+
+        assert!(extracted.diagnostics.is_empty());
+        let summary: Vec<(&str, SymbolKind, SymbolVisibility, u32)> = extracted
+            .symbols
+            .iter()
+            .map(|s| (s.name.as_str(), s.kind, s.visibility, s.line))
+            .collect();
+
+        assert_eq!(
+            summary,
+            vec![
+                ("OrderClient", SymbolKind::Class, SymbolVisibility::Public, 11),
+                ("fetchOrders", SymbolKind::Method, SymbolVisibility::Public, 12),
+                ("retry", SymbolKind::Method, SymbolVisibility::Protected, 15),
+                ("signHeader", SymbolKind::Method, SymbolVisibility::Private, 16),
+                ("formatTotal", SymbolKind::Function, SymbolVisibility::Public, 19),
+                ("API_VERSION", SymbolKind::Export, SymbolVisibility::Public, 23),
+                ("publicHelper", SymbolKind::Export, SymbolVisibility::Public, 24),
+            ]
         );
     }
 }

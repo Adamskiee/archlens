@@ -58,6 +58,7 @@ pub(crate) fn extract_migrations(file: &FileInput) -> Result<FileFacts, ScanErro
         edges: state.edges,
         link_refs: Vec::new(),
         diagnostics,
+        symbols: Vec::new(),
     })
 }
 
@@ -135,6 +136,7 @@ fn handle_schema_call(state: &mut MigrationExtractState<'_>, node: TsNode<'_>) -
             file: Some(state.file.path.clone()),
             line: Some(line),
             signals: RuntimeSignals::default(),
+            symbols: Vec::new(),
         });
     }
 

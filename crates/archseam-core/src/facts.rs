@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Edge, Node};
+use crate::{Edge, Node, Symbol};
 
 /// Severity level for non-fatal scan diagnostics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,4 +46,6 @@ pub struct FileFacts {
     pub link_refs: Vec<LinkRef>,
     #[serde(default)]
     pub diagnostics: Vec<ScanDiagnostic>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub symbols: Vec<Symbol>,
 }

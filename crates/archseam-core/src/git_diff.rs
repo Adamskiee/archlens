@@ -415,6 +415,7 @@ mod tests {
             file: Some(file.to_string()),
             line: Some(1),
             signals: RuntimeSignals::default(),
+            symbols: Vec::new(),
         }
     }
 

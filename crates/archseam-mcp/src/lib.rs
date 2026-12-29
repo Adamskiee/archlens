@@ -688,6 +688,7 @@ mod tests {
             file: Some(format!("app/{label}.php")),
             line: Some(1),
             signals: RuntimeSignals::default(),
+            symbols: Vec::new(),
         }
     }
 
