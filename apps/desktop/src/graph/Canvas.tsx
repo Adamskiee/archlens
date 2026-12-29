@@ -29,10 +29,18 @@ export interface FocusTarget {
   nonce: number;
 }
 
+export type ViewportActionType = 'fit' | 'zoom-in' | 'zoom-out';
+
+export interface ViewportAction {
+  type: ViewportActionType;
+  nonce: number;
+}
+
 export interface CanvasProps {
   nodes: Node[];
   edges: Edge[];
   focusTarget?: FocusTarget | null;
+  viewportAction?: ViewportAction | null;
   onSelectEntity?: (nodeId: string | null) => void;
   onSelectEdge?: (edgeId: string | null) => void;
 }
@@ -61,10 +69,11 @@ function CanvasInner({
   nodes,
   edges,
   focusTarget,
+  viewportAction,
   onSelectEntity,
   onSelectEdge,
 }: CanvasProps) {
-  const { fitView, setCenter, getZoom } = useReactFlow();
+  const { fitView, setCenter, getZoom, zoomIn, zoomOut } = useReactFlow();
   const [hoveredEdge, setHoveredEdge] = useState<EdgeTooltipState | null>(null);
   const pendingFocusRef = useRef<FocusTarget | null>(null);
   const nodesRef = useRef(nodes);
@@ -147,6 +156,19 @@ function CanvasInner({
     };
   }, [focusTarget, getZoom, setCenter]);
 
+  useEffect(() => {
+    if (!viewportAction) {
+      return;
+    }
+    if (viewportAction.type === 'fit') {
+      void fitView({ padding: 0.12, duration: 200 });
+    } else if (viewportAction.type === 'zoom-in') {
+      void zoomIn({ duration: 150 });
+    } else if (viewportAction.type === 'zoom-out') {
+      void zoomOut({ duration: 150 });
+    }
+  }, [fitView, viewportAction, zoomIn, zoomOut]);
+
   return (
     <>
       <ReactFlow
@@ -213,6 +235,7 @@ export function Canvas({
   nodes,
   edges,
   focusTarget,
+  viewportAction,
   onSelectEntity,
   onSelectEdge,
 }: CanvasProps) {
@@ -223,6 +246,7 @@ export function Canvas({
           nodes={nodes}
           edges={edges}
           focusTarget={focusTarget}
+          viewportAction={viewportAction}
           onSelectEntity={onSelectEntity}
           onSelectEdge={onSelectEdge}
         />

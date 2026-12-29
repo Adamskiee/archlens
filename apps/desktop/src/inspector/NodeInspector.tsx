@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import type { EdgeDetail, NodeDetails, RuntimeSignals } from '../api/tauri';
 import type { DiffStatus } from '../graph/layout';
 import { buildEditorOpenCommand, EDITOR_OPTIONS } from '../utils/shell';
@@ -154,7 +155,7 @@ export function NodeInspector({
     setFeedback(null);
     try {
       const cmd = buildEditorOpenCommand(details.abs_file, details.node.line, editorCommand);
-      await navigator.clipboard.writeText(cmd);
+      await writeText(cmd);
       setFeedback('Open command copied');
     } catch (err) {
       setActionError(err instanceof Error ? err.message : String(err));

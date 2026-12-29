@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-node-details"
+description = "Enables the get_node_details command without any pre-configured scope."
+commands.allow = ["get_node_details"]
+
+[[permission]]
+identifier = "deny-get-node-details"
+description = "Denies the get_node_details command without any pre-configured scope."
+commands.deny = ["get_node_details"]

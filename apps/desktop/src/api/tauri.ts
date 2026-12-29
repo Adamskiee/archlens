@@ -262,6 +262,23 @@ export function getDiagnostics(): Promise<ScanDiagnostic[]> {
 /** Tauri event emitted when the background file watcher finishes an incremental rescan. */
 export const WATCH_UPDATED_EVENT = 'archseam://workspace-updated';
 
+/** Tauri event emitted when the user activates an item in the native application menu. */
+export const MENU_ACTION_EVENT = 'archseam://menu-action';
+
+/** Tauri event emitted when the user selects a project from `File -> Open Recent`. */
+export const MENU_OPEN_RECENT_EVENT = 'archseam://menu-open-recent';
+
+export type MenuAction =
+  | 'open-folder'
+  | 'search-nodes'
+  | 'refresh'
+  | 'expand-all'
+  | 'collapse-all'
+  | 'toggle-diff'
+  | 'zoom-in'
+  | 'zoom-out'
+  | 'fit-to-screen';
+
 /** Starts debounced live file watching for the active workspace. */
 export function startWatch(): Promise<boolean> {
   return invoke<boolean>('start_watch');
@@ -270,4 +287,9 @@ export function startWatch(): Promise<boolean> {
 /** Stops any active live file watcher. */
 export function stopWatch(): Promise<boolean> {
   return invoke<boolean>('stop_watch');
+}
+
+/** Synchronizes the native `File -> Open Recent` menu with the ordered recent project paths. */
+export function setRecentProjects(paths: string[]): Promise<void> {
+  return invoke<void>('set_recent_projects', { paths });
 }

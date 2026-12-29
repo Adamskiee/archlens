@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-clustered-graph"
+description = "Enables the get_clustered_graph command without any pre-configured scope."
+commands.allow = ["get_clustered_graph"]
+
+[[permission]]
+identifier = "deny-get-clustered-graph"
+description = "Denies the get_clustered_graph command without any pre-configured scope."
+commands.deny = ["get_clustered_graph"]
