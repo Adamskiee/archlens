@@ -308,6 +308,7 @@ describe('layoutClusteredGraph', () => {
     expect(routeCluster?.data.diffCounts).toEqual({ added: 0, modified: 0, impacted: 1 });
 
     const edge = result.edges.find((e) => e.id === 'route->pay');
+    expect(edge?.ariaLabel).toContain('diff: modified');
     expect(edge?.className).toBe('arch-edge--diff-modified');
     expect(edge?.style).toEqual({
       strokeDasharray: '6 4',
@@ -417,6 +418,7 @@ describe('layoutClusteredGraph', () => {
         impacted: 0,
       });
       const diffedEdge = diffed.edges.find((e) => e.id === 'action:Pay->domain:billing');
+      expect(diffedEdge?.ariaLabel).toContain('diff: added');
       expect(diffedEdge?.className).toBe('arch-edge--diff-added');
       expect(diffedEdge?.style).toEqual({
         strokeDasharray: '6 4',

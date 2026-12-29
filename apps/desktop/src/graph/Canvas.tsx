@@ -16,6 +16,7 @@ import type { ClusteredEdge } from '../api/tauri';
 import { GraphLegend } from '../components/GraphLegend';
 import { ClusterNode } from './ClusterNode';
 import { EntityNode } from './EntityNode';
+import type { DiffStatus } from './layout';
 
 const nodeTypes: NodeTypes = {
   cluster: ClusterNode,
@@ -50,10 +51,11 @@ interface EdgeTooltipState {
   kinds: string[];
   confidence: string;
   weight: number;
+  diffStatus?: DiffStatus | null;
 }
 
 function getEdgeTooltip(edge: Edge): EdgeTooltipState | null {
-  const data = edge.data as { edge?: ClusteredEdge } | undefined;
+  const data = edge.data as { edge?: ClusteredEdge; diffStatus?: DiffStatus | null } | undefined;
   if (!data?.edge) {
     return null;
   }
@@ -62,7 +64,30 @@ function getEdgeTooltip(edge: Edge): EdgeTooltipState | null {
     kinds: data.edge.kinds,
     confidence: data.edge.confidence,
     weight: data.edge.weight,
+    diffStatus: data.diffStatus ?? null,
   };
+}
+
+function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return false;
+    }
+    return window.matchMedia(query).matches;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return;
+    }
+    const media = window.matchMedia(query);
+    setMatches(media.matches);
+    const handler = (event: MediaQueryListEvent) => setMatches(event.matches);
+    media.addEventListener('change', handler);
+    return () => media.removeEventListener('change', handler);
+  }, [query]);
+
+  return matches;
 }
 
 function CanvasInner({
@@ -74,6 +99,9 @@ function CanvasInner({
   onSelectEdge,
 }: CanvasProps) {
   const { fitView, setCenter, getZoom, zoomIn, zoomOut } = useReactFlow();
+  const prefersLight = useMediaQuery('(prefers-color-scheme: light)');
+  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
+  const colorMode = prefersLight ? 'light' : 'dark';
   const [hoveredEdge, setHoveredEdge] = useState<EdgeTooltipState | null>(null);
   const pendingFocusRef = useRef<FocusTarget | null>(null);
   const nodesRef = useRef(nodes);
@@ -137,7 +165,7 @@ function CanvasInner({
         const centerY = absY + height / 2;
         const zoom = Math.max(getZoom(), 1);
         pendingFocusRef.current = null;
-        void setCenter(centerX, centerY, { zoom, duration: 280 });
+        void setCenter(centerX, centerY, { zoom, duration: reducedMotion ? 0 : 280 });
         return;
       }
 
@@ -154,20 +182,20 @@ function CanvasInner({
       cancelled = true;
       cancelAnimationFrame(frameId);
     };
-  }, [focusTarget, getZoom, setCenter]);
+  }, [focusTarget, getZoom, reducedMotion, setCenter]);
 
   useEffect(() => {
     if (!viewportAction) {
       return;
     }
     if (viewportAction.type === 'fit') {
-      void fitView({ padding: 0.12, duration: 200 });
+      void fitView({ padding: 0.12, duration: reducedMotion ? 0 : 200 });
     } else if (viewportAction.type === 'zoom-in') {
-      void zoomIn({ duration: 150 });
+      void zoomIn({ duration: reducedMotion ? 0 : 150 });
     } else if (viewportAction.type === 'zoom-out') {
-      void zoomOut({ duration: 150 });
+      void zoomOut({ duration: reducedMotion ? 0 : 150 });
     }
-  }, [fitView, viewportAction, zoomIn, zoomOut]);
+  }, [fitView, reducedMotion, viewportAction, zoomIn, zoomOut]);
 
   return (
     <>
@@ -199,20 +227,29 @@ function CanvasInner({
           onSelectEdge?.(null);
           setHoveredEdge(null);
         }}
-        colorMode="dark"
+        colorMode={colorMode}
         minZoom={0.15}
         maxZoom={2}
         fitView
         fitViewOptions={{ padding: 0.12 }}
         proOptions={{ hideAttribution: true }}
       >
-        <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="#272c38" />
+        <Background
+          variant={BackgroundVariant.Dots}
+          gap={20}
+          size={1}
+          color={prefersLight ? '#cbd5e1' : '#272c38'}
+        />
         <Controls showInteractive={false} />
         <MiniMap
           pannable
           zoomable
-          nodeColor={(node) => (node.type === 'cluster' ? '#334155' : '#6366f1')}
-          maskColor="rgba(11, 14, 20, 0.72)"
+          nodeColor={(node) =>
+            node.type === 'cluster' ? (prefersLight ? '#94a3b8' : '#334155') : '#4f46e5'
+          }
+          maskColor={
+            prefersLight ? 'rgba(248, 250, 252, 0.72)' : 'rgba(11, 14, 20, 0.72)'
+          }
         />
       </ReactFlow>
 
@@ -222,6 +259,11 @@ function CanvasInner({
           <span className="arch-pill arch-pill--muted">{hoveredEdge.confidence}</span>
           {hoveredEdge.weight > 1 && (
             <span className="arch-pill arch-pill--muted">{`×${hoveredEdge.weight}`}</span>
+          )}
+          {hoveredEdge.diffStatus && (
+            <span className={`arch-pill arch-pill--diff-${hoveredEdge.diffStatus}`}>
+              {hoveredEdge.diffStatus}
+            </span>
           )}
         </div>
       )}

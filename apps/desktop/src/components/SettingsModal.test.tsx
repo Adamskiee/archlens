@@ -1,0 +1,56 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
+import { SettingsModal } from './SettingsModal';
+
+describe('SettingsModal', () => {
+  it('returns empty HTML when closed', () => {
+    const html = renderToStaticMarkup(
+      <SettingsModal
+        open={false}
+        editorCommand="code"
+        onEditorCommandChange={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(html).toBe('');
+  });
+
+  it('renders accessible dialog with editor select, preset options, and custom option when open', () => {
+    const html = renderToStaticMarkup(
+      <SettingsModal
+        open
+        editorCommand="code"
+        onEditorCommandChange={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(html).toContain('role="dialog"');
+    expect(html).toContain('aria-modal="true"');
+    expect(html).toContain('aria-label="Settings"');
+    expect(html).toContain('<select');
+    expect(html).toContain('VS Code (code)');
+    expect(html).toContain('Cursor (cursor)');
+    expect(html).toContain('PhpStorm (phpstorm)');
+    expect(html).toContain('Zed (zed)');
+    expect(html).toContain('Custom command…');
+    expect(html).not.toContain('arch-editor-custom-input');
+  });
+
+  it('renders custom command input with spellCheck disabled and autoComplete off for non-preset values', () => {
+    const html = renderToStaticMarkup(
+      <SettingsModal
+        open
+        editorCommand="nvim +{line} {file}"
+        onEditorCommandChange={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(html).toContain('arch-editor-custom-input');
+    expect(html).toContain('spellCheck="false"');
+    expect(html).toContain('autoComplete="off"');
+    expect(html).toContain('value="nvim +{line} {file}"');
+  });
+});

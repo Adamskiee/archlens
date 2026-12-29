@@ -47,6 +47,15 @@ export function GraphLegend() {
               <span className="arch-pill arch-pill--diff-impacted">! impacted</span>
             </div>
           </div>
+
+          <div className="arch-legend-group">
+            <span className="arch-legend-heading">Impact Mode</span>
+            <div className="arch-legend-pills">
+              <span className="arch-pill arch-pill--impact-target">target</span>
+              <span className="arch-pill arch-pill--impact-depth-1">hop 1</span>
+              <span className="arch-pill arch-pill--impact-depth-2plus">hop 2+</span>
+            </div>
+          </div>
         </div>
       )}
     </div>

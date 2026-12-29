@@ -43,6 +43,10 @@ describe('DiagnosticsDrawer', () => {
       />,
     );
     expect(html).toContain('Diagnostics (2)');
+    expect(html).toContain('role="group"');
+    expect(html).not.toContain('role="tablist"');
+    expect(html).toContain('aria-pressed="true"');
+    expect(html).toContain('aria-pressed="false"');
     expect(html).toContain('Errors (1)');
     expect(html).toContain('Warnings (1)');
     expect(html).toContain('typescript');
@@ -57,6 +61,15 @@ describe('DiagnosticsDrawer', () => {
     const html = renderToStaticMarkup(
       <DiagnosticsDrawer open diagnostics={[]} loading={false} error={null} onClose={vi.fn()} />,
     );
+    expect(html).toContain('aria-live="polite"');
     expect(html).toContain('No diagnostics reported for this scan.');
+  });
+
+  it('renders polite live loading message with typographic ellipsis', () => {
+    const html = renderToStaticMarkup(
+      <DiagnosticsDrawer open diagnostics={[]} loading error={null} onClose={vi.fn()} />,
+    );
+    expect(html).toContain('aria-live="polite"');
+    expect(html).toContain('Loading diagnostics…');
   });
 });

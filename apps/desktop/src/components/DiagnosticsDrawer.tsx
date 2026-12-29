@@ -48,11 +48,10 @@ export function DiagnosticsDrawer({
       <div className="arch-inspector-header">
         <div className="arch-inspector-title-group">
           <h2 className="arch-inspector-title">{`Diagnostics (${counts.all})`}</h2>
-          <div className="arch-diagnostics-filters" role="tablist" aria-label="Filter diagnostics by severity">
+          <div className="arch-diagnostics-filters" role="group" aria-label="Filter diagnostics by severity">
             <button
               type="button"
-              role="tab"
-              aria-selected={filter === 'all'}
+              aria-pressed={filter === 'all'}
               className={
                 filter === 'all'
                   ? 'arch-pill arch-pill--filter-active'
@@ -64,8 +63,7 @@ export function DiagnosticsDrawer({
             </button>
             <button
               type="button"
-              role="tab"
-              aria-selected={filter === 'error'}
+              aria-pressed={filter === 'error'}
               className={
                 filter === 'error'
                   ? 'arch-pill arch-pill--diag-error arch-pill--filter-active'
@@ -77,8 +75,7 @@ export function DiagnosticsDrawer({
             </button>
             <button
               type="button"
-              role="tab"
-              aria-selected={filter === 'warning'}
+              aria-pressed={filter === 'warning'}
               className={
                 filter === 'warning'
                   ? 'arch-pill arch-pill--diag-warning arch-pill--filter-active'
@@ -101,14 +98,14 @@ export function DiagnosticsDrawer({
       </div>
 
       <div className="arch-inspector-body">
-        {loading && <p className="arch-inspector-empty">Loading diagnostics...</p>}
+        {loading && <p className="arch-inspector-empty" aria-live="polite">Loading diagnostics…</p>}
         {error && (
           <div className="arch-banner arch-banner--error" role="alert">
             <span className="arch-banner-text">{error}</span>
           </div>
         )}
         {!loading && !error && filtered.length === 0 && (
-          <p className="arch-inspector-empty">
+          <p className="arch-inspector-empty" aria-live="polite">
             {counts.all === 0
               ? 'No diagnostics reported for this scan.'
               : 'No diagnostics match the selected severity.'}

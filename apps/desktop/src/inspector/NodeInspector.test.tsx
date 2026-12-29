@@ -74,6 +74,7 @@ describe('NodeInspector', () => {
       />,
     );
 
+    expect(html).not.toContain('id="arch-editor-select"');
     expect(html).toContain('CreateOrder');
     expect(html).toContain('Orders');
     expect(html).toContain('modified');
@@ -105,7 +106,8 @@ describe('NodeInspector', () => {
       />,
     );
 
-    expect(html).toContain('Loading node details...');
+    expect(html).toContain('Loading node details…');
+    expect(html).toContain('aria-live="polite"');
     expect(html).toContain('Node lookup failed');
   });
 
@@ -173,13 +175,16 @@ describe('NodeInspector', () => {
     });
 
     afterEach(() => {
+      vi.useRealTimers();
       vi.doUnmock('react');
       vi.restoreAllMocks();
     });
 
     it('resets copy feedback and action error when details.node.id changes', async () => {
       const stateValues: unknown[] = [];
+      const refValues: Array<{ current: unknown }> = [];
       let stateCursor = 0;
+      let refCursor = 0;
       let prevDeps: unknown[] | undefined;
       let pendingEffects: Array<() => void> = [];
 
@@ -187,6 +192,13 @@ describe('NodeInspector', () => {
         const actual = await vi.importActual<typeof import('react')>('react');
         return {
           ...actual,
+          useRef: <T,>(initial: T) => {
+            const index = refCursor++;
+            if (!(index in refValues)) {
+              refValues[index] = { current: initial };
+            }
+            return refValues[index] as { current: T };
+          },
           useState: <T,>(initial: T) => {
             const index = stateCursor++;
             if (!(index in stateValues)) {
@@ -198,9 +210,14 @@ describe('NodeInspector', () => {
             return [stateValues[index] as T, setState] as const;
           },
           useEffect: (fn: () => void, deps?: unknown[]) => {
+            if (!deps) {
+              return;
+            }
+            if (deps.length === 0) {
+              return;
+            }
             const changed =
               !prevDeps ||
-              !deps ||
               deps.length !== prevDeps.length ||
               deps.some((dep, i) => !Object.is(dep, prevDeps![i]));
             prevDeps = deps;
@@ -219,6 +236,7 @@ describe('NodeInspector', () => {
         while (dirty) {
           dirty = false;
           stateCursor = 0;
+          refCursor = 0;
           pendingEffects = [];
           tree = HookedInspector({
             details,
@@ -287,12 +305,21 @@ describe('NodeInspector', () => {
       }));
 
       const stateValues: unknown[] = [];
+      const refValues: Array<{ current: unknown }> = [];
       let stateCursor = 0;
+      let refCursor = 0;
 
       vi.doMock('react', async () => {
         const actual = await vi.importActual<typeof import('react')>('react');
         return {
           ...actual,
+          useRef: <T,>(initial: T) => {
+            const index = refCursor++;
+            if (!(index in refValues)) {
+              refValues[index] = { current: initial };
+            }
+            return refValues[index] as { current: T };
+          },
           useState: <T,>(initial: T) => {
             const index = stateCursor++;
             if (!(index in stateValues)) {
@@ -328,6 +355,77 @@ describe('NodeInspector', () => {
 
       expect(writeTextMock).toHaveBeenCalledTimes(1);
       expect(writeTextMock).toHaveBeenCalledWith(expect.stringContaining('CreateOrder.php:14'));
+    });
+
+    it('auto-dismisses copy feedback after 3000ms', async () => {
+      vi.useFakeTimers();
+
+      const stateValues: unknown[] = [];
+      const refValues: Array<{ current: unknown }> = [];
+      let stateCursor = 0;
+      let refCursor = 0;
+
+      vi.doMock('react', async () => {
+        const actual = await vi.importActual<typeof import('react')>('react');
+        return {
+          ...actual,
+          useRef: <T,>(initial: T) => {
+            const index = refCursor++;
+            if (!(index in refValues)) {
+              refValues[index] = { current: initial };
+            }
+            return refValues[index] as { current: T };
+          },
+          useState: <T,>(initial: T) => {
+            const index = stateCursor++;
+            if (!(index in stateValues)) {
+              stateValues[index] = initial;
+            }
+            const setState = (next: T) => {
+              stateValues[index] = next;
+            };
+            return [stateValues[index] as T, setState] as const;
+          },
+          useEffect: () => {},
+        };
+      });
+
+      const { NodeInspector: HookedInspector } = await import('./NodeInspector');
+      const copySuccess = vi.fn().mockResolvedValue(undefined);
+      const render = () => {
+        stateCursor = 0;
+        refCursor = 0;
+        return HookedInspector({
+          details: sampleDetails,
+          loading: false,
+          error: null,
+          diffStatus: null,
+          onClose: vi.fn(),
+          onSelectNeighbor: vi.fn(),
+          onCopyContext: copySuccess,
+        });
+      };
+
+      let tree = render();
+      const copyBtn = findElement(
+        tree,
+        (el) => el.type === 'button' && el.props.children === 'Copy Context Packet',
+      );
+      expect(copyBtn).not.toBeNull();
+      (copyBtn!.props.onClick as () => void)();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      tree = render();
+      expect(findElement(tree, (el) => el.props.className === 'arch-inspector-feedback')).not.toBeNull();
+
+      vi.advanceTimersByTime(2999);
+      tree = render();
+      expect(findElement(tree, (el) => el.props.className === 'arch-inspector-feedback')).not.toBeNull();
+
+      vi.advanceTimersByTime(1);
+      tree = render();
+      expect(findElement(tree, (el) => el.props.className === 'arch-inspector-feedback')).toBeNull();
     });
   });
 });

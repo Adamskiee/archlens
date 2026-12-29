@@ -77,21 +77,25 @@ function ClusterNodeComponent({ data }: NodeProps<ClusterFlowNode>) {
     >
       <Handle type="target" position={Position.Left} isConnectable={false} className="arch-handle" />
 
-      <div
-        className="arch-cluster-header nodrag"
-        onClick={(event) => {
-          event.stopPropagation();
-          onToggleCluster?.(summary.id);
-        }}
-      >
+      <div className="arch-cluster-header nodrag">
         <div className="arch-cluster-title-row">
-          <span className={`arch-badge arch-badge--kind-${summary.kind}`}>{summary.kind}</span>
-          <span className="arch-cluster-label" title={summary.label}>
-            {summary.label}
-          </span>
-          <span className="arch-cluster-count" title={`${summary.node_count} entities`}>
-            {summary.node_count}
-          </span>
+          <button
+            type="button"
+            className="arch-cluster-header-btn nodrag nopan"
+            aria-expanded={summary.expanded}
+            onClick={(event) => {
+              event.stopPropagation();
+              onToggleCluster?.(summary.id);
+            }}
+          >
+            <span className={`arch-badge arch-badge--kind-${summary.kind}`}>{summary.kind}</span>
+            <span className="arch-cluster-label" title={summary.label}>
+              {summary.label}
+            </span>
+            <span className="arch-cluster-count" title={`${summary.node_count} entities`}>
+              {summary.node_count}
+            </span>
+          </button>
           {canFocus && (
             <button
               type="button"
@@ -123,13 +127,22 @@ function ClusterNodeComponent({ data }: NodeProps<ClusterFlowNode>) {
         {(topLayers.length > 0 || signalBadges.length > 0 || hasDiff) && (
           <div className="arch-cluster-meta">
             {(diffCounts?.added ?? 0) > 0 && (
-              <span className="arch-pill arch-pill--diff-added">{`+${diffCounts?.added}`}</span>
+              <span className="arch-pill arch-pill--diff-added">
+                {`+${diffCounts?.added}`}
+                <span className="sr-only"> added</span>
+              </span>
             )}
             {(diffCounts?.modified ?? 0) > 0 && (
-              <span className="arch-pill arch-pill--diff-modified">{`~${diffCounts?.modified}`}</span>
+              <span className="arch-pill arch-pill--diff-modified">
+                {`~${diffCounts?.modified}`}
+                <span className="sr-only"> modified</span>
+              </span>
             )}
             {(diffCounts?.impacted ?? 0) > 0 && (
-              <span className="arch-pill arch-pill--diff-impacted">{`!${diffCounts?.impacted}`}</span>
+              <span className="arch-pill arch-pill--diff-impacted">
+                {`!${diffCounts?.impacted}`}
+                <span className="sr-only"> impacted</span>
+              </span>
             )}
             {topLayers.map(([layer, count]) => (
               <span key={layer} className="arch-pill arch-pill--layer">
