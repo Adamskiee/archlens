@@ -8,5 +8,5 @@ fn main() {
         std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
     }
 
-    archlens_desktop_lib::run();
+    archseam_desktop_lib::run();
 }

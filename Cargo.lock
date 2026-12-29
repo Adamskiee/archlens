@@ -75,10 +75,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "archlens-adapters"
+name = "archseam-adapters"
 version = "0.1.0"
 dependencies = [
- "archlens-core",
+ "archseam-core",
  "rusqlite",
  "serde",
  "serde_json",
@@ -88,12 +88,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "archlens-cli"
+name = "archseam-cli"
 version = "0.1.0"
 dependencies = [
- "archlens-adapters",
- "archlens-core",
- "archlens-mcp",
+ "archseam-adapters",
+ "archseam-core",
+ "archseam-mcp",
  "clap",
  "notify",
  "serde_json",
@@ -101,7 +101,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "archlens-core"
+name = "archseam-core"
 version = "0.1.0"
 dependencies = [
  "rusqlite",
@@ -110,11 +110,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "archlens-mcp"
+name = "archseam-mcp"
 version = "0.1.0"
 dependencies = [
- "archlens-adapters",
- "archlens-core",
+ "archseam-adapters",
+ "archseam-core",
  "rmcp",
  "schemars",
  "serde",

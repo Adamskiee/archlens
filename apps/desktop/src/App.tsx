@@ -517,7 +517,7 @@ export function App() {
     <div className="arch-app">
       <header className="arch-toolbar">
         <div className="arch-toolbar-group">
-          <span className="arch-brand">ArchLens</span>
+          <span className="arch-brand">ArchSeam</span>
           <button
             type="button"
             className="arch-btn arch-btn--primary"
@@ -743,7 +743,7 @@ export function App() {
           <section className="arch-empty-state">
             <h1 className="arch-empty-title">No architecture entities found</h1>
             <p className="arch-empty-subtitle">
-              ArchLens scanned this folder but did not detect any architectural clusters.
+              ArchSeam scanned this folder but did not detect any architectural clusters.
             </p>
           </section>
         )}

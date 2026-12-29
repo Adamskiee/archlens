@@ -1,0 +1,5 @@
+{
+    "name": "archseam/laravel-parity-fixture",
+    "description": "Shared minimal Laravel fixture repository for parity tests between reference/php-laravel and Rust LaravelAdapter.",
+    "type": "project"
+}

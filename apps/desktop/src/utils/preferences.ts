@@ -1,5 +1,5 @@
-export const RECENT_PROJECTS_KEY = 'archlens.recentProjects';
-export const EDITOR_PREFERENCE_KEY = 'archlens.editorCommand';
+export const RECENT_PROJECTS_KEY = 'archseam.recentProjects';
+export const EDITOR_PREFERENCE_KEY = 'archseam.editorCommand';
 export const MAX_RECENT_PROJECTS = 8;
 
 type KeyValueStorage = Pick<Storage, 'getItem' | 'setItem'>;

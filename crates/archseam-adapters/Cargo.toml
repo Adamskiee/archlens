@@ -1,0 +1,18 @@
+[package]
+name = "archseam-adapters"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Language and framework scanner adapters emitting ArchSeam Graph IR."
+
+[dependencies]
+archseam-core = { path = "../archseam-core" }
+serde.workspace = true
+serde_json.workspace = true
+tree-sitter.workspace = true
+tree-sitter-php.workspace = true
+tree-sitter-typescript.workspace = true
+
+[dev-dependencies]
+rusqlite.workspace = true

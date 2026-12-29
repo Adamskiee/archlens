@@ -1,5 +1,5 @@
 [package]
-name = "archlens-desktop"
+name = "archseam-desktop"
 version = "0.1.0"
 edition = "2021"
 
@@ -7,15 +7,15 @@ edition = "2021"
 [workspace]
 
 [lib]
-name = "archlens_desktop_lib"
+name = "archseam_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-archlens-core = { path = "../../../crates/archlens-core" }
-archlens-adapters = { path = "../../../crates/archlens-adapters" }
+archseam-core = { path = "../../../crates/archseam-core" }
+archseam-adapters = { path = "../../../crates/archseam-adapters" }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }

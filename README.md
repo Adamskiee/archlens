@@ -1,28 +1,28 @@
-# ArchLens
+# ArchSeam
 
-ArchLens is a framework-aware architecture and dependency explorer built for both human code review and AI coding agents. It maps repositories into a unified graph so developers can inspect architecture visually and AI agents can query exact impact and context packets before changing code.
+ArchSeam is a framework-aware architecture and dependency explorer built for both human code review and AI coding agents. It maps repositories into a unified graph so developers can inspect architecture visually and AI agents can query exact impact and context packets before changing code.
 
 ## Project Structure
 
-ArchLens ships a Rust workspace, a standalone Tauri v2 desktop application, and a preserved PHP reference scanner:
+ArchSeam ships a Rust workspace, a standalone Tauri v2 desktop application, and a preserved PHP reference scanner:
 
-- `crates/archlens-core` holds the framework-agnostic graph model, method-aware impact analysis, runtime signals, SQLite incremental graph store, and Markdown context packet generator.
-- `crates/archlens-adapters` provides the adapter contract along with tree-sitter adapters for Laravel and TypeScript plus an Inertia page linker.
-- `crates/archlens-cli` provides the command-line frontend.
-- `crates/archlens-mcp` provides the read-only Model Context Protocol server over standard input and output. See the [MCP server guide](crates/archlens-mcp/README.md) for build and agent setup details.
+- `crates/archseam-core` holds the framework-agnostic graph model, method-aware impact analysis, runtime signals, SQLite incremental graph store, and Markdown context packet generator.
+- `crates/archseam-adapters` provides the adapter contract along with tree-sitter adapters for Laravel and TypeScript plus an Inertia page linker.
+- `crates/archseam-cli` provides the command-line frontend.
+- `crates/archseam-mcp` provides the read-only Model Context Protocol server over standard input and output. See the [MCP server guide](crates/archseam-mcp/README.md) for build and agent setup details.
 - `apps/desktop` provides the standalone Tauri v2 desktop application built with React Flow and ELKjs, featuring collapsible domain clusters, a node inspector, and a Git diff overlay. See the [desktop app guide](apps/desktop/README.md) for platform prerequisites and commands.
 - `reference/php-laravel` preserves the working PHP and Laravel reference scanner.
 
 ## CLI Commands
 
-The ArchLens command-line tool exposes seven subcommands:
+The ArchSeam command-line tool exposes seven subcommands:
 
 - `scan` scans a project and updates the incremental SQLite graph cache, with options for full rescans and summary or JSON output.
 - `impact` reports reverse dependents for nodes matching a query in text or JSON format.
 - `feature` isolates a feature or domain subgraph in text or JSON format.
 - `context` renders a Markdown architecture context packet for matching nodes.
 - `watch` monitors repository source directories and rescans incrementally on file changes.
-- `mcp` runs the read-only ArchLens MCP server over standard input and output.
+- `mcp` runs the read-only ArchSeam MCP server over standard input and output.
 - `version` prints the CLI version.
 
 Global options allow setting the target repository root, traversal depth, and cached-only mode without rescanning source files.
@@ -50,23 +50,23 @@ See the [desktop app guide](apps/desktop/README.md) for Node.js, Rust, and Tauri
 ### Build the CLI on macOS, Linux, and Windows
 
 ```bash
-cargo build --release -p archlens-cli
+cargo build --release -p archseam-cli
 ```
 
-On macOS and Linux, the binary is written to `target/release/archlens`. On Windows, it is written to `target/release/archlens.exe`.
+On macOS and Linux, the binary is written to `target/release/archseam`. On Windows, it is written to `target/release/archseam.exe`.
 
 ### Run a Scan
 
 On macOS and Linux:
 
 ```bash
-./target/release/archlens scan --project /path/to/your/repo
+./target/release/archseam scan --project /path/to/your/repo
 ```
 
 On Windows PowerShell:
 
 ```powershell
-.\target\release\archlens.exe scan --project C:\path\to\your\repo
+.\target\release\archseam.exe scan --project C:\path\to\your\repo
 ```
 
 ### Query Impact, Feature, and Context
@@ -74,22 +74,22 @@ On Windows PowerShell:
 On macOS and Linux:
 
 ```bash
-./target/release/archlens impact Order --project /path/to/your/repo
-./target/release/archlens feature orders --project /path/to/your/repo
-./target/release/archlens context Order --project /path/to/your/repo
+./target/release/archseam impact Order --project /path/to/your/repo
+./target/release/archseam feature orders --project /path/to/your/repo
+./target/release/archseam context Order --project /path/to/your/repo
 ```
 
 On Windows PowerShell:
 
 ```powershell
-.\target\release\archlens.exe impact Order --project C:\path\to\your\repo
-.\target\release\archlens.exe feature orders --project C:\path\to\your\repo
-.\target\release\archlens.exe context Order --project C:\path\to\your\repo
+.\target\release\archseam.exe impact Order --project C:\path\to\your\repo
+.\target\release\archseam.exe feature orders --project C:\path\to\your\repo
+.\target\release\archseam.exe context Order --project C:\path\to\your\repo
 ```
 
 ### MCP Server
 
-For standalone builds, running through the CLI, and connecting local AI coding agents, see the [MCP server guide](crates/archlens-mcp/README.md).
+For standalone builds, running through the CLI, and connecting local AI coding agents, see the [MCP server guide](crates/archseam-mcp/README.md).
 
 ### Desktop App
 
@@ -125,7 +125,7 @@ You can also link the preserved PHP scanner onto your PATH.
 ### macOS and Linux
 
 ```bash
-ln -s ~/tools/archlens/reference/php-laravel/bin/archlens ~/.local/bin/laravel-arch
+ln -s ~/tools/archseam/reference/php-laravel/bin/archlens ~/.local/bin/laravel-arch
 ```
 
 ### Windows
