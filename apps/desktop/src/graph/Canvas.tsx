@@ -17,6 +17,7 @@ import { GraphLegend } from '../components/GraphLegend';
 import { ClusterNode } from './ClusterNode';
 import { EntityNode } from './EntityNode';
 import type { DiffStatus } from './layout';
+import type { EdgeStructuralFlags } from './structuralDiff';
 
 const nodeTypes: NodeTypes = {
   cluster: ClusterNode,
@@ -53,10 +54,17 @@ interface EdgeTooltipState {
   confidence: string;
   weight: number;
   diffStatus?: DiffStatus | null;
+  structuralFlags?: EdgeStructuralFlags | null;
 }
 
 function getEdgeTooltip(edge: Edge): EdgeTooltipState | null {
-  const data = edge.data as { edge?: ClusteredEdge; diffStatus?: DiffStatus | null } | undefined;
+  const data = edge.data as
+    | {
+        edge?: ClusteredEdge;
+        diffStatus?: DiffStatus | null;
+        structuralFlags?: EdgeStructuralFlags | null;
+      }
+    | undefined;
   if (!data?.edge) {
     return null;
   }
@@ -66,6 +74,7 @@ function getEdgeTooltip(edge: Edge): EdgeTooltipState | null {
     confidence: data.edge.confidence,
     weight: data.edge.weight,
     diffStatus: data.diffStatus ?? null,
+    structuralFlags: data.structuralFlags ?? null,
   };
 }
 
@@ -268,6 +277,17 @@ function CanvasInner({
               {hoveredEdge.diffStatus}
             </span>
           )}
+          {hoveredEdge.structuralFlags?.newCycle && (
+            <span className="arch-pill arch-pill--cycle">new cycle</span>
+          )}
+          {hoveredEdge.structuralFlags?.crossDomain && (
+            <span className="arch-pill arch-pill--cross-domain">cross-domain</span>
+          )}
+          {hoveredEdge.structuralFlags?.added &&
+            !hoveredEdge.structuralFlags.newCycle &&
+            !hoveredEdge.structuralFlags.crossDomain && (
+              <span className="arch-pill arch-pill--diff-added">added edge</span>
+            )}
         </div>
       )}
 

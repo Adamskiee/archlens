@@ -3,12 +3,13 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use archseam_adapters::{scan_workspace, WorkspaceScanOptions};
+use archseam_adapters::{diff_workspace_against_ref, scan_workspace, WorkspaceScanOptions};
 use archseam_core::{
     cluster_assignment, collect_git_changed_files, collect_git_changed_files_with_mode,
-    normalize_posix_rel_path, resolve_default_base_ref, resolve_merge_base, ArchGraph,
-    ClusteredGraphView, Confidence, ContextOptions, DiffMode, GitDiffOverlay, ImpactHit, Node,
-    ScanDiagnostic,
+    normalize_posix_rel_path, resolve_default_base_ref, resolve_merge_base, AlertSeverity,
+    ArchGraph, ClusteredGraphView, Confidence, ContextOptions, DiffMode, DiffOptions,
+    GitDiffOverlay, GraphDiff, ImpactHit, Node, ScanDiagnostic, StructuralAlert,
+    StructuralAlertKind,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
@@ -41,6 +42,49 @@ pub struct GitDiffOverlayResponse {
     #[serde(flatten)]
     pub overlay: GitDiffOverlay,
     pub cluster_counts: BTreeMap<String, DiffBadgeCounts>,
+}
+
+/// Summary counts of structural review alerts by severity and category.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StructuralAlertCounts {
+    pub total: usize,
+    pub critical: usize,
+    pub warning: usize,
+    pub lost_signals: usize,
+    pub new_cycles: usize,
+    pub cross_domain_edges: usize,
+}
+
+/// Semantic graph diff and structural review alerts comparing the active workspace to a base ref.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StructuralDiffResponse {
+    pub base_ref: String,
+    pub diff_mode: DiffMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merge_base: Option<String>,
+    pub diff: GraphDiff,
+    pub alerts: Vec<StructuralAlert>,
+    pub alert_counts: StructuralAlertCounts,
+    pub base_diagnostics: Vec<ScanDiagnostic>,
+}
+
+fn build_structural_alert_counts(alerts: &[StructuralAlert]) -> StructuralAlertCounts {
+    let mut counts = StructuralAlertCounts {
+        total: alerts.len(),
+        ..StructuralAlertCounts::default()
+    };
+    for alert in alerts {
+        match alert.severity {
+            AlertSeverity::Critical => counts.critical += 1,
+            AlertSeverity::Warning => counts.warning += 1,
+        }
+        match alert.kind {
+            StructuralAlertKind::LostSignal => counts.lost_signals += 1,
+            StructuralAlertKind::NewCycle => counts.new_cycles += 1,
+            StructuralAlertKind::CrossDomainEdge => counts.cross_domain_edges += 1,
+        }
+    }
+    counts
 }
 
 /// Detailed edge record rendered in the node inspector sidebar.
@@ -1106,6 +1150,67 @@ pub async fn get_git_diff_overlay(
     })
 }
 
+/// Computes a semantic graph diff and structural review alerts against `base_ref` (or the default ref).
+#[tauri::command]
+pub async fn get_structural_diff(
+    base_ref: Option<String>,
+    diff_mode: Option<DiffMode>,
+    state: State<'_, AppState>,
+) -> Result<StructuralDiffResponse, String> {
+    let (project_root, head_graph) = {
+        let workspace = state.workspace.read().await;
+        let ws = workspace
+            .as_ref()
+            .ok_or_else(|| "no project is currently loaded".to_string())?;
+        (ws.project_root.clone(), ws.graph.clone())
+    };
+    {
+        let approved = state.approved_projects.lock().await;
+        ensure_project_approved(&approved, &project_root)?;
+    }
+
+    let requested_ref = base_ref
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let effective_mode = diff_mode.unwrap_or(DiffMode::MergeBase);
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let resolved_ref = match requested_ref {
+            Some(r) => validate_git_ref(&r)?,
+            None => resolve_default_base_ref(&project_root).map_err(|err| err.to_string())?,
+        };
+        let (merge_base, target_ref) = match effective_mode {
+            DiffMode::MergeBase => {
+                let mb = resolve_merge_base(&project_root, &resolved_ref)
+                    .map_err(|err| err.to_string())?;
+                (Some(mb.clone()), mb)
+            }
+            DiffMode::Uncommitted => (None, "HEAD".to_string()),
+        };
+
+        let result = diff_workspace_against_ref(
+            &project_root,
+            &head_graph,
+            &target_ref,
+            DiffOptions::default(),
+        )
+        .map_err(|err| err.to_string())?;
+        let alert_counts = build_structural_alert_counts(&result.alerts);
+
+        Ok(StructuralDiffResponse {
+            base_ref: resolved_ref,
+            diff_mode: effective_mode,
+            merge_base,
+            diff: result.diff,
+            alerts: result.alerts,
+            alert_counts,
+            base_diagnostics: result.base_diagnostics,
+        })
+    })
+    .await
+    .map_err(|err| format!("structural diff task failed: {err}"))?
+}
+
 /// Returns node metadata, resolved absolute file path, and sorted incoming/outgoing edge details.
 #[tauri::command]
 pub async fn get_node_details(
@@ -1744,5 +1849,49 @@ mod tests {
             get_git_diff_hunk_impl(&project.0, &store, "../escape.txt", Some("HEAD"), None)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn build_structural_alert_counts_aggregates_severities_and_kinds() {
+        let alerts = vec![
+            StructuralAlert {
+                id: "lost-signal:a:uses_row_lock".into(),
+                kind: StructuralAlertKind::LostSignal,
+                severity: AlertSeverity::Critical,
+                title: "Lost row lock".into(),
+                message: "dropped uses_row_lock".into(),
+                node_ids: vec!["a".into()],
+                edge_refs: Vec::new(),
+                signal_field: Some("uses_row_lock".into()),
+            },
+            StructuralAlert {
+                id: "new-cycle:a|b".into(),
+                kind: StructuralAlertKind::NewCycle,
+                severity: AlertSeverity::Critical,
+                title: "New cycle".into(),
+                message: "a <-> b".into(),
+                node_ids: vec!["a".into(), "b".into()],
+                edge_refs: vec!["a->b".into(), "b->a".into()],
+                signal_field: None,
+            },
+            StructuralAlert {
+                id: "cross-domain:a->c:calls".into(),
+                kind: StructuralAlertKind::CrossDomainEdge,
+                severity: AlertSeverity::Warning,
+                title: "Cross-domain".into(),
+                message: "Orders -> Billing".into(),
+                node_ids: vec!["a".into(), "c".into()],
+                edge_refs: vec!["a->c".into()],
+                signal_field: None,
+            },
+        ];
+
+        let counts = build_structural_alert_counts(&alerts);
+        assert_eq!(counts.total, 3);
+        assert_eq!(counts.critical, 2);
+        assert_eq!(counts.warning, 1);
+        assert_eq!(counts.lost_signals, 1);
+        assert_eq!(counts.new_cycles, 1);
+        assert_eq!(counts.cross_domain_edges, 1);
     }
 }
