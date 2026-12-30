@@ -32,6 +32,7 @@ import {
 } from './api/tauri';
 import { DiagnosticsDrawer } from './components/DiagnosticsDrawer';
 import { EdgeFilterBar } from './components/EdgeFilterBar';
+import { NavigationBar } from './components/NavigationBar';
 import { RemovedFilesBar } from './components/RemovedFilesBar';
 import { SearchModal } from './components/SearchModal';
 import { SettingsModal } from './components/SettingsModal';
@@ -58,7 +59,30 @@ import {
 } from './graph/layout';
 import type { ActiveMethodSelection } from './graph/symbols';
 import { NodeInspector } from './inspector/NodeInspector';
+import {
+  buildBreadcrumbs,
+  buildNavigationKey,
+  canGoBack,
+  canGoForward,
+  createHistory,
+  deserializeFocusState,
+  goBack,
+  goForward,
+  jumpToHistory,
+  pushHistory,
+  serializeFocusState,
+  type NavigationHistoryEntry,
+  type NavigationHistoryState,
+  type SerializableFocusSnapshot,
+} from './utils/navigationHistory';
 import { formatModShortcut } from './utils/platform';
+import {
+  deleteView,
+  loadSavedViews,
+  renameView,
+  saveView,
+  type SavedView,
+} from './utils/savedViews';
 import {
   loadColorScheme,
   loadEditorCommand,
@@ -120,6 +144,33 @@ function isEditableTarget(target: EventTarget | null): boolean {
   );
 }
 
+function resolveGraphItemLabel(
+  nodeId: string | null,
+  graphView: ClusteredGraphView | null,
+): string | null {
+  if (!nodeId) {
+    return null;
+  }
+  return (
+    graphView?.nodes.find((node) => node.id === nodeId)?.label ??
+    graphView?.clusters.find((cluster) => cluster.id === nodeId)?.label ??
+    nodeId
+  );
+}
+
+function buildHistoryEntry(
+  selectedNodeId: string | null,
+  focusState: FocusCanvasState,
+  graphView: ClusteredGraphView | null,
+): NavigationHistoryEntry {
+  const focus = serializeFocusState(focusState);
+  const key = buildNavigationKey(selectedNodeId, focus);
+  const label = focus.active
+    ? `Focus: ${resolveGraphItemLabel(focus.anchorNodeId, graphView) ?? 'Canvas'}`
+    : (resolveGraphItemLabel(selectedNodeId, graphView) ?? 'Full Map');
+  return { key, label, selectedNodeId, focus };
+}
+
 export function App() {
   const [projectSummary, setProjectSummary] = useState<ProjectSummary | null>(null);
   const [graphView, setGraphView] = useState<ClusteredGraphView | null>(null);
@@ -148,6 +199,10 @@ export function App() {
   const [focusCanvasState, setFocusCanvasState] = useState<FocusCanvasState>(() =>
     createEmptyFocusState(),
   );
+  const [navHistory, setNavHistory] = useState<NavigationHistoryState>(() =>
+    createHistory(buildHistoryEntry(null, createEmptyFocusState(), null)),
+  );
+  const [savedViews, setSavedViews] = useState<SavedView[]>([]);
 
   const [watchEnabled, setWatchEnabled] = useState(false);
   const [watchBusy, setWatchBusy] = useState(false);
@@ -204,6 +259,8 @@ export function App() {
   const focusedDomainRef = useRef<string | null>(null);
   const focusDepthRef = useRef(2);
   const focusCanvasStateRef = useRef<FocusCanvasState>(focusCanvasState);
+  const navHistoryRef = useRef<NavigationHistoryState>(navHistory);
+  const restoringHistoryRef = useRef(false);
   const selectedNodeIdRef = useRef<string | null>(null);
   const searchOpenRef = useRef(false);
   const settingsOpenRef = useRef(false);
@@ -244,6 +301,34 @@ export function App() {
   useEffect(() => {
     focusCanvasStateRef.current = focusCanvasState;
   }, [focusCanvasState]);
+
+  useEffect(() => {
+    navHistoryRef.current = navHistory;
+  }, [navHistory]);
+
+  useEffect(() => {
+    if (!projectSummary?.project_root) {
+      setSavedViews([]);
+      return;
+    }
+    setSavedViews(loadSavedViews(projectSummary.project_root));
+  }, [projectSummary?.project_root]);
+
+  useEffect(() => {
+    if (!projectSummary) {
+      return;
+    }
+    if (restoringHistoryRef.current) {
+      restoringHistoryRef.current = false;
+      return;
+    }
+    const entry = buildHistoryEntry(selectedNodeId, focusCanvasState, graphView);
+    setNavHistory((prev) => {
+      const next = pushHistory(prev, entry);
+      navHistoryRef.current = next;
+      return next;
+    });
+  }, [focusCanvasState, graphView, projectSummary, selectedNodeId]);
 
   useEffect(() => {
     selectedNodeIdRef.current = selectedNodeId;
@@ -504,6 +589,132 @@ export function App() {
     });
   }, []);
 
+  const applyNavigationSnapshot = useCallback(
+    (nextSelectedNodeId: string | null, nextFocusSnapshot: SerializableFocusSnapshot) => {
+      const currentFocus = serializeFocusState(focusCanvasStateRef.current);
+      const currentKey = buildNavigationKey(selectedNodeIdRef.current, currentFocus);
+      const targetKey = buildNavigationKey(nextSelectedNodeId, nextFocusSnapshot);
+      if (currentKey === targetKey) {
+        return;
+      }
+      restoringHistoryRef.current = true;
+      const restoredFocus = deserializeFocusState(nextFocusSnapshot);
+      focusCanvasStateRef.current = restoredFocus;
+      setFocusCanvasState(restoredFocus);
+      selectedNodeIdRef.current = nextSelectedNodeId;
+      setSelectedNodeId(nextSelectedNodeId);
+      setSelectedEdgeId(null);
+      if (nextSelectedNodeId) {
+        setDiagnosticsOpen(false);
+        setInspectorHidden(false);
+        setActiveMethod((prev) => (prev && prev.nodeId !== nextSelectedNodeId ? null : prev));
+      } else {
+        setActiveMethod(null);
+        setInspectorHidden(false);
+        detailsRequestIdRef.current += 1;
+        setNodeDetails(null);
+        setDetailsError(null);
+        setDetailsLoading(false);
+      }
+    },
+    [],
+  );
+
+  const handleNavBack = useCallback(() => {
+    const nextHistory = goBack(navHistoryRef.current);
+    if (nextHistory === navHistoryRef.current) {
+      return;
+    }
+    navHistoryRef.current = nextHistory;
+    setNavHistory(nextHistory);
+    const entry = nextHistory.entries[nextHistory.index];
+    if (entry) {
+      applyNavigationSnapshot(entry.selectedNodeId, entry.focus);
+    }
+  }, [applyNavigationSnapshot]);
+
+  const handleNavForward = useCallback(() => {
+    const nextHistory = goForward(navHistoryRef.current);
+    if (nextHistory === navHistoryRef.current) {
+      return;
+    }
+    navHistoryRef.current = nextHistory;
+    setNavHistory(nextHistory);
+    const entry = nextHistory.entries[nextHistory.index];
+    if (entry) {
+      applyNavigationSnapshot(entry.selectedNodeId, entry.focus);
+    }
+  }, [applyNavigationSnapshot]);
+
+  const handleJumpBreadcrumb = useCallback(
+    (index: number) => {
+      const nextHistory = jumpToHistory(navHistoryRef.current, index);
+      if (nextHistory === navHistoryRef.current) {
+        return;
+      }
+      navHistoryRef.current = nextHistory;
+      setNavHistory(nextHistory);
+      const entry = nextHistory.entries[nextHistory.index];
+      if (entry) {
+        applyNavigationSnapshot(entry.selectedNodeId, entry.focus);
+      }
+    },
+    [applyNavigationSnapshot],
+  );
+
+  const handleSaveView = useCallback(
+    (name: string) => {
+      if (!projectSummary) {
+        return;
+      }
+      const nextViews = saveView(projectSummary.project_root, {
+        name,
+        selectedNodeId: selectedNodeIdRef.current,
+        focus: serializeFocusState(focusCanvasStateRef.current),
+      });
+      setSavedViews(nextViews);
+    },
+    [projectSummary],
+  );
+
+  const handleOpenSavedView = useCallback(
+    (view: SavedView) => {
+      applyNavigationSnapshot(view.selectedNodeId, view.focus);
+      const nextEntry: NavigationHistoryEntry = {
+        key: buildNavigationKey(view.selectedNodeId, view.focus),
+        label: view.name,
+        selectedNodeId: view.selectedNodeId,
+        focus: view.focus,
+      };
+      setNavHistory((prev) => {
+        const next = pushHistory(prev, nextEntry);
+        navHistoryRef.current = next;
+        return next;
+      });
+    },
+    [applyNavigationSnapshot],
+  );
+
+  const handleRenameSavedView = useCallback(
+    (viewId: string, newName: string) => {
+      if (!projectSummary) {
+        return;
+      }
+      setSavedViews(renameView(projectSummary.project_root, viewId, newName));
+    },
+    [projectSummary],
+  );
+
+  const handleDeleteSavedView = useCallback(
+    (viewId: string) => {
+      if (!projectSummary) {
+        return;
+      }
+      setSavedViews(deleteView(projectSummary.project_root, viewId));
+    },
+    [projectSummary],
+  );
+
   const handleToggleWatch = useCallback(async () => {
     if (!projectSummary || watchBusy) {
       return;
@@ -564,6 +775,10 @@ export function App() {
     const resetFocus = exitFocusCanvas();
     focusCanvasStateRef.current = resetFocus;
     setFocusCanvasState(resetFocus);
+    const resetHistory = createHistory(buildHistoryEntry(null, resetFocus, null));
+    navHistoryRef.current = resetHistory;
+    setNavHistory(resetHistory);
+    restoringHistoryRef.current = false;
     setWatchEnabled(false);
     setDiagnosticsOpen(false);
     setDiagnostics([]);
@@ -905,6 +1120,26 @@ export function App() {
         return;
       }
 
+      if (
+        event.altKey &&
+        !mod &&
+        !isEditableTarget(event.target) &&
+        !searchOpenRef.current &&
+        !settingsOpenRef.current &&
+        hasProjectRef.current
+      ) {
+        if (event.key === 'ArrowLeft') {
+          event.preventDefault();
+          handleNavBack();
+          return;
+        }
+        if (event.key === 'ArrowRight') {
+          event.preventDefault();
+          handleNavForward();
+          return;
+        }
+      }
+
       if (!mod && !event.altKey && !isEditableTarget(event.target) && !searchOpenRef.current && !settingsOpenRef.current) {
         if (key === 'f' && hasProjectRef.current && (selectedNodeIdRef.current || focusCanvasStateRef.current.active)) {
           event.preventDefault();
@@ -983,7 +1218,15 @@ export function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleOpenFolder, handlePruneSelected, handleRefresh, handleToggleIsolateFocus, triggerViewportAction]);
+  }, [
+    handleNavBack,
+    handleNavForward,
+    handleOpenFolder,
+    handlePruneSelected,
+    handleRefresh,
+    handleToggleIsolateFocus,
+    triggerViewportAction,
+  ]);
 
   // Keep native File -> Open Recent submenu synchronized with frontend preferences.
   useEffect(() => {
@@ -1276,6 +1519,10 @@ export function App() {
     );
   }, [focusCanvasState.anchorNodeId, graphView]);
 
+  const breadcrumbs = useMemo(() => buildBreadcrumbs(navHistory), [navHistory]);
+  const canNavBack = canGoBack(navHistory);
+  const canNavForward = canGoForward(navHistory);
+
   return (
     <div className="arch-app">
       <header className="arch-toolbar">
@@ -1529,6 +1776,21 @@ export function App() {
           </button>
         </div>
       </header>
+
+      <NavigationBar
+        breadcrumbs={breadcrumbs}
+        canBack={canNavBack}
+        canForward={canNavForward}
+        savedViews={savedViews}
+        hasProject={hasProject}
+        onBack={handleNavBack}
+        onForward={handleNavForward}
+        onJumpBreadcrumb={handleJumpBreadcrumb}
+        onSaveView={handleSaveView}
+        onOpenSavedView={handleOpenSavedView}
+        onRenameSavedView={handleRenameSavedView}
+        onDeleteSavedView={handleDeleteSavedView}
+      />
 
       {error && (
         <div className="arch-banner arch-banner--error" role="alert">
