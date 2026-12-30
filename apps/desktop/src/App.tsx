@@ -1338,6 +1338,8 @@ export function App() {
             loading={detailsLoading}
             error={detailsError}
             diffStatus={selectedDiffStatus}
+            diffActive={diffEnabled}
+            diffBaseRef={diffOverlay?.base_ref ?? baseRef}
             editorCommand={editorCommand}
             impactActive={impactHighlight?.targetId === selectedNodeId}
             impactDepth={impactDepth}

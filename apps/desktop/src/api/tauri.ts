@@ -153,6 +153,29 @@ export interface SearchNodeResult {
   line: number | null;
 }
 
+export interface SourceSnippetLine {
+  line_number: number;
+  content: string;
+}
+
+export interface SourceSnippet {
+  rel_path: string;
+  start_line: number;
+  end_line: number;
+  total_lines: number;
+  focus_line: number | null;
+  truncated: boolean;
+  lines: SourceSnippetLine[];
+}
+
+export interface GitDiffHunk {
+  rel_path: string;
+  base_ref: string;
+  diff: string;
+  line_count: number;
+  truncated: boolean;
+}
+
 export interface NodeDetails {
   node: {
     id: string;
@@ -243,6 +266,45 @@ export function getGitDiffOverlay(
 export function getNodeDetails(nodeId: string): Promise<NodeDetails> {
   return invoke<NodeDetails>('get_node_details', {
     nodeId,
+  });
+}
+
+/** Reads a bounded source snippet strictly within the approved active project root. */
+export function getSourceSnippet(
+  relPath: string,
+  line?: number | null,
+  contextLines?: number,
+  maxLines?: number,
+): Promise<SourceSnippet> {
+  return invoke<SourceSnippet>('get_source_snippet', {
+    relPath,
+    line: line ?? undefined,
+    contextLines,
+    maxLines,
+  });
+}
+
+/** Fetches the bounded unified Git diff hunk for a file within the approved active project root. */
+export function getGitDiffHunk(
+  relPath: string,
+  baseRef?: string | null,
+): Promise<GitDiffHunk> {
+  return invoke<GitDiffHunk>('get_git_diff_hunk', {
+    relPath,
+    baseRef: baseRef ?? undefined,
+  });
+}
+
+/** Launches the configured editor directly without shell interpolation. */
+export function openInIde(
+  relPath: string,
+  line?: number | null,
+  editor?: string,
+): Promise<void> {
+  return invoke<void>('open_in_ide', {
+    relPath,
+    line: line ?? undefined,
+    editor,
   });
 }
 

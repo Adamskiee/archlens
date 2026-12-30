@@ -80,7 +80,10 @@ describe('NodeInspector', () => {
     expect(html).toContain('modified');
     expect(html).toContain('app/Actions/CreateOrder.php:14');
     expect(html).toContain('Copy Context Packet');
+    expect(html).toContain('Open in IDE');
     expect(html).toContain('Copy Open Command');
+    expect(html).toContain('Source Peek');
+    expect(html).toContain('aria-expanded="false"');
     expect(html).toContain('transaction');
     expect(html).toContain('row lock');
     expect(html).toContain('laravel.route_key=&quot;uuid&quot;');
@@ -132,6 +135,25 @@ describe('NodeInspector', () => {
     expect(html).toContain('Impact Mode');
     expect(html).toContain('Impact traversal depth');
     expect(html).toContain('4 hops');
+  });
+
+  it('labels peek toggle as Source / Diff Peek when diff overlay is active for changed node', () => {
+    const html = renderToStaticMarkup(
+      <NodeInspector
+        details={sampleDetails}
+        loading={false}
+        error={null}
+        diffStatus="modified"
+        diffActive
+        diffBaseRef="main"
+        onClose={vi.fn()}
+        onSelectNeighbor={vi.fn()}
+        onCopyContext={vi.fn().mockResolvedValue(undefined)}
+      />,
+    );
+
+    expect(html).toContain('Source / Diff Peek');
+    expect(html).toContain('aria-expanded="false"');
   });
 
   describe('feedback reset on node switch', () => {
@@ -426,6 +448,183 @@ describe('NodeInspector', () => {
       vi.advanceTimersByTime(1);
       tree = render();
       expect(findElement(tree, (el) => el.props.className === 'arch-inspector-feedback')).toBeNull();
+    });
+
+    it('invokes openInIde with rel path, line, and editorCommand when clicking Open in IDE', async () => {
+      const openInIdeMock = vi.fn().mockResolvedValue(undefined);
+      vi.doMock('../api/tauri', async () => {
+        const actual = await vi.importActual<typeof import('../api/tauri')>('../api/tauri');
+        return {
+          ...actual,
+          openInIde: openInIdeMock,
+        };
+      });
+
+      const stateValues: unknown[] = [];
+      const refValues: Array<{ current: unknown }> = [];
+      let stateCursor = 0;
+      let refCursor = 0;
+
+      vi.doMock('react', async () => {
+        const actual = await vi.importActual<typeof import('react')>('react');
+        return {
+          ...actual,
+          useRef: <T,>(initial: T) => {
+            const index = refCursor++;
+            if (!(index in refValues)) {
+              refValues[index] = { current: initial };
+            }
+            return refValues[index] as { current: T };
+          },
+          useState: <T,>(initial: T) => {
+            const index = stateCursor++;
+            if (!(index in stateValues)) {
+              stateValues[index] = initial;
+            }
+            const setState = (next: T) => {
+              stateValues[index] = next;
+            };
+            return [stateValues[index] as T, setState] as const;
+          },
+          useEffect: () => {},
+        };
+      });
+
+      const { NodeInspector: HookedInspector } = await import('./NodeInspector');
+      const tree = HookedInspector({
+        details: sampleDetails,
+        loading: false,
+        error: null,
+        diffStatus: null,
+        editorCommand: 'cursor',
+        onClose: vi.fn(),
+        onSelectNeighbor: vi.fn(),
+        onCopyContext: vi.fn().mockResolvedValue(undefined),
+      });
+
+      const openBtn = findElement(
+        tree,
+        (el) => el.type === 'button' && el.props.children === 'Open in IDE',
+      );
+      expect(openBtn).not.toBeNull();
+      (openBtn!.props.onClick as () => void)();
+      await Promise.resolve();
+
+      expect(openInIdeMock).toHaveBeenCalledTimes(1);
+      expect(openInIdeMock).toHaveBeenCalledWith('app/Actions/CreateOrder.php', 14, 'cursor');
+    });
+
+    it('toggles Source / Diff Peek drawer and loads source snippet and diff hunk', async () => {
+      const getSourceSnippetMock = vi.fn().mockResolvedValue({
+        rel_path: 'app/Actions/CreateOrder.php',
+        start_line: 13,
+        end_line: 15,
+        total_lines: 40,
+        focus_line: 14,
+        truncated: true,
+        lines: [
+          { line_number: 13, content: 'class CreateOrder {' },
+          { line_number: 14, content: '    public function handle() {}' },
+          { line_number: 15, content: '}' },
+        ],
+      });
+      const getGitDiffHunkMock = vi.fn().mockResolvedValue({
+        rel_path: 'app/Actions/CreateOrder.php',
+        base_ref: 'main',
+        diff: '@@ -12,2 +12,2 @@\n-old\n+new',
+        line_count: 3,
+        truncated: false,
+      });
+
+      vi.doMock('../api/tauri', async () => {
+        const actual = await vi.importActual<typeof import('../api/tauri')>('../api/tauri');
+        return {
+          ...actual,
+          getSourceSnippet: getSourceSnippetMock,
+          getGitDiffHunk: getGitDiffHunkMock,
+        };
+      });
+
+      const stateValues: unknown[] = [];
+      const refValues: Array<{ current: unknown }> = [];
+      let stateCursor = 0;
+      let refCursor = 0;
+
+      vi.doMock('react', async () => {
+        const actual = await vi.importActual<typeof import('react')>('react');
+        return {
+          ...actual,
+          useRef: <T,>(initial: T) => {
+            const index = refCursor++;
+            if (!(index in refValues)) {
+              refValues[index] = { current: initial };
+            }
+            return refValues[index] as { current: T };
+          },
+          useState: <T,>(initial: T) => {
+            const index = stateCursor++;
+            if (!(index in stateValues)) {
+              stateValues[index] = initial;
+            }
+            const setState = (next: T) => {
+              stateValues[index] = next;
+            };
+            return [stateValues[index] as T, setState] as const;
+          },
+          useEffect: () => {},
+        };
+      });
+
+      const { NodeInspector: HookedInspector } = await import('./NodeInspector');
+      const render = (diffActive: boolean) => {
+        stateCursor = 0;
+        refCursor = 0;
+        return HookedInspector({
+          details: sampleDetails,
+          loading: false,
+          error: null,
+          diffStatus: diffActive ? 'modified' : null,
+          diffActive,
+          diffBaseRef: 'main',
+          onClose: vi.fn(),
+          onSelectNeighbor: vi.fn(),
+          onCopyContext: vi.fn().mockResolvedValue(undefined),
+        });
+      };
+
+      // Initially collapsed.
+      let tree = render(true);
+      expect(findElement(tree, (el) => el.props.id === 'arch-peek-drawer')).toBeNull();
+
+      // Open drawer -> loads source snippet by default before switch effect runs.
+      const toggleBtn = findElement(
+        tree,
+        (el) => el.type === 'button' && el.props['aria-controls'] === 'arch-peek-drawer',
+      );
+      expect(toggleBtn).not.toBeNull();
+      (toggleBtn!.props.onClick as () => void)();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      tree = render(true);
+      expect(findElement(tree, (el) => el.props.id === 'arch-peek-drawer')).not.toBeNull();
+      expect(getSourceSnippetMock).toHaveBeenCalledWith('app/Actions/CreateOrder.php', 14);
+      expect(findElement(tree, (el) => el.props.className === 'arch-peek-line arch-peek-line--focus')).not.toBeNull();
+
+      // Switch to Diff Hunk tab -> loads diff hunk.
+      const diffTab = findElement(
+        tree,
+        (el) => el.type === 'button' && el.props.role === 'tab' && el.props.children === 'Diff Hunk',
+      );
+      expect(diffTab).not.toBeNull();
+      (diffTab!.props.onClick as () => void)();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      tree = render(true);
+      expect(getGitDiffHunkMock).toHaveBeenCalledWith('app/Actions/CreateOrder.php', 'main');
+      expect(findElement(tree, (el) => el.props.className === 'arch-peek-diff-line arch-peek-diff-add')).not.toBeNull();
+      expect(findElement(tree, (el) => el.props.className === 'arch-peek-diff-line arch-peek-diff-del')).not.toBeNull();
     });
   });
 });

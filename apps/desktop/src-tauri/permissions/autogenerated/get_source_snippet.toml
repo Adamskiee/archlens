@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-source-snippet"
+description = "Enables the get_source_snippet command without any pre-configured scope."
+commands.allow = ["get_source_snippet"]
+
+[[permission]]
+identifier = "deny-get-source-snippet"
+description = "Denies the get_source_snippet command without any pre-configured scope."
+commands.deny = ["get_source_snippet"]
