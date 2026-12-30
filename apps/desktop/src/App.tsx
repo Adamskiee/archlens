@@ -32,6 +32,17 @@ import { RemovedFilesBar } from './components/RemovedFilesBar';
 import { SearchModal } from './components/SearchModal';
 import { SettingsModal } from './components/SettingsModal';
 import { Canvas, type FocusTarget, type ViewportAction, type ViewportActionType } from './graph/Canvas';
+import {
+  canPruneNode,
+  computeFocusWorkingSet,
+  createEmptyFocusState,
+  exitFocusCanvas,
+  pruneNode,
+  restoreAllPrunedNodes,
+  toggleFocusCanvas,
+  togglePinNode,
+  type FocusCanvasState,
+} from './graph/focus';
 import { buildImpactHighlight, type ImpactHighlightMap } from './graph/impact';
 import {
   applyVisualDecorations,
@@ -83,6 +94,19 @@ function getNodeDiffStatus(overlay: GitDiffOverlay | null, nodeId: string | null
   return null;
 }
 
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+  const tag = target.tagName;
+  return (
+    tag === 'INPUT' ||
+    tag === 'TEXTAREA' ||
+    tag === 'SELECT' ||
+    target.isContentEditable
+  );
+}
+
 export function App() {
   const [projectSummary, setProjectSummary] = useState<ProjectSummary | null>(null);
   const [graphView, setGraphView] = useState<ClusteredGraphView | null>(null);
@@ -106,6 +130,9 @@ export function App() {
 
   const [focusedDomain, setFocusedDomain] = useState<string | null>(null);
   const [focusDepth, setFocusDepth] = useState(2);
+  const [focusCanvasState, setFocusCanvasState] = useState<FocusCanvasState>(() =>
+    createEmptyFocusState(),
+  );
 
   const [watchEnabled, setWatchEnabled] = useState(false);
   const [watchBusy, setWatchBusy] = useState(false);
@@ -145,6 +172,8 @@ export function App() {
   const impactDepthRef = useRef(3);
   const focusedDomainRef = useRef<string | null>(null);
   const focusDepthRef = useRef(2);
+  const focusCanvasStateRef = useRef<FocusCanvasState>(focusCanvasState);
+  const selectedNodeIdRef = useRef<string | null>(null);
   const searchOpenRef = useRef(false);
   const settingsOpenRef = useRef(false);
   const diagnosticsOpenRef = useRef(false);
@@ -180,6 +209,14 @@ export function App() {
   useEffect(() => {
     focusDepthRef.current = focusDepth;
   }, [focusDepth]);
+
+  useEffect(() => {
+    focusCanvasStateRef.current = focusCanvasState;
+  }, [focusCanvasState]);
+
+  useEffect(() => {
+    selectedNodeIdRef.current = selectedNodeId;
+  }, [selectedNodeId]);
 
   useEffect(() => {
     searchOpenRef.current = searchOpen;
@@ -363,6 +400,55 @@ export function App() {
     void loadGraphForClusters(expandedClustersRef.current, null);
   }, [loadGraphForClusters]);
 
+  const handleToggleIsolateFocus = useCallback(() => {
+    const next = toggleFocusCanvas(focusCanvasStateRef.current, selectedNodeIdRef.current);
+    focusCanvasStateRef.current = next;
+    setFocusCanvasState(next);
+  }, []);
+
+  const handleExitFocusCanvas = useCallback(() => {
+    const next = exitFocusCanvas(focusCanvasStateRef.current);
+    focusCanvasStateRef.current = next;
+    setFocusCanvasState(next);
+  }, []);
+
+  const handleTogglePinSelected = useCallback(() => {
+    const nodeId = selectedNodeIdRef.current;
+    if (!nodeId) {
+      return;
+    }
+    setFocusCanvasState((prev) => {
+      const next = togglePinNode(prev, nodeId);
+      focusCanvasStateRef.current = next;
+      return next;
+    });
+  }, []);
+
+  const handlePruneSelected = useCallback(() => {
+    const nodeId = selectedNodeIdRef.current;
+    if (!nodeId || !canPruneNode(focusCanvasStateRef.current, nodeId)) {
+      return;
+    }
+    setFocusCanvasState((prev) => {
+      const next = pruneNode(prev, nodeId);
+      focusCanvasStateRef.current = next;
+      return next;
+    });
+    setSelectedNodeId(null);
+    detailsRequestIdRef.current += 1;
+    setNodeDetails(null);
+    setDetailsError(null);
+    setDetailsLoading(false);
+  }, []);
+
+  const handleRestorePruned = useCallback(() => {
+    setFocusCanvasState((prev) => {
+      const next = restoreAllPrunedNodes(prev);
+      focusCanvasStateRef.current = next;
+      return next;
+    });
+  }, []);
+
   const handleToggleWatch = useCallback(async () => {
     if (!projectSummary || watchBusy) {
       return;
@@ -443,6 +529,9 @@ export function App() {
       handleClearImpact();
       focusedDomainRef.current = null;
       setFocusedDomain(null);
+      const resetFocus = exitFocusCanvas();
+      focusCanvasStateRef.current = resetFocus;
+      setFocusCanvasState(resetFocus);
       setWatchEnabled(false);
       setDiagnosticsOpen(false);
       setDiagnostics([]);
@@ -665,6 +754,23 @@ export function App() {
         return;
       }
 
+      if (!mod && !event.altKey && !isEditableTarget(event.target) && !searchOpenRef.current && !settingsOpenRef.current) {
+        if (key === 'f' && hasProjectRef.current && (selectedNodeIdRef.current || focusCanvasStateRef.current.active)) {
+          event.preventDefault();
+          handleToggleIsolateFocus();
+          return;
+        }
+        if (
+          (event.key === 'Delete' || event.key === 'Backspace' || key === 'x') &&
+          focusCanvasStateRef.current.active &&
+          canPruneNode(focusCanvasStateRef.current, selectedNodeIdRef.current)
+        ) {
+          event.preventDefault();
+          handlePruneSelected();
+          return;
+        }
+      }
+
       if (mod && key === '0') {
         if (!hasProjectRef.current) {
           return;
@@ -726,7 +832,7 @@ export function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleOpenFolder, handleRefresh, triggerViewportAction]);
+  }, [handleOpenFolder, handlePruneSelected, handleRefresh, handleToggleIsolateFocus, triggerViewportAction]);
 
   // Keep native File -> Open Recent submenu synchronized with frontend preferences.
   useEffect(() => {
@@ -862,13 +968,18 @@ export function App() {
       });
   }, [projectSummary, selectedNodeId]);
 
+  const displayedGraphView = useMemo(
+    () => (graphView ? computeFocusWorkingSet(graphView, focusCanvasState) : null),
+    [focusCanvasState, graphView],
+  );
+
   useEffect(() => {
-    if (!graphView) {
+    if (!displayedGraphView) {
       setBaseLayoutElements({ nodes: [], edges: [] });
       return;
     }
     let cancelled = false;
-    void layoutClusteredGraph(graphView)
+    void layoutClusteredGraph(displayedGraphView)
       .then((elements) => {
         if (!cancelled) {
           setBaseLayoutElements(elements);
@@ -883,7 +994,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [graphView]);
+  }, [displayedGraphView]);
 
   useEffect(() => {
     let unlisten: (() => void) | null = null;
@@ -932,12 +1043,14 @@ export function App() {
         impactHighlight,
         selectedNodeId,
         selectedEdgeId,
+        pinnedNodeIds: focusCanvasState.pinnedNodeIds,
       }),
     [
       baseLayoutElements,
       diffEnabled,
       diffOverlay,
       filterQuery,
+      focusCanvasState.pinnedNodeIds,
       handleFocusCluster,
       handleToggleCluster,
       impactHighlight,
@@ -956,6 +1069,21 @@ export function App() {
     () => (diffEnabled ? getNodeDiffStatus(diffOverlay, selectedNodeId) : null),
     [diffEnabled, diffOverlay, selectedNodeId],
   );
+  const isSelectedPinned = Boolean(
+    selectedNodeId && focusCanvasState.pinnedNodeIds.has(selectedNodeId),
+  );
+  const canPruneSelected = canPruneNode(focusCanvasState, selectedNodeId);
+  const focusAnchorLabel = useMemo(() => {
+    const anchorId = focusCanvasState.anchorNodeId;
+    if (!anchorId || !graphView) {
+      return anchorId;
+    }
+    return (
+      graphView.nodes.find((node) => node.id === anchorId)?.label ??
+      graphView.clusters.find((cluster) => cluster.id === anchorId)?.label ??
+      anchorId
+    );
+  }, [focusCanvasState.anchorNodeId, graphView]);
 
   return (
     <div className="arch-app">
@@ -1134,6 +1262,53 @@ export function App() {
           >
             Collapse All
           </button>
+          <button
+            type="button"
+            className={
+              focusCanvasState.active && focusCanvasState.anchorNodeId === selectedNodeId
+                ? 'arch-btn arch-btn--active'
+                : 'arch-btn'
+            }
+            aria-pressed={focusCanvasState.active && focusCanvasState.anchorNodeId === selectedNodeId}
+            onClick={handleToggleIsolateFocus}
+            disabled={!hasProject || (!selectedNodeId && !focusCanvasState.active)}
+            title="Toggle Isolate Focus Canvas on the selected node (F)"
+          >
+            Isolate
+          </button>
+          <button
+            type="button"
+            className={isSelectedPinned ? 'arch-btn arch-btn--active' : 'arch-btn'}
+            aria-pressed={isSelectedPinned}
+            onClick={handleTogglePinSelected}
+            disabled={!hasProject || !selectedNodeId}
+            title={
+              isSelectedPinned
+                ? 'Unpin the selected node from Focus Canvas'
+                : 'Pin the selected node so it stays visible in Focus Canvas'
+            }
+          >
+            {isSelectedPinned ? 'Unpin' : 'Pin'}
+          </button>
+          {focusCanvasState.active && (
+            <button
+              type="button"
+              className="arch-btn"
+              onClick={handlePruneSelected}
+              disabled={!canPruneSelected}
+              title={
+                !selectedNodeId
+                  ? 'Select a node to hide from Focus Canvas'
+                  : isSelectedPinned
+                    ? 'Unpin this node before hiding it'
+                    : selectedNodeId === focusCanvasState.anchorNodeId
+                      ? 'The focused anchor node cannot be hidden'
+                      : 'Hide selected node from Focus Canvas (Del or X)'
+              }
+            >
+              Prune
+            </button>
+          )}
           <input
             ref={filterInputRef}
             type="search"
@@ -1178,6 +1353,44 @@ export function App() {
           baseRef={diffOverlay.base_ref}
           removedFiles={diffOverlay.removed_files}
         />
+      )}
+
+      {focusCanvasState.active && (
+        <div className="arch-banner arch-banner--focus" role="status" aria-live="polite">
+          <div className="arch-banner-mode-group">
+            <span className="arch-badge arch-badge--focus">Focus Canvas</span>
+            <span className="arch-banner-text">
+              <strong>{focusAnchorLabel}</strong>
+              {displayedGraphView
+                ? ` — ${displayedGraphView.nodes.length} nodes shown`
+                : ''}
+              {focusCanvasState.pinnedNodeIds.size > 0
+                ? `, ${focusCanvasState.pinnedNodeIds.size} pinned`
+                : ''}
+              {focusCanvasState.prunedNodeIds.size > 0
+                ? `, ${focusCanvasState.prunedNodeIds.size} hidden`
+                : ''}
+            </span>
+          </div>
+          <div className="arch-toolbar-group">
+            {focusCanvasState.prunedNodeIds.size > 0 && (
+              <button
+                type="button"
+                className="arch-btn"
+                onClick={handleRestorePruned}
+              >
+                {`Restore Hidden (${focusCanvasState.prunedNodeIds.size})`}
+              </button>
+            )}
+            <button
+              type="button"
+              className="arch-btn"
+              onClick={handleExitFocusCanvas}
+            >
+              Return to Full Map
+            </button>
+          </div>
+        </div>
       )}
 
       {focusedDomain && (

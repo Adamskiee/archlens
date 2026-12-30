@@ -23,7 +23,7 @@ function getEntitySignals(signals: RuntimeSignals): Array<{ key: string; label: 
 }
 
 function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
-  const { node, dimmed, diffStatus, impactRole, impactDepth, neighborRole, selected } = data;
+  const { node, dimmed, diffStatus, impactRole, impactDepth, neighborRole, selected, pinned } = data;
   const signalPills = getEntitySignals(node.signals);
   const fileLocation = node.file
     ? `${node.file}${node.line !== null ? `:${node.line}` : ''}`
@@ -59,6 +59,7 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
     impactTone ? `arch-entity--impact-${impactTone}` : '',
     neighborTone ? `arch-entity--neighbor-${neighborTone}` : '',
     selected ? 'arch-entity--selected' : '',
+    pinned ? 'arch-entity--pinned' : '',
     dimmed ? 'arch-node--dimmed' : '',
   ]
     .filter(Boolean)
@@ -75,6 +76,11 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
         )}
         {neighborLabel && (
           <span className={`arch-pill arch-pill--neighbor-${neighborTone}`}>{neighborLabel}</span>
+        )}
+        {pinned && (
+          <span className="arch-pill arch-pill--pinned" aria-label="pinned">
+            pinned
+          </span>
         )}
         {diffStatus && (
           <span className={`arch-pill arch-pill--diff-${diffStatus}`}>{diffStatus}</span>

@@ -167,6 +167,13 @@
     border-color: rgba(109, 40, 217, 0.48);
   }
 
+  .arch-badge--focus,
+  .arch-pill--pinned {
+    color: #0f766e;
+    background-color: rgba(13, 148, 136, 0.12);
+    border-color: rgba(13, 148, 136, 0.45);
+  }
+
   .arch-inspector-feedback {
     color: #166534;
   }
@@ -1781,6 +1788,29 @@ body,
   color: var(--text-primary);
 }
 
+.arch-banner--focus {
+  background-color: rgba(20, 184, 166, 0.12);
+  border-bottom: 1px solid rgba(20, 184, 166, 0.42);
+  color: var(--text-primary);
+}
+
+.arch-badge--focus {
+  background-color: rgba(20, 184, 166, 0.2);
+  color: #5eead4;
+  border: 1px solid rgba(20, 184, 166, 0.45);
+}
+
+.arch-pill--pinned {
+  background-color: rgba(20, 184, 166, 0.18);
+  color: #5eead4;
+  border: 1px solid rgba(20, 184, 166, 0.45);
+}
+
+.arch-entity--pinned {
+  border-color: rgba(20, 184, 166, 0.85) !important;
+  box-shadow: 0 0 0 1px rgba(20, 184, 166, 0.35);
+}
+
 .arch-banner-mode-group {
   display: flex;
   align-items: center;
@@ -1999,7 +2029,8 @@ body,
   .arch-entity--diff-modified,
   .arch-cluster--diff-modified,
   .arch-entity--diff-impacted,
-  .arch-cluster--diff-impacted {
+  .arch-cluster--diff-impacted,
+  .arch-entity--pinned {
     border-color: Highlight !important;
     outline: 2px solid Highlight;
   }
