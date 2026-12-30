@@ -97,6 +97,7 @@ export interface EntityNodeData extends Record<string, unknown> {
   neighborRole?: NeighborRole | null;
   selected?: boolean;
   pinned?: boolean;
+  isRecentlyModified?: boolean;
   fanIn?: number;
   fanOut?: number;
   symbolsExpanded?: boolean;
@@ -120,6 +121,7 @@ export interface VisualDecorationOptions {
   selectedNodeId?: string | null;
   selectedEdgeId?: string | null;
   pinnedNodeIds?: ReadonlySet<string> | null;
+  recentlyModifiedNodeIds?: ReadonlySet<string> | null;
   expandedNodeIds?: ReadonlySet<string>;
   activeMethod?: ActiveMethodSelection | null;
   onToggleNodeExpand?: (nodeId: string) => void;
@@ -356,6 +358,7 @@ export function applyVisualDecorations(
   const selectedNodeId = options?.selectedNodeId ?? null;
   const selectedEdgeId = options?.selectedEdgeId ?? null;
   const pinnedNodeIds = options?.pinnedNodeIds ?? null;
+  const recentlyModifiedNodeIds = options?.recentlyModifiedNodeIds ?? null;
   const expandedNodeIds = options?.expandedNodeIds ?? null;
   const activeMethod = options?.activeMethod ?? null;
   const onToggleNodeExpand = options?.onToggleNodeExpand;
@@ -469,6 +472,7 @@ export function applyVisualDecorations(
           neighborRole,
           selected: selectedNodeId === data.node.id,
           pinned: Boolean(pinnedNodeIds?.has(data.node.id)),
+          isRecentlyModified: Boolean(recentlyModifiedNodeIds?.has(data.node.id)),
           fanIn: degree?.fanIn ?? 0,
           fanOut: degree?.fanOut ?? 0,
           symbolsExpanded: expandedNodeIds ? expandedNodeIds.has(data.node.id) : data.symbolsExpanded,

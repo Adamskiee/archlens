@@ -1168,8 +1168,8 @@ pub async fn start_watch(app: AppHandle, state: State<'_, AppState>) -> Result<b
     let workspace = std::sync::Arc::clone(&state.workspace);
     let scan_lock = std::sync::Arc::clone(&state.scan_lock);
     let app_handle = app.clone();
-    let handle = start_watcher(project_root, workspace, scan_lock, move |summary| {
-        if let Err(err) = app_handle.emit(WATCH_UPDATED_EVENT, summary) {
+    let handle = start_watcher(project_root, workspace, scan_lock, move |payload| {
+        if let Err(err) = app_handle.emit(WATCH_UPDATED_EVENT, payload) {
             eprintln!("[watch] failed to emit workspace update: {err}");
         }
     })?;

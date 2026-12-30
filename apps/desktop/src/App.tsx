@@ -15,6 +15,7 @@ import {
   MENU_OPEN_RECENT_EVENT,
   openProject,
   pickProjectDirectory,
+  searchNodes,
   setRecentProjects as syncRecentProjectsMenu,
   startWatch,
   stopWatch,
@@ -29,6 +30,8 @@ import {
   type ProjectSummary,
   type ScanDiagnostic,
   type SearchNodeResult,
+  type WatchActivity,
+  type WatchUpdatePayload,
   type WorktreeInfo,
 } from './api/tauri';
 import { DiagnosticsDrawer } from './components/DiagnosticsDrawer';
@@ -36,6 +39,7 @@ import { EdgeFilterBar } from './components/EdgeFilterBar';
 import { RemovedFilesBar } from './components/RemovedFilesBar';
 import { SearchModal } from './components/SearchModal';
 import { SettingsModal } from './components/SettingsModal';
+import { WatchActivityStrip } from './components/WatchActivityStrip';
 import { WorktreeSwitcher } from './components/WorktreeSwitcher';
 import { Canvas, type FocusTarget, type ViewportAction, type ViewportActionType } from './graph/Canvas';
 import { collectEdgeKinds, type EdgeFilterState } from './graph/filters';
@@ -75,6 +79,12 @@ import {
   type ColorScheme,
   type ThemePalette,
 } from './utils/preferences';
+import {
+  getActivePulsingNodeIds,
+  pruneExpiredPulses,
+  recordPulsingNodes,
+  recordWatchActivity,
+} from './utils/watchActivity';
 
 const MAX_EXPAND_ALL_NODES = 250;
 
@@ -156,6 +166,15 @@ export function App() {
 
   const [watchEnabled, setWatchEnabled] = useState(false);
   const [watchBusy, setWatchBusy] = useState(false);
+  const [watchActivities, setWatchActivities] = useState<WatchActivity[]>([]);
+  const [pulsingNodes, setPulsingNodes] = useState<Record<string, number>>({});
+  const [watchNowMs, setWatchNowMs] = useState<number>(() => Date.now());
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState<boolean>(() => {
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    }
+    return false;
+  });
 
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
@@ -211,6 +230,7 @@ export function App() {
   const focusDepthRef = useRef(2);
   const focusCanvasStateRef = useRef<FocusCanvasState>(focusCanvasState);
   const selectedNodeIdRef = useRef<string | null>(null);
+  const graphViewRef = useRef<ClusteredGraphView | null>(null);
   const searchOpenRef = useRef(false);
   const settingsOpenRef = useRef(false);
   const diagnosticsOpenRef = useRef(false);
@@ -258,6 +278,42 @@ export function App() {
   useEffect(() => {
     selectedNodeIdRef.current = selectedNodeId;
   }, [selectedNodeId]);
+
+  useEffect(() => {
+    graphViewRef.current = graphView;
+  }, [graphView]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return;
+    }
+    const mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    setPrefersReducedMotion(mediaQuery.matches);
+    const handleChange = (event: MediaQueryListEvent) => {
+      setPrefersReducedMotion(event.matches);
+    };
+    mediaQuery.addEventListener('change', handleChange);
+    return () => mediaQuery.removeEventListener('change', handleChange);
+  }, []);
+
+  useEffect(() => {
+    const hasPulses = Object.keys(pulsingNodes).length > 0;
+    if (!watchEnabled && !hasPulses) {
+      return;
+    }
+    if (watchActivities.length === 0 && !hasPulses) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      setWatchNowMs(now);
+      setPulsingNodes((prev) => {
+        const next = pruneExpiredPulses(prev, now);
+        return Object.keys(next).length === Object.keys(prev).length ? prev : next;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [pulsingNodes, watchActivities.length, watchEnabled]);
 
   useEffect(() => {
     searchOpenRef.current = searchOpen;
@@ -579,6 +635,8 @@ export function App() {
     focusCanvasStateRef.current = resetFocus;
     setFocusCanvasState(resetFocus);
     setWatchEnabled(false);
+    setWatchActivities([]);
+    setPulsingNodes({});
     setDiagnosticsOpen(false);
     setDiagnostics([]);
     setDiagnosticsError(null);
@@ -839,6 +897,27 @@ export function App() {
   const handleSelectSearchResult = useCallback(
     (result: SearchNodeResult) => {
       focusAndSelectNode(result.id, result.parent_cluster_id);
+    },
+    [focusAndSelectNode],
+  );
+
+  const handleFocusWatchNode = useCallback(
+    (nodeId: string) => {
+      const visible = graphViewRef.current?.nodes.find((node) => node.id === nodeId);
+      if (visible) {
+        focusAndSelectNode(nodeId, visible.parent_cluster_id);
+        return;
+      }
+      void searchNodes(nodeId, 5)
+        .then((results) => {
+          const match = results.find((item) => item.id === nodeId);
+          if (match) {
+            focusAndSelectNode(match.id, match.parent_cluster_id);
+          }
+        })
+        .catch(() => {
+          // Ignore lookup failures if the node was subsequently removed.
+        });
     },
     [focusAndSelectNode],
   );
@@ -1213,9 +1292,15 @@ export function App() {
     let unlisten: (() => void) | null = null;
     let disposed = false;
 
-    void listen<ProjectSummary>(WATCH_UPDATED_EVENT, (event) => {
-      const summary = event.payload;
+    void listen<WatchUpdatePayload>(WATCH_UPDATED_EVENT, (event) => {
+      const { activity, ...summary } = event.payload;
       setProjectSummary(summary);
+      if (activity && activity.changes.length > 0) {
+        const now = Date.now();
+        setWatchNowMs(now);
+        setWatchActivities((prev) => recordWatchActivity(prev, activity));
+        setPulsingNodes((prev) => recordPulsingNodes(prev, activity, now));
+      }
       void loadGraphForClusters(expandedClustersRef.current);
       if (diffEnabledRef.current) {
         void fetchDiffOverlay();
@@ -1246,6 +1331,11 @@ export function App() {
     };
   }, [fetchDiffOverlay, fetchImpactHighlight, loadGraphForClusters]);
 
+  const recentlyModifiedNodeIds = useMemo(
+    () => getActivePulsingNodeIds(pulsingNodes, watchNowMs, prefersReducedMotion),
+    [prefersReducedMotion, pulsingNodes, watchNowMs],
+  );
+
   const layoutElements = useMemo(
     () =>
       applyVisualDecorations(baseLayoutElements, {
@@ -1262,6 +1352,7 @@ export function App() {
         onToggleNodeExpand: handleToggleNodeExpand,
         onSelectMethod: handleSelectMethod,
         pinnedNodeIds: focusCanvasState.pinnedNodeIds,
+        recentlyModifiedNodeIds,
       }),
     [
       activeMethod,
@@ -1277,6 +1368,7 @@ export function App() {
       handleToggleCluster,
       handleToggleNodeExpand,
       impactHighlight,
+      recentlyModifiedNodeIds,
       selectedEdgeId,
       selectedNodeId,
     ],
@@ -1663,6 +1755,13 @@ export function App() {
           removedFiles={diffOverlay.removed_files}
         />
       )}
+
+      <WatchActivityStrip
+        active={watchEnabled}
+        entries={watchActivities}
+        nowMs={watchNowMs}
+        onFocusNode={handleFocusWatchNode}
+      />
 
       {focusCanvasState.active && (
         <div className="arch-banner arch-banner--focus" role="status" aria-live="polite">
