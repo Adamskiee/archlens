@@ -414,4 +414,54 @@ describe('ClusterNode and EntityNode rendering', () => {
     expect(expandedHtml).toContain('arch-entity-symbol-btn--active');
     expect(expandedHtml).toContain('aria-pressed="true"');
   });
+
+  it('renders coupling degree badge on EntityNode only when fanIn or fanOut is non-zero', () => {
+    const baseNode = {
+      id: 'action:Pay',
+      label: 'Pay',
+      layer: 'action',
+      parent_cluster_id: 'domain:orders',
+      domain: 'Orders',
+      file: 'app/Actions/Pay.php',
+      line: 10,
+      signals: {
+        has_lifecycle_hook: false,
+        uses_transaction: false,
+        uses_row_lock: false,
+        uses_after_commit: false,
+        extensions: {},
+      },
+    };
+
+    const zeroHtml = renderToStaticMarkup(
+      <ReactFlowProvider>
+        <EntityNode
+          {...makeNodeProps('action:Pay', 'entity', {
+            node: baseNode,
+            dimmed: false,
+            fanIn: 0,
+            fanOut: 0,
+          } satisfies EntityNodeData)}
+        />
+      </ReactFlowProvider>,
+    );
+    expect(zeroHtml).not.toContain('arch-entity-coupling');
+
+    const coupledHtml = renderToStaticMarkup(
+      <ReactFlowProvider>
+        <EntityNode
+          {...makeNodeProps('action:Pay', 'entity', {
+            node: baseNode,
+            dimmed: false,
+            fanIn: 2,
+            fanOut: 5,
+          } satisfies EntityNodeData)}
+        />
+      </ReactFlowProvider>,
+    );
+    expect(coupledHtml).toContain('arch-entity-coupling');
+    expect(coupledHtml).toContain('↓2 ↑5');
+    expect(coupledHtml).toContain('aria-label="Incoming: 2, Outgoing: 5"');
+    expect(coupledHtml).toContain('title="Incoming: 2, Outgoing: 5"');
+  });
 });

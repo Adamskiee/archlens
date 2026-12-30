@@ -31,11 +31,13 @@ import {
   type WorktreeInfo,
 } from './api/tauri';
 import { DiagnosticsDrawer } from './components/DiagnosticsDrawer';
+import { EdgeFilterBar } from './components/EdgeFilterBar';
 import { RemovedFilesBar } from './components/RemovedFilesBar';
 import { SearchModal } from './components/SearchModal';
 import { SettingsModal } from './components/SettingsModal';
 import { WorktreeSwitcher } from './components/WorktreeSwitcher';
 import { Canvas, type FocusTarget, type ViewportAction, type ViewportActionType } from './graph/Canvas';
+import { collectEdgeKinds, type EdgeFilterState } from './graph/filters';
 import {
   canPruneNode,
   computeFocusWorkingSet,
@@ -58,11 +60,17 @@ import type { ActiveMethodSelection } from './graph/symbols';
 import { NodeInspector } from './inspector/NodeInspector';
 import { formatModShortcut } from './utils/platform';
 import {
+  loadColorScheme,
   loadEditorCommand,
   loadRecentProjects,
+  loadThemePalette,
   removeRecentProject,
+  saveColorScheme,
   saveEditorCommand,
   saveRecentProject,
+  saveThemePalette,
+  type ColorScheme,
+  type ThemePalette,
 } from './utils/preferences';
 
 const MAX_EXPAND_ALL_NODES = 250;
@@ -121,6 +129,8 @@ export function App() {
     edges: [],
   });
   const [filterQuery, setFilterQuery] = useState('');
+  const [hiddenEdgeKinds, setHiddenEdgeKinds] = useState<string[]>([]);
+  const [showInferredEdges, setShowInferredEdges] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -164,6 +174,18 @@ export function App() {
   const [recentMenuOpen, setRecentMenuOpen] = useState(false);
   const [worktrees, setWorktrees] = useState<WorktreeInfo[]>([]);
   const [editorCommand, setEditorCommand] = useState<string>(() => loadEditorCommand());
+  const [themePalette, setThemePalette] = useState<ThemePalette>(() => loadThemePalette());
+  const [colorScheme, setColorScheme] = useState<ColorScheme>(() => loadColorScheme());
+  const [resolvedColorScheme, setResolvedColorScheme] = useState<'light' | 'dark'>(() => {
+    const initial = loadColorScheme();
+    if (initial === 'light' || initial === 'dark') {
+      return initial;
+    }
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+    }
+    return 'dark';
+  });
 
   const expandedClustersRef = useRef<string[]>([]);
   const requestIdRef = useRef(0);
@@ -234,6 +256,30 @@ export function App() {
   useEffect(() => {
     settingsOpenRef.current = settingsOpen;
   }, [settingsOpen]);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = themePalette;
+  }, [themePalette]);
+
+  useEffect(() => {
+    const applyResolvedScheme = (isSystemLight: boolean) => {
+      const resolved: 'light' | 'dark' =
+        colorScheme === 'system' ? (isSystemLight ? 'light' : 'dark') : colorScheme;
+      setResolvedColorScheme(resolved);
+      document.documentElement.dataset.colorScheme = resolved;
+    };
+
+    if (colorScheme !== 'system' || typeof window === 'undefined' || !window.matchMedia) {
+      applyResolvedScheme(false);
+      return;
+    }
+
+    const mediaQuery = window.matchMedia('(prefers-color-scheme: light)');
+    applyResolvedScheme(mediaQuery.matches);
+    const handleChange = (event: MediaQueryListEvent) => applyResolvedScheme(event.matches);
+    mediaQuery.addEventListener('change', handleChange);
+    return () => mediaQuery.removeEventListener('change', handleChange);
+  }, [colorScheme]);
 
   useEffect(() => {
     diagnosticsOpenRef.current = diagnosticsOpen;
@@ -495,6 +541,8 @@ export function App() {
 
   const resetWorkspaceViewState = useCallback(() => {
     setFilterQuery('');
+    setHiddenEdgeKinds([]);
+    setShowInferredEdges(true);
     setSelectedNodeId(null);
     setSelectedEdgeId(null);
     setExpandedNodes([]);
@@ -630,6 +678,16 @@ export function App() {
   const handleEditorCommandChange = useCallback((nextCommand: string) => {
     const saved = saveEditorCommand(nextCommand);
     setEditorCommand(saved);
+  }, []);
+
+  const handleThemePaletteChange = useCallback((nextPalette: ThemePalette) => {
+    const saved = saveThemePalette(nextPalette);
+    setThemePalette(saved);
+  }, []);
+
+  const handleColorSchemeChange = useCallback((nextScheme: ColorScheme) => {
+    const saved = saveColorScheme(nextScheme);
+    setColorScheme(saved);
   }, []);
 
   const handleRefresh = useCallback(() => {
@@ -1068,6 +1126,34 @@ export function App() {
     [focusCanvasState, graphView],
   );
 
+  const availableEdgeKinds = useMemo(
+    () => (displayedGraphView ? collectEdgeKinds(displayedGraphView.edges) : []),
+    [displayedGraphView],
+  );
+  const hiddenEdgeKindSet = useMemo(() => new Set(hiddenEdgeKinds), [hiddenEdgeKinds]);
+  const edgeFilter = useMemo<EdgeFilterState>(
+    () => ({
+      hiddenEdgeKinds: hiddenEdgeKindSet,
+      showInferred: showInferredEdges,
+    }),
+    [hiddenEdgeKindSet, showInferredEdges],
+  );
+
+  const handleToggleEdgeKind = useCallback((kind: string) => {
+    setHiddenEdgeKinds((prev) =>
+      prev.includes(kind) ? prev.filter((item) => item !== kind) : [...prev, kind],
+    );
+  }, []);
+
+  const handleToggleInferredEdges = useCallback(() => {
+    setShowInferredEdges((prev) => !prev);
+  }, []);
+
+  const handleResetEdgeFilters = useCallback(() => {
+    setHiddenEdgeKinds([]);
+    setShowInferredEdges(true);
+  }, []);
+
   useEffect(() => {
     if (!displayedGraphView) {
       setBaseLayoutElements({ nodes: [], edges: [] });
@@ -1134,6 +1220,7 @@ export function App() {
         onToggleCluster: handleToggleCluster,
         onFocusCluster: handleFocusCluster,
         filterQuery,
+        edgeFilter,
         diffOverlay: diffEnabled ? diffOverlay : null,
         impactHighlight,
         selectedNodeId,
@@ -1149,6 +1236,7 @@ export function App() {
       baseLayoutElements,
       diffEnabled,
       diffOverlay,
+      edgeFilter,
       expandedNodeIdSet,
       filterQuery,
       focusCanvasState.pinnedNodeIds,
@@ -1574,6 +1662,17 @@ export function App() {
         </div>
       )}
 
+      {hasClusters && availableEdgeKinds.length > 0 && (
+        <EdgeFilterBar
+          kinds={availableEdgeKinds}
+          hiddenKinds={hiddenEdgeKindSet}
+          showInferred={showInferredEdges}
+          onToggleKind={handleToggleEdgeKind}
+          onToggleInferred={handleToggleInferredEdges}
+          onReset={handleResetEdgeFilters}
+        />
+      )}
+
       <main className="arch-main">
         {loading && (
           <div className="arch-loading-pill" role="status" aria-live="polite">
@@ -1645,6 +1744,7 @@ export function App() {
             <Canvas
               nodes={layoutElements.nodes}
               edges={layoutElements.edges}
+              colorMode={resolvedColorScheme}
               focusTarget={focusTarget}
               viewportAction={viewportAction}
               onSelectEntity={handleSelectEntity}
@@ -1700,6 +1800,10 @@ export function App() {
         open={settingsOpen}
         editorCommand={editorCommand}
         onEditorCommandChange={handleEditorCommandChange}
+        themePalette={themePalette}
+        onThemePaletteChange={handleThemePaletteChange}
+        colorScheme={colorScheme}
+        onColorSchemeChange={handleColorSchemeChange}
         onClose={() => setSettingsOpen(false)}
         triggerRef={settingsTriggerRef}
       />

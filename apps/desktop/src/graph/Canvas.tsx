@@ -40,6 +40,7 @@ export interface ViewportAction {
 export interface CanvasProps {
   nodes: Node[];
   edges: Edge[];
+  colorMode?: 'light' | 'dark';
   focusTarget?: FocusTarget | null;
   viewportAction?: ViewportAction | null;
   onSelectEntity?: (nodeId: string | null) => void;
@@ -93,6 +94,7 @@ function useMediaQuery(query: string): boolean {
 function CanvasInner({
   nodes,
   edges,
+  colorMode: colorModeProp,
   focusTarget,
   viewportAction,
   onSelectEntity,
@@ -101,7 +103,8 @@ function CanvasInner({
   const { fitView, setCenter, getZoom, zoomIn, zoomOut } = useReactFlow();
   const prefersLight = useMediaQuery('(prefers-color-scheme: light)');
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
-  const colorMode = prefersLight ? 'light' : 'dark';
+  const colorMode = colorModeProp ?? (prefersLight ? 'light' : 'dark');
+  const isLight = colorMode === 'light';
   const [hoveredEdge, setHoveredEdge] = useState<EdgeTooltipState | null>(null);
   const pendingFocusRef = useRef<FocusTarget | null>(null);
   const nodesRef = useRef(nodes);
@@ -238,17 +241,17 @@ function CanvasInner({
           variant={BackgroundVariant.Dots}
           gap={20}
           size={1}
-          color={prefersLight ? '#cbd5e1' : '#272c38'}
+          color="var(--border-subtle)"
         />
         <Controls showInteractive={false} />
         <MiniMap
           pannable
           zoomable
           nodeColor={(node) =>
-            node.type === 'cluster' ? (prefersLight ? '#94a3b8' : '#334155') : '#4f46e5'
+            node.type === 'cluster' ? 'var(--border-strong)' : 'var(--accent-primary)'
           }
           maskColor={
-            prefersLight ? 'rgba(248, 250, 252, 0.72)' : 'rgba(11, 14, 20, 0.72)'
+            isLight ? 'rgba(242, 249, 249, 0.72)' : 'rgba(8, 17, 19, 0.72)'
           }
         />
       </ReactFlow>
@@ -276,6 +279,7 @@ function CanvasInner({
 export function Canvas({
   nodes,
   edges,
+  colorMode,
   focusTarget,
   viewportAction,
   onSelectEntity,
@@ -287,6 +291,7 @@ export function Canvas({
         <CanvasInner
           nodes={nodes}
           edges={edges}
+          colorMode={colorMode}
           focusTarget={focusTarget}
           viewportAction={viewportAction}
           onSelectEntity={onSelectEntity}

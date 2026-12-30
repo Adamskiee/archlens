@@ -1,10 +1,15 @@
 import { useEffect, useRef, type RefObject } from 'react';
+import type { ColorScheme, ThemePalette } from '../utils/preferences';
 import { EDITOR_OPTIONS } from '../utils/shell';
 
 export interface SettingsModalProps {
   open: boolean;
   editorCommand: string;
   onEditorCommandChange: (command: string) => void;
+  themePalette: ThemePalette;
+  onThemePaletteChange: (palette: ThemePalette) => void;
+  colorScheme: ColorScheme;
+  onColorSchemeChange: (scheme: ColorScheme) => void;
   onClose: () => void;
   triggerRef?: RefObject<HTMLElement | null>;
 }
@@ -12,11 +17,15 @@ export interface SettingsModalProps {
 const FOCUSABLE_SELECTOR =
   'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
 
-/** Accessible modal dialog for desktop preferences such as the external editor command. */
+/** Accessible modal dialog for desktop preferences such as theme and external editor command. */
 export function SettingsModal({
   open,
   editorCommand,
   onEditorCommandChange,
+  themePalette,
+  onThemePaletteChange,
+  colorScheme,
+  onColorSchemeChange,
   onClose,
   triggerRef,
 }: SettingsModalProps) {
@@ -104,6 +113,44 @@ export function SettingsModal({
         </div>
 
         <div className="arch-settings-body">
+          <div className="arch-editor-row">
+            <label className="arch-editor-label" htmlFor="arch-settings-theme-select">
+              Theme
+            </label>
+            <select
+              id="arch-settings-theme-select"
+              className="arch-editor-select"
+              value={themePalette}
+              onChange={(event) => {
+                const next = event.target.value === 'neutral' ? 'neutral' : 'aqua';
+                onThemePaletteChange(next);
+              }}
+            >
+              <option value="aqua">2027 Aqua Splash</option>
+              <option value="neutral">Neutral / High Contrast</option>
+            </select>
+          </div>
+
+          <div className="arch-editor-row">
+            <label className="arch-editor-label" htmlFor="arch-settings-color-scheme-select">
+              Appearance
+            </label>
+            <select
+              id="arch-settings-color-scheme-select"
+              className="arch-editor-select"
+              value={colorScheme}
+              onChange={(event) => {
+                const raw = event.target.value;
+                const next: ColorScheme = raw === 'dark' || raw === 'light' ? raw : 'system';
+                onColorSchemeChange(next);
+              }}
+            >
+              <option value="system">System</option>
+              <option value="dark">Dark</option>
+              <option value="light">Light</option>
+            </select>
+          </div>
+
           <div className="arch-editor-row">
             <label className="arch-editor-label" htmlFor="arch-settings-editor-select">
               Editor
