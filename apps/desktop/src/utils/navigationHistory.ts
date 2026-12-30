@@ -68,6 +68,30 @@ export function buildNavigationKey(
   ].join('|');
 }
 
+/** Formats a breadcrumb label reflecting the active focus anchor, selected node, and pin/prune counts. */
+export function formatNavigationLabel(
+  selectedLabel: string | null,
+  anchorLabel: string | null,
+  selectedNodeId: string | null,
+  focus: SerializableFocusSnapshot,
+): string {
+  if (!focus.active) {
+    return selectedLabel ?? 'Full Map';
+  }
+  let label = `Focus: ${anchorLabel ?? 'Canvas'}`;
+  if (selectedNodeId !== null && selectedNodeId !== focus.anchorNodeId && selectedLabel !== null) {
+    label = `${label} → ${selectedLabel}`;
+  }
+  const extras: string[] = [];
+  if (focus.pinnedNodeIds.length > 0) {
+    extras.push(`+${focus.pinnedNodeIds.length} pinned`);
+  }
+  if (focus.prunedNodeIds.length > 0) {
+    extras.push(`-${focus.prunedNodeIds.length} pruned`);
+  }
+  return extras.length > 0 ? `${label} (${extras.join(', ')})` : label;
+}
+
 /** Creates a new navigation history stack, optionally seeded with an initial entry. */
 export function createHistory(initial?: NavigationHistoryEntry): NavigationHistoryState {
   if (!initial) {

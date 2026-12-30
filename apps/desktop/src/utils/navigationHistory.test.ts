@@ -7,6 +7,7 @@ import {
   canGoForward,
   createHistory,
   deserializeFocusState,
+  formatNavigationLabel,
   goBack,
   goForward,
   jumpToHistory,
@@ -153,5 +154,46 @@ describe('navigationHistory', () => {
     expect(restored.anchorNodeId).toBe('svc:orders');
     expect(Array.from(restored.pinnedNodeIds).sort()).toEqual(['a', 'z']);
     expect(Array.from(restored.prunedNodeIds).sort()).toEqual(['b', 'y']);
+  });
+
+  it('formats breadcrumb labels using selection, focus anchor, and pin/prune counts', () => {
+    const inactive: SerializableFocusSnapshot = {
+      active: false,
+      anchorNodeId: null,
+      pinnedNodeIds: [],
+      prunedNodeIds: [],
+    };
+    expect(formatNavigationLabel(null, null, null, inactive)).toBe('Full Map');
+    expect(formatNavigationLabel('VotePollRequest', null, 'req:vote', inactive)).toBe(
+      'VotePollRequest',
+    );
+
+    const focusedAnchor: SerializableFocusSnapshot = {
+      active: true,
+      anchorNodeId: 'req:vote',
+      pinnedNodeIds: [],
+      prunedNodeIds: [],
+    };
+    expect(formatNavigationLabel('VotePollRequest', 'VotePollRequest', 'req:vote', focusedAnchor)).toBe(
+      'Focus: VotePollRequest',
+    );
+
+    expect(formatNavigationLabel('PollController', 'VotePollRequest', 'ctrl:poll', focusedAnchor)).toBe(
+      'Focus: VotePollRequest → PollController',
+    );
+
+    const pinnedAndPruned: SerializableFocusSnapshot = {
+      active: true,
+      anchorNodeId: 'req:vote',
+      pinnedNodeIds: ['model:poll'],
+      prunedNodeIds: ['svc:old', 'svc:other'],
+    };
+    expect(
+      formatNavigationLabel('VotePollRequest', 'VotePollRequest', 'req:vote', pinnedAndPruned),
+    ).toBe('Focus: VotePollRequest (+1 pinned, -2 pruned)');
+
+    expect(
+      formatNavigationLabel('PollController', 'VotePollRequest', 'ctrl:poll', pinnedAndPruned),
+    ).toBe('Focus: VotePollRequest → PollController (+1 pinned, -2 pruned)');
   });
 });

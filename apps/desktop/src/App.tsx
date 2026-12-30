@@ -73,6 +73,7 @@ import {
   canGoForward,
   createHistory,
   deserializeFocusState,
+  formatNavigationLabel,
   goBack,
   goForward,
   jumpToHistory,
@@ -178,9 +179,12 @@ function buildHistoryEntry(
 ): NavigationHistoryEntry {
   const focus = serializeFocusState(focusState);
   const key = buildNavigationKey(selectedNodeId, focus);
-  const label = focus.active
-    ? `Focus: ${resolveGraphItemLabel(focus.anchorNodeId, graphView) ?? 'Canvas'}`
-    : (resolveGraphItemLabel(selectedNodeId, graphView) ?? 'Full Map');
+  const label = formatNavigationLabel(
+    resolveGraphItemLabel(selectedNodeId, graphView),
+    resolveGraphItemLabel(focus.anchorNodeId, graphView),
+    selectedNodeId,
+    focus,
+  );
   return { key, label, selectedNodeId, focus };
 }
 
