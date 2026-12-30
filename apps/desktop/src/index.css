@@ -2488,3 +2488,144 @@ body,
   outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
+
+/* Live Watch Activity Strip & Recently Modified Pulse (#88) */
+@keyframes arch-entity-watch-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.55), var(--shadow-soft);
+    border-color: rgba(56, 189, 248, 0.85);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(56, 189, 248, 0), var(--shadow-soft);
+    border-color: rgba(56, 189, 248, 0.55);
+  }
+}
+
+.arch-entity--recently-modified {
+  border-color: rgba(56, 189, 248, 0.85);
+  animation: arch-entity-watch-pulse 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arch-entity--recently-modified {
+    animation: none;
+    border-color: rgba(56, 189, 248, 0.85);
+    box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.35), var(--shadow-soft);
+  }
+}
+
+.arch-watch-strip {
+  display: flex;
+  flex-direction: column;
+  padding: 5px 14px;
+  background-color: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+  gap: 4px;
+}
+
+.arch-watch-strip-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.arch-watch-strip-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background-color: #34d399;
+  flex-shrink: 0;
+}
+
+.arch-watch-strip-badge {
+  font-size: 0.77rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #34d399;
+  flex-shrink: 0;
+}
+
+.arch-watch-strip-summary {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.846rem;
+  color: var(--text-secondary);
+}
+
+.arch-watch-strip-summary--btn {
+  appearance: none;
+  padding: 0;
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.arch-watch-strip-summary--btn:hover {
+  color: var(--text-primary);
+  text-decoration: underline;
+}
+
+.arch-watch-strip-summary--btn:focus-visible,
+.arch-watch-strip-toggle:focus-visible,
+.arch-watch-strip-item-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.arch-watch-strip-toggle {
+  appearance: none;
+  padding: 2px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-size: 0.77rem;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.arch-watch-strip-toggle:hover {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.arch-watch-strip-list {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0 2px 15px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 160px;
+  overflow-y: auto;
+}
+
+.arch-watch-strip-item-btn {
+  appearance: none;
+  padding: 1px 0;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.846rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.arch-watch-strip-item-btn:hover {
+  color: var(--text-primary);
+  text-decoration: underline;
+}
+
+.arch-watch-strip-item-text {
+  font-size: 0.846rem;
+  color: var(--text-muted);
+}

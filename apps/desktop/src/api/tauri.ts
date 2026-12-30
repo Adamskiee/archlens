@@ -93,6 +93,25 @@ export interface ProjectSummary {
   warning_count: number;
 }
 
+export type WatchNodeChangeKind = 'added' | 'modified' | 'removed';
+
+export interface WatchNodeChange {
+  id: string;
+  label: string;
+  change: WatchNodeChangeKind;
+}
+
+export interface WatchActivity {
+  timestamp_ms: number;
+  changes: WatchNodeChange[];
+  impacted_count: number;
+  impacted_node_ids: string[];
+}
+
+export interface WatchUpdatePayload extends ProjectSummary {
+  activity?: WatchActivity | null;
+}
+
 export interface GraphEdge {
   from: string;
   to: string;
