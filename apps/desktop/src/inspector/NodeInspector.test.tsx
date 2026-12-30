@@ -749,5 +749,59 @@ describe('NodeInspector', () => {
       (guardBtn!.props.onClick as () => void)();
       expect(onSelectMethod).toHaveBeenCalledWith('action:CreateOrder', 'guardStock');
     });
+
+    it('invokes onTraceFlow with node id, label, and depth when Trace Downstream Flow is clicked', async () => {
+      const onTraceFlow = vi.fn();
+      const stateValues: unknown[] = [];
+      const refValues: Array<{ current: unknown }> = [];
+      let stateCursor = 0;
+      let refCursor = 0;
+
+      vi.doMock('react', async () => {
+        const actual = await vi.importActual<typeof import('react')>('react');
+        return {
+          ...actual,
+          useRef: <T,>(initial: T) => {
+            const index = refCursor++;
+            if (!(index in refValues)) {
+              refValues[index] = { current: initial };
+            }
+            return refValues[index] as { current: T };
+          },
+          useState: <T,>(initial: T) => {
+            const index = stateCursor++;
+            if (!(index in stateValues)) {
+              stateValues[index] = initial;
+            }
+            const setState = (next: T) => {
+              stateValues[index] = next;
+            };
+            return [stateValues[index] as T, setState] as const;
+          },
+          useEffect: () => {},
+        };
+      });
+
+      const { NodeInspector: HookedInspector } = await import('./NodeInspector');
+      const tree = HookedInspector({
+        details: sampleDetails,
+        loading: false,
+        error: null,
+        diffStatus: null,
+        impactDepth: 4,
+        onTraceFlow,
+        onClose: vi.fn(),
+        onSelectNeighbor: vi.fn(),
+        onCopyContext: vi.fn().mockResolvedValue(undefined),
+      });
+
+      const traceBtn = findElement(
+        tree,
+        (el) => el.type === 'button' && el.props.children === 'Trace Downstream Flow',
+      );
+      expect(traceBtn).not.toBeNull();
+      (traceBtn!.props.onClick as () => void)();
+      expect(onTraceFlow).toHaveBeenCalledWith('action:CreateOrder', 'CreateOrder', 4);
+    });
   });
 });

@@ -3,6 +3,7 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import {
+  findPaths,
   getClusteredGraph,
   getContextMarkdown,
   getDiagnostics,
@@ -21,6 +22,7 @@ import {
   startWatch,
   stopWatch,
   switchWorktree,
+  traceDownstreamFlow,
   WATCH_UPDATED_EVENT,
   type ClusteredGraphView,
   type ClusterSummary,
@@ -53,6 +55,7 @@ import {
   computeFocusWorkingSet,
   computeHiddenNeighborsByNode,
   createEmptyFocusState,
+  enterFocusWithNodes,
   exitFocusCanvas,
   filterViewByDiffIsolation,
   pruneNode,
@@ -229,6 +232,13 @@ export function App() {
   const [impactHighlight, setImpactHighlight] = useState<ImpactHighlightMap | null>(null);
   const [impactDepth, setImpactDepth] = useState(3);
   const [impactLoading, setImpactLoading] = useState(false);
+
+  const [flowLoading, setFlowLoading] = useState(false);
+  const [flowBanner, setFlowBanner] = useState<{
+    kind: 'trace' | 'path' | 'empty';
+    message: string;
+    truncated?: boolean;
+  } | null>(null);
 
   const [focusedDomain, setFocusedDomain] = useState<string | null>(null);
   const [focusDepth, setFocusDepth] = useState(2);
@@ -676,7 +686,82 @@ export function App() {
     const next = exitFocusCanvas(focusCanvasStateRef.current);
     focusCanvasStateRef.current = next;
     setFocusCanvasState(next);
+    setFlowBanner(null);
   }, []);
+
+  const openChainInFocusCanvas = useCallback(
+    async (anchorId: string, nodeIds: string[], clusterIds: string[]) => {
+      const merged = Array.from(new Set([...expandedClustersRef.current, ...clusterIds])).sort();
+      const needsReload = merged.length !== expandedClustersRef.current.length;
+      if (needsReload) {
+        await loadGraphForClusters(merged);
+      }
+      const next = enterFocusWithNodes(anchorId, nodeIds);
+      focusCanvasStateRef.current = next;
+      setFocusCanvasState(next);
+      setSelectedNodeId(anchorId);
+      setFocusTarget({ nodeId: anchorId, nonce: ++focusNonceRef.current });
+    },
+    [loadGraphForClusters],
+  );
+
+  const handleTraceDownstreamFlow = useCallback(
+    async (nodeId: string, label: string, depth: number) => {
+      setFlowLoading(true);
+      setError(null);
+      try {
+        const response = await traceDownstreamFlow(nodeId, depth);
+        if (response.node_ids.length === 0) {
+          setFlowBanner({
+            kind: 'empty',
+            message: `No downstream flow found from ${label}.`,
+          });
+          return;
+        }
+        await openChainInFocusCanvas(nodeId, response.node_ids, response.cluster_ids);
+        setFlowBanner({
+          kind: 'trace',
+          message: `Downstream flow from ${label}: ${response.node_ids.length} ${response.node_ids.length === 1 ? 'node' : 'nodes'} (≤ ${response.max_depth} ${response.max_depth === 1 ? 'hop' : 'hops'})`,
+          truncated: response.truncated,
+        });
+      } catch (err) {
+        setError(formatError(err));
+      } finally {
+        setFlowLoading(false);
+      }
+    },
+    [openChainInFocusCanvas],
+  );
+
+  const handleFindPathBetweenSelected = useCallback(async () => {
+    const selected = Array.from(multiSelectedNodeIdsRef.current);
+    if (selected.length !== 2) {
+      return;
+    }
+    const [fromId, toId] = selected;
+    setFlowLoading(true);
+    setError(null);
+    try {
+      const response = await findPaths(fromId, toId, Math.max(impactDepthRef.current, 6));
+      if (response.paths.length === 0 || response.node_ids.length === 0) {
+        setFlowBanner({
+          kind: 'empty',
+          message: `No directed path found from ${fromId} to ${toId}.`,
+        });
+        return;
+      }
+      await openChainInFocusCanvas(fromId, response.node_ids, response.cluster_ids);
+      setFlowBanner({
+        kind: 'path',
+        message: `Found ${response.paths.length} ${response.paths.length === 1 ? 'path' : 'paths'} from ${fromId} to ${toId} (${response.node_ids.length} nodes)`,
+        truncated: response.truncated,
+      });
+    } catch (err) {
+      setError(formatError(err));
+    } finally {
+      setFlowLoading(false);
+    }
+  }, [openChainInFocusCanvas]);
 
   const handleTogglePinSelected = useCallback(() => {
     const nodeId = selectedNodeIdRef.current;
@@ -2082,7 +2167,40 @@ export function App() {
           >
             {isSelectedPinned ? 'Unpin' : 'Pin'}
           </button>
-          {focusCanvasState.active && (
+          {flowBanner && (
+        <div
+          className={
+            flowBanner.kind === 'empty'
+              ? 'arch-banner arch-banner--mode'
+              : 'arch-banner arch-banner--focus'
+          }
+          role="status"
+          aria-live="polite"
+        >
+          <div className="arch-banner-mode-group">
+            <span className="arch-badge arch-badge--focus">
+              {flowBanner.kind === 'trace'
+                ? 'Flow Trace'
+                : flowBanner.kind === 'path'
+                  ? 'Path Finder'
+                  : 'No Path'}
+            </span>
+            <span className="arch-banner-text">
+              {flowBanner.message}
+              {flowBanner.truncated ? ' (capped)' : ''}
+            </span>
+          </div>
+          <button
+            type="button"
+            className="arch-btn"
+            onClick={() => setFlowBanner(null)}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {focusCanvasState.active && (
             <button
               type="button"
               className="arch-btn"
@@ -2099,6 +2217,17 @@ export function App() {
               }
             >
               Prune
+            </button>
+          )}
+          {multiSelectedNodeIds.size === 2 && (
+            <button
+              type="button"
+              className="arch-btn arch-btn--active"
+              onClick={() => void handleFindPathBetweenSelected()}
+              disabled={flowLoading}
+              title="Find shortest and simple directed paths between the two selected nodes"
+            >
+              {flowLoading ? 'Finding…' : 'Find Path'}
             </button>
           )}
           {!focusCanvasState.active && multiSelectedNodeIds.size > 1 && (
@@ -2192,6 +2321,39 @@ export function App() {
         nowMs={watchNowMs}
         onFocusNode={handleFocusWatchNode}
       />
+
+      {flowBanner && (
+        <div
+          className={
+            flowBanner.kind === 'empty'
+              ? 'arch-banner arch-banner--mode'
+              : 'arch-banner arch-banner--focus'
+          }
+          role="status"
+          aria-live="polite"
+        >
+          <div className="arch-banner-mode-group">
+            <span className="arch-badge arch-badge--focus">
+              {flowBanner.kind === 'trace'
+                ? 'Flow Trace'
+                : flowBanner.kind === 'path'
+                  ? 'Path Finder'
+                  : 'No Path'}
+            </span>
+            <span className="arch-banner-text">
+              {flowBanner.message}
+              {flowBanner.truncated ? ' (capped)' : ''}
+            </span>
+          </div>
+          <button
+            type="button"
+            className="arch-btn"
+            onClick={() => setFlowBanner(null)}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {focusCanvasState.active && (
         <div className="arch-banner arch-banner--focus" role="status" aria-live="polite">
@@ -2437,6 +2599,8 @@ export function App() {
             onImpactDepthChange={handleImpactDepthChange}
             onTriggerImpact={(nodeId, label, depth) => void fetchImpactHighlight(nodeId, label, depth)}
             onClearImpact={handleClearImpact}
+            flowLoading={flowLoading}
+            onTraceFlow={(nodeId, label, depth) => void handleTraceDownstreamFlow(nodeId, label, depth)}
             onClose={() => handleSelectEntity(null)}
             onSelectNeighbor={handleSelectNeighbor}
             onCopyContext={handleCopyContext}
