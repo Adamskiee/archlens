@@ -167,6 +167,16 @@ export function App() {
   const [editorCommand, setEditorCommand] = useState<string>(() => loadEditorCommand());
   const [themePalette, setThemePalette] = useState<ThemePalette>(() => loadThemePalette());
   const [colorScheme, setColorScheme] = useState<ColorScheme>(() => loadColorScheme());
+  const [resolvedColorScheme, setResolvedColorScheme] = useState<'light' | 'dark'>(() => {
+    const initial = loadColorScheme();
+    if (initial === 'light' || initial === 'dark') {
+      return initial;
+    }
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+    }
+    return 'dark';
+  });
 
   const expandedClustersRef = useRef<string[]>([]);
   const requestIdRef = useRef(0);
@@ -243,8 +253,9 @@ export function App() {
 
   useEffect(() => {
     const applyResolvedScheme = (isSystemLight: boolean) => {
-      const resolved =
+      const resolved: 'light' | 'dark' =
         colorScheme === 'system' ? (isSystemLight ? 'light' : 'dark') : colorScheme;
+      setResolvedColorScheme(resolved);
       document.documentElement.dataset.colorScheme = resolved;
     };
 
@@ -1617,6 +1628,7 @@ export function App() {
             <Canvas
               nodes={layoutElements.nodes}
               edges={layoutElements.edges}
+              colorMode={resolvedColorScheme}
               focusTarget={focusTarget}
               viewportAction={viewportAction}
               onSelectEntity={handleSelectEntity}

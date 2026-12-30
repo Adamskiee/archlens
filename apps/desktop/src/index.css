@@ -486,10 +486,12 @@ body,
   opacity: 0.72;
 }
 
-.arch-canvas {
+.arch-canvas,
+.arch-canvas .react-flow {
   flex: 1;
   min-width: 0;
   height: 100%;
+  background-color: var(--bg-app);
 }
 
 .arch-loading-pill {
@@ -608,28 +610,12 @@ body,
   box-shadow: var(--shadow-soft);
 }
 
-.arch-cluster--collapsed.arch-cluster--kind-domain {
-  border-left: 3px solid var(--accent-domain);
-}
-
-.arch-cluster--collapsed.arch-cluster--kind-layer {
-  border-left: 3px solid var(--accent-layer);
-}
-
 .arch-cluster--expanded {
   display: flex;
   flex-direction: column;
   background-color: var(--bg-cluster-expanded);
   border: 1px dashed var(--border-strong);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.02);
-}
-
-.arch-cluster--expanded.arch-cluster--kind-domain {
-  border-color: rgba(56, 189, 248, 0.45);
-}
-
-.arch-cluster--expanded.arch-cluster--kind-layer {
-  border-color: rgba(167, 139, 250, 0.45);
 }
 
 .arch-cluster--expanded .arch-cluster-header {
