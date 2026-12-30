@@ -21,8 +21,8 @@ pub use git_diff::{
     collect_git_changed_files, collect_git_changed_files_with_mode,
     compute_git_diff_overlay_for_repo, compute_git_diff_overlay_for_repo_with_mode,
     normalize_posix_rel_path, parse_git_name_status_z, resolve_default_base_ref,
-    resolve_merge_base, validate_git_ref, DiffMode, FileChangeStatus, GitDiffError,
-    GitDiffOverlay, GitDiffOverlaySummary,
+    resolve_merge_base, validate_git_ref, DiffMode, FileChangeStatus, GitDiffError, GitDiffOverlay,
+    GitDiffOverlaySummary,
 };
 pub mod store;
 pub use store::{default_cache_path, GraphStore, IncrementalUpdate, StoreError};

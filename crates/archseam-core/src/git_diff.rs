@@ -703,10 +703,18 @@ mod tests {
         fs::write(repo.join("src/untracked.rs"), "pub fn new_file() {}\n").unwrap();
 
         let mut graph = ArchGraph::new();
-        graph.add_node(make_node("mod:base_only", Layer::Service, "src/base_only.rs"));
+        graph.add_node(make_node(
+            "mod:base_only",
+            Layer::Service,
+            "src/base_only.rs",
+        ));
         graph.add_node(make_node("mod:feature", Layer::Action, "src/feature.rs"));
         graph.add_node(make_node("mod:shared", Layer::Model, "src/shared.rs"));
-        graph.add_node(make_node("mod:untracked", Layer::Service, "src/untracked.rs"));
+        graph.add_node(make_node(
+            "mod:untracked",
+            Layer::Service,
+            "src/untracked.rs",
+        ));
 
         // Direct diff includes the unrelated commit on `main`.
         let direct = collect_git_changed_files(repo, "main").expect("direct diff");
