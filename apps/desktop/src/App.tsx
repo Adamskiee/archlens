@@ -54,13 +54,16 @@ import type { ActiveMethodSelection } from './graph/symbols';
 import { NodeInspector } from './inspector/NodeInspector';
 import { formatModShortcut } from './utils/platform';
 import {
+  loadColorScheme,
   loadEditorCommand,
   loadRecentProjects,
   loadThemePalette,
   removeRecentProject,
+  saveColorScheme,
   saveEditorCommand,
   saveRecentProject,
   saveThemePalette,
+  type ColorScheme,
   type ThemePalette,
 } from './utils/preferences';
 
@@ -163,6 +166,7 @@ export function App() {
   const [recentMenuOpen, setRecentMenuOpen] = useState(false);
   const [editorCommand, setEditorCommand] = useState<string>(() => loadEditorCommand());
   const [themePalette, setThemePalette] = useState<ThemePalette>(() => loadThemePalette());
+  const [colorScheme, setColorScheme] = useState<ColorScheme>(() => loadColorScheme());
 
   const expandedClustersRef = useRef<string[]>([]);
   const requestIdRef = useRef(0);
@@ -236,6 +240,25 @@ export function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = themePalette;
   }, [themePalette]);
+
+  useEffect(() => {
+    const applyResolvedScheme = (isSystemLight: boolean) => {
+      const resolved =
+        colorScheme === 'system' ? (isSystemLight ? 'light' : 'dark') : colorScheme;
+      document.documentElement.dataset.colorScheme = resolved;
+    };
+
+    if (colorScheme !== 'system' || typeof window === 'undefined' || !window.matchMedia) {
+      applyResolvedScheme(false);
+      return;
+    }
+
+    const mediaQuery = window.matchMedia('(prefers-color-scheme: light)');
+    applyResolvedScheme(mediaQuery.matches);
+    const handleChange = (event: MediaQueryListEvent) => applyResolvedScheme(event.matches);
+    mediaQuery.addEventListener('change', handleChange);
+    return () => mediaQuery.removeEventListener('change', handleChange);
+  }, [colorScheme]);
 
   useEffect(() => {
     diagnosticsOpenRef.current = diagnosticsOpen;
@@ -579,6 +602,11 @@ export function App() {
   const handleThemePaletteChange = useCallback((nextPalette: ThemePalette) => {
     const saved = saveThemePalette(nextPalette);
     setThemePalette(saved);
+  }, []);
+
+  const handleColorSchemeChange = useCallback((nextScheme: ColorScheme) => {
+    const saved = saveColorScheme(nextScheme);
+    setColorScheme(saved);
   }, []);
 
   const handleRefresh = useCallback(() => {
@@ -1646,6 +1674,8 @@ export function App() {
         onEditorCommandChange={handleEditorCommandChange}
         themePalette={themePalette}
         onThemePaletteChange={handleThemePaletteChange}
+        colorScheme={colorScheme}
+        onColorSchemeChange={handleColorSchemeChange}
         onClose={() => setSettingsOpen(false)}
         triggerRef={settingsTriggerRef}
       />

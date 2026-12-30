@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   MAX_RECENT_PROJECTS,
+  loadColorScheme,
   loadEditorCommand,
   loadRecentProjects,
   loadThemePalette,
   removeRecentProject,
+  saveColorScheme,
   saveEditorCommand,
   saveRecentProject,
   saveThemePalette,
@@ -62,5 +64,22 @@ describe('preferences storage helpers', () => {
 
     expect(saveThemePalette('aqua', storage)).toBe('aqua');
     expect(loadThemePalette(storage)).toBe('aqua');
+  });
+
+  it('persists color scheme and defaults to system', () => {
+    const storage = createMemoryStorage();
+    expect(loadColorScheme(storage)).toBe('system');
+
+    expect(saveColorScheme('light', storage)).toBe('light');
+    expect(loadColorScheme(storage)).toBe('light');
+
+    expect(saveColorScheme('dark', storage)).toBe('dark');
+    expect(loadColorScheme(storage)).toBe('dark');
+
+    storage.setItem('archseam.colorScheme', 'unknown');
+    expect(loadColorScheme(storage)).toBe('system');
+
+    expect(saveColorScheme('system', storage)).toBe('system');
+    expect(loadColorScheme(storage)).toBe('system');
   });
 });

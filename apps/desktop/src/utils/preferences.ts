@@ -1,9 +1,11 @@
 export const RECENT_PROJECTS_KEY = 'archseam.recentProjects';
 export const EDITOR_PREFERENCE_KEY = 'archseam.editorCommand';
 export const THEME_PALETTE_KEY = 'archseam.themePalette';
+export const COLOR_SCHEME_KEY = 'archseam.colorScheme';
 export const MAX_RECENT_PROJECTS = 8;
 
 export type ThemePalette = 'aqua' | 'neutral';
+export type ColorScheme = 'system' | 'dark' | 'light';
 
 type KeyValueStorage = Pick<Storage, 'getItem' | 'setItem'>;
 
@@ -149,6 +151,40 @@ export function saveThemePalette(
   if (target) {
     try {
       target.setItem(THEME_PALETTE_KEY, normalized);
+    } catch {
+      // Ignore storage quota or access errors.
+    }
+  }
+  return normalized;
+}
+
+/** Loads the preferred color scheme ('system', 'dark', or 'light'), defaulting to 'system'. */
+export function loadColorScheme(storage?: KeyValueStorage | null): ColorScheme {
+  const target = resolveStorage(storage);
+  if (!target) {
+    return 'system';
+  }
+  try {
+    const raw = target.getItem(COLOR_SCHEME_KEY)?.trim();
+    if (raw === 'dark' || raw === 'light') {
+      return raw;
+    }
+    return 'system';
+  } catch {
+    return 'system';
+  }
+}
+
+/** Persists the preferred color scheme ('system', 'dark', or 'light'). */
+export function saveColorScheme(
+  scheme: ColorScheme,
+  storage?: KeyValueStorage | null,
+): ColorScheme {
+  const normalized: ColorScheme = scheme === 'dark' || scheme === 'light' ? scheme : 'system';
+  const target = resolveStorage(storage);
+  if (target) {
+    try {
+      target.setItem(COLOR_SCHEME_KEY, normalized);
     } catch {
       // Ignore storage quota or access errors.
     }

@@ -60,11 +60,13 @@ function loadThemeTokenSets() {
   const css = readIndexCss();
   const aquaDarkBlock = extractBlockAfter(css, ":root,\n[data-theme='aqua']");
   const neutralDarkBlock = extractBlockAfter(css, "[data-theme='neutral']", aquaDarkBlock.endIndex);
-  const lightMedia = extractBlockAfter(css, '@media (prefers-color-scheme: light)');
-  const aquaLightBlock = extractBlockAfter(lightMedia.block, ":root,\n  [data-theme='aqua']");
+  const aquaLightBlock = extractBlockAfter(
+    css,
+    ":root[data-color-scheme='light'],\n[data-color-scheme='light'][data-theme='aqua']",
+  );
   const neutralLightBlock = extractBlockAfter(
-    lightMedia.block,
-    "[data-theme='neutral']",
+    css,
+    "[data-color-scheme='light'][data-theme='neutral']",
     aquaLightBlock.endIndex,
   );
 

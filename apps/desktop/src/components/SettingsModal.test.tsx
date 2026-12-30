@@ -11,6 +11,8 @@ describe('SettingsModal', () => {
         onEditorCommandChange={vi.fn()}
         themePalette="aqua"
         onThemePaletteChange={vi.fn()}
+        colorScheme="system"
+        onColorSchemeChange={vi.fn()}
         onClose={vi.fn()}
       />,
     );
@@ -26,6 +28,8 @@ describe('SettingsModal', () => {
         onEditorCommandChange={vi.fn()}
         themePalette="aqua"
         onThemePaletteChange={vi.fn()}
+        colorScheme="system"
+        onColorSchemeChange={vi.fn()}
         onClose={vi.fn()}
       />,
     );
@@ -36,6 +40,10 @@ describe('SettingsModal', () => {
     expect(html).toContain('id="arch-settings-theme-select"');
     expect(html).toContain('2027 Aqua Splash');
     expect(html).toContain('Neutral / High Contrast');
+    expect(html).toContain('id="arch-settings-color-scheme-select"');
+    expect(html).toContain('System');
+    expect(html).toContain('Dark');
+    expect(html).toContain('Light');
     expect(html).toContain('<select');
     expect(html).toContain('VS Code (code)');
     expect(html).toContain('Cursor (cursor)');
@@ -53,6 +61,8 @@ describe('SettingsModal', () => {
         onEditorCommandChange={vi.fn()}
         themePalette="neutral"
         onThemePaletteChange={vi.fn()}
+        colorScheme="light"
+        onColorSchemeChange={vi.fn()}
         onClose={vi.fn()}
       />,
     );
@@ -62,5 +72,6 @@ describe('SettingsModal', () => {
     expect(html).toContain('autoComplete="off"');
     expect(html).toContain('value="nvim +{line} {file}"');
     expect(html).toContain('value="neutral" selected=""');
+    expect(html).toContain('value="light" selected=""');
   });
 });

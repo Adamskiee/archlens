@@ -1,5 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react';
-import type { ThemePalette } from '../utils/preferences';
+import type { ColorScheme, ThemePalette } from '../utils/preferences';
 import { EDITOR_OPTIONS } from '../utils/shell';
 
 export interface SettingsModalProps {
@@ -8,6 +8,8 @@ export interface SettingsModalProps {
   onEditorCommandChange: (command: string) => void;
   themePalette: ThemePalette;
   onThemePaletteChange: (palette: ThemePalette) => void;
+  colorScheme: ColorScheme;
+  onColorSchemeChange: (scheme: ColorScheme) => void;
   onClose: () => void;
   triggerRef?: RefObject<HTMLElement | null>;
 }
@@ -22,6 +24,8 @@ export function SettingsModal({
   onEditorCommandChange,
   themePalette,
   onThemePaletteChange,
+  colorScheme,
+  onColorSchemeChange,
   onClose,
   triggerRef,
 }: SettingsModalProps) {
@@ -124,6 +128,26 @@ export function SettingsModal({
             >
               <option value="aqua">2027 Aqua Splash</option>
               <option value="neutral">Neutral / High Contrast</option>
+            </select>
+          </div>
+
+          <div className="arch-editor-row">
+            <label className="arch-editor-label" htmlFor="arch-settings-color-scheme-select">
+              Appearance
+            </label>
+            <select
+              id="arch-settings-color-scheme-select"
+              className="arch-editor-select"
+              value={colorScheme}
+              onChange={(event) => {
+                const raw = event.target.value;
+                const next: ColorScheme = raw === 'dark' || raw === 'light' ? raw : 'system';
+                onColorSchemeChange(next);
+              }}
+            >
+              <option value="system">System</option>
+              <option value="dark">Dark</option>
+              <option value="light">Light</option>
             </select>
           </div>
 
