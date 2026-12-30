@@ -7,6 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use archseam_core::{
     validate_git_ref, ArchGraph, DiffOptions, GitDiffError, GraphDiff, ScanDiagnostic,
+    StructuralAlert,
 };
 
 use crate::{scan_workspace, ScanError, WorkspaceScanOptions};
@@ -18,6 +19,7 @@ static NEXT_WORKTREE_ID: AtomicU64 = AtomicU64::new(0);
 pub struct WorkspaceDiffResult {
     pub base_ref: String,
     pub diff: GraphDiff,
+    pub alerts: Vec<StructuralAlert>,
     pub base_diagnostics: Vec<ScanDiagnostic>,
 }
 
@@ -217,9 +219,11 @@ pub fn diff_workspace_against_ref(
     )?;
 
     let diff = base_result.graph.diff(head_graph, options);
+    let alerts = base_result.graph.structural_alerts(head_graph, &diff);
     Ok(WorkspaceDiffResult {
         base_ref: valid_ref,
         diff,
+        alerts,
         base_diagnostics: base_result.diagnostics,
     })
 }

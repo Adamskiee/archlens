@@ -11,8 +11,8 @@ pub use cluster::{
 };
 pub mod diff;
 pub use diff::{
-    DiffCounts, DiffImpact, DiffOptions, DiffSummary, EdgeChange, EdgeDiff, GraphDiff, NodeChange,
-    NodeDiff, SignalChange,
+    AlertSeverity, DiffCounts, DiffImpact, DiffOptions, DiffSummary, EdgeChange, EdgeDiff,
+    GraphDiff, NodeChange, NodeDiff, SignalChange, StructuralAlert, StructuralAlertKind,
 };
 pub mod facts;
 pub use facts::{DiagnosticSeverity, FileFacts, LinkRef, ScanDiagnostic};
