@@ -28,10 +28,12 @@ import {
   type SearchNodeResult,
 } from './api/tauri';
 import { DiagnosticsDrawer } from './components/DiagnosticsDrawer';
+import { EdgeFilterBar } from './components/EdgeFilterBar';
 import { RemovedFilesBar } from './components/RemovedFilesBar';
 import { SearchModal } from './components/SearchModal';
 import { SettingsModal } from './components/SettingsModal';
 import { Canvas, type FocusTarget, type ViewportAction, type ViewportActionType } from './graph/Canvas';
+import { collectEdgeKinds, type EdgeFilterState } from './graph/filters';
 import {
   canPruneNode,
   computeFocusWorkingSet,
@@ -117,6 +119,8 @@ export function App() {
     edges: [],
   });
   const [filterQuery, setFilterQuery] = useState('');
+  const [hiddenEdgeKinds, setHiddenEdgeKinds] = useState<string[]>([]);
+  const [showInferredEdges, setShowInferredEdges] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -521,6 +525,8 @@ export function App() {
     async (selectedPath: string) => {
       setRecentMenuOpen(false);
       setFilterQuery('');
+      setHiddenEdgeKinds([]);
+      setShowInferredEdges(true);
       setSelectedNodeId(null);
       setSelectedEdgeId(null);
       setExpandedNodes([]);
@@ -1004,6 +1010,34 @@ export function App() {
     [focusCanvasState, graphView],
   );
 
+  const availableEdgeKinds = useMemo(
+    () => (displayedGraphView ? collectEdgeKinds(displayedGraphView.edges) : []),
+    [displayedGraphView],
+  );
+  const hiddenEdgeKindSet = useMemo(() => new Set(hiddenEdgeKinds), [hiddenEdgeKinds]);
+  const edgeFilter = useMemo<EdgeFilterState>(
+    () => ({
+      hiddenEdgeKinds: hiddenEdgeKindSet,
+      showInferred: showInferredEdges,
+    }),
+    [hiddenEdgeKindSet, showInferredEdges],
+  );
+
+  const handleToggleEdgeKind = useCallback((kind: string) => {
+    setHiddenEdgeKinds((prev) =>
+      prev.includes(kind) ? prev.filter((item) => item !== kind) : [...prev, kind],
+    );
+  }, []);
+
+  const handleToggleInferredEdges = useCallback(() => {
+    setShowInferredEdges((prev) => !prev);
+  }, []);
+
+  const handleResetEdgeFilters = useCallback(() => {
+    setHiddenEdgeKinds([]);
+    setShowInferredEdges(true);
+  }, []);
+
   useEffect(() => {
     if (!displayedGraphView) {
       setBaseLayoutElements({ nodes: [], edges: [] });
@@ -1070,6 +1104,7 @@ export function App() {
         onToggleCluster: handleToggleCluster,
         onFocusCluster: handleFocusCluster,
         filterQuery,
+        edgeFilter,
         diffOverlay: diffEnabled ? diffOverlay : null,
         impactHighlight,
         selectedNodeId,
@@ -1085,6 +1120,7 @@ export function App() {
       baseLayoutElements,
       diffEnabled,
       diffOverlay,
+      edgeFilter,
       expandedNodeIdSet,
       filterQuery,
       focusCanvasState.pinnedNodeIds,
@@ -1503,6 +1539,17 @@ export function App() {
             Exit Impact Mode
           </button>
         </div>
+      )}
+
+      {hasClusters && availableEdgeKinds.length > 0 && (
+        <EdgeFilterBar
+          kinds={availableEdgeKinds}
+          hiddenKinds={hiddenEdgeKindSet}
+          showInferred={showInferredEdges}
+          onToggleKind={handleToggleEdgeKind}
+          onToggleInferred={handleToggleInferredEdges}
+          onReset={handleResetEdgeFilters}
+        />
       )}
 
       <main className="arch-main">

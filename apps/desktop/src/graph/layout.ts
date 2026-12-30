@@ -9,6 +9,11 @@ import type {
   GitDiffOverlay,
 } from '../api/tauri';
 import {
+  computeNodeDegrees,
+  matchesEdgeFilter,
+  type EdgeFilterState,
+} from './filters';
+import {
   getImpactRole,
   getMinImpactDepth,
   type ImpactHighlightMap,
@@ -92,6 +97,8 @@ export interface EntityNodeData extends Record<string, unknown> {
   neighborRole?: NeighborRole | null;
   selected?: boolean;
   pinned?: boolean;
+  fanIn?: number;
+  fanOut?: number;
   symbolsExpanded?: boolean;
   activeMethodName?: string | null;
   onToggleExpand?: (nodeId: string) => void;
@@ -107,6 +114,7 @@ export interface VisualDecorationOptions {
   onToggleCluster?: (id: string) => void;
   onFocusCluster?: (cluster: ClusterSummary) => void;
   filterQuery?: string;
+  edgeFilter?: EdgeFilterState | null;
   diffOverlay?: GitDiffOverlay | null;
   impactHighlight?: ImpactHighlightMap | null;
   selectedNodeId?: string | null;
@@ -340,6 +348,7 @@ export function applyVisualDecorations(
 
   const normalizedQuery = options?.filterQuery?.trim().toLowerCase() ?? '';
   const hasFilter = normalizedQuery.length > 0;
+  const edgeFilter = options?.edgeFilter ?? null;
   const onToggleCluster = options?.onToggleCluster;
   const onFocusCluster = options?.onFocusCluster;
   const diffOverlay = options?.diffOverlay ?? null;
@@ -352,10 +361,23 @@ export function applyVisualDecorations(
   const onToggleNodeExpand = options?.onToggleNodeExpand;
   const onSelectMethod = options?.onSelectMethod;
 
+  const activeEdges = edgeFilter
+    ? layout.edges.filter((flowEdge) => {
+        const edge = (flowEdge.data as { edge?: ClusteredEdge } | undefined)?.edge;
+        return edge ? matchesEdgeFilter(edge, edgeFilter) : true;
+      })
+    : layout.edges;
+  const nodeDegrees = computeNodeDegrees(
+    activeEdges.flatMap((flowEdge) => {
+      const edge = (flowEdge.data as { edge?: ClusteredEdge } | undefined)?.edge;
+      return edge ? [edge] : [];
+    }),
+  );
+
   // Impact Mode takes visual precedence over 1-hop neighbor highlighting when active.
   const neighborHighlight =
     impactHighlight === null && selectedNodeId
-      ? buildNeighborHighlight(selectedNodeId, layout.nodes, layout.edges)
+      ? buildNeighborHighlight(selectedNodeId, layout.nodes, activeEdges)
       : null;
 
   const addedIds = new Set(diffOverlay?.added_node_ids ?? []);
@@ -434,6 +456,7 @@ export function applyVisualDecorations(
       const diffStatus = diffOverlay
         ? resolveDiffStatus(data.node.id, addedIds, modifiedIds, impactedIds, null)
         : null;
+      const degree = nodeDegrees.get(data.node.id);
 
       return {
         ...flowNode,
@@ -446,6 +469,8 @@ export function applyVisualDecorations(
           neighborRole,
           selected: selectedNodeId === data.node.id,
           pinned: Boolean(pinnedNodeIds?.has(data.node.id)),
+          fanIn: degree?.fanIn ?? 0,
+          fanOut: degree?.fanOut ?? 0,
           symbolsExpanded: expandedNodeIds ? expandedNodeIds.has(data.node.id) : data.symbolsExpanded,
           activeMethodName:
             activeMethod && activeMethod.nodeId === data.node.id
@@ -465,7 +490,8 @@ export function applyVisualDecorations(
     if (!edgeData?.edge) {
       return flowEdge;
     }
-    return mapEdge(
+    const isVisible = !edgeFilter || matchesEdgeFilter(edgeData.edge, edgeFilter);
+    const mapped = mapEdge(
       edgeData.edge,
       addedIds,
       modifiedIds,
@@ -476,6 +502,7 @@ export function applyVisualDecorations(
       neighborHighlight,
       activeMethod,
     );
+    return { ...mapped, hidden: !isVisible };
   });
 
   return { nodes: decoratedNodes, edges: decoratedEdges };

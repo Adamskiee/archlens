@@ -33,6 +33,8 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
     neighborRole,
     selected,
     pinned,
+    fanIn = 0,
+    fanOut = 0,
     symbolsExpanded,
     activeMethodName,
     onToggleExpand,
@@ -45,6 +47,8 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
   const fileLocation = node.file
     ? `${node.file}${node.line !== null ? `:${node.line}` : ''}`
     : null;
+  const hasCoupling = fanIn > 0 || fanOut > 0;
+  const couplingLabel = `Incoming: ${fanIn}, Outgoing: ${fanOut}`;
   const impactTone =
     impactRole === 'target' || impactRole === 'depth-1' || impactRole === 'depth-2plus'
       ? impactRole
@@ -140,9 +144,24 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
         {node.label}
       </div>
 
-      {fileLocation && (
-        <div className="arch-entity-file" title={fileLocation}>
-          {fileLocation}
+      {(fileLocation || hasCoupling) && (
+        <div className="arch-entity-footer">
+          {fileLocation ? (
+            <div className="arch-entity-file" title={fileLocation}>
+              {fileLocation}
+            </div>
+          ) : (
+            <span />
+          )}
+          {hasCoupling && (
+            <span
+              className="arch-entity-coupling"
+              title={couplingLabel}
+              aria-label={couplingLabel}
+            >
+              {`↓${fanIn} ↑${fanOut}`}
+            </span>
+          )}
         </div>
       )}
 

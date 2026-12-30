@@ -542,4 +542,98 @@ describe('layoutClusteredGraph', () => {
     expect(refundEdge?.className).toContain('arch-edge--dimmed');
     expect(refundEdge?.style?.opacity).toBe(0.16);
   });
+
+  it('hides filtered edges and updates entity fanIn/fanOut degrees without re-running ELK', async () => {
+    const view: ClusteredGraphView = {
+      clusters: [
+        {
+          id: 'domain:orders',
+          label: 'Orders',
+          kind: 'domain',
+          expanded: true,
+          node_count: 2,
+          layer_counts: { action: 1, model: 1 },
+          signal_counts: { lifecycle_hook: 0, transaction: 0, row_lock: 0, after_commit: 0 },
+        },
+      ],
+      nodes: [
+        {
+          id: 'action:Pay',
+          label: 'Pay',
+          layer: 'action',
+          parent_cluster_id: 'domain:orders',
+          domain: 'Orders',
+          file: 'app/Actions/Pay.php',
+          line: 10,
+          signals: emptySignals(),
+        },
+        {
+          id: 'model:Order',
+          label: 'Order',
+          layer: 'model',
+          parent_cluster_id: 'domain:orders',
+          domain: 'Orders',
+          file: 'app/Models/Order.php',
+          line: 5,
+          signals: emptySignals(),
+        },
+      ],
+      edges: [
+        {
+          id: 'pay->order-writes',
+          from: 'action:Pay',
+          to: 'model:Order',
+          weight: 2,
+          kinds: ['writes'],
+          confidence: 'detected',
+        },
+        {
+          id: 'pay->order-inferred',
+          from: 'action:Pay',
+          to: 'model:Order',
+          weight: 1,
+          kinds: ['calls'],
+          confidence: 'inferred',
+        },
+      ],
+      total_node_count: 2,
+      total_edge_count: 3,
+    };
+
+    const layoutSpy = vi.spyOn(ELK.prototype, 'layout');
+    try {
+      const baseLayout = await layoutClusteredGraph(view);
+      expect(layoutSpy).toHaveBeenCalledTimes(1);
+
+      const unfiltered = applyVisualDecorations(baseLayout);
+      expect(unfiltered.nodes.find((n) => n.id === 'action:Pay')?.data.fanIn).toBe(0);
+      expect(unfiltered.nodes.find((n) => n.id === 'action:Pay')?.data.fanOut).toBe(3);
+      expect(unfiltered.nodes.find((n) => n.id === 'model:Order')?.data.fanIn).toBe(3);
+      expect(unfiltered.nodes.find((n) => n.id === 'model:Order')?.data.fanOut).toBe(0);
+      expect(unfiltered.edges.every((e) => e.hidden === false)).toBe(true);
+
+      const hideInferred = applyVisualDecorations(baseLayout, {
+        edgeFilter: { hiddenEdgeKinds: new Set(), showInferred: false },
+      });
+      expect(hideInferred.edges.find((e) => e.id === 'pay->order-writes')?.hidden).toBe(false);
+      expect(hideInferred.edges.find((e) => e.id === 'pay->order-inferred')?.hidden).toBe(true);
+      expect(hideInferred.nodes.find((n) => n.id === 'action:Pay')?.data.fanOut).toBe(2);
+      expect(hideInferred.nodes.find((n) => n.id === 'model:Order')?.data.fanIn).toBe(2);
+
+      const hideWrites = applyVisualDecorations(baseLayout, {
+        edgeFilter: { hiddenEdgeKinds: new Set(['writes']), showInferred: true },
+      });
+      expect(hideWrites.edges.find((e) => e.id === 'pay->order-writes')?.hidden).toBe(true);
+      expect(hideWrites.edges.find((e) => e.id === 'pay->order-inferred')?.hidden).toBe(false);
+      expect(hideWrites.nodes.find((n) => n.id === 'action:Pay')?.data.fanOut).toBe(1);
+
+      const cleared = applyVisualDecorations(baseLayout, { edgeFilter: null });
+      expect(cleared.edges.every((e) => e.hidden === false)).toBe(true);
+      expect(cleared.nodes.find((n) => n.id === 'action:Pay')?.data.fanOut).toBe(3);
+
+      expect(layoutSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      layoutSpy.mockRestore();
+    }
+  });
 });
