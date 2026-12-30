@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-structural-diff"
+description = "Enables the get_structural_diff command without any pre-configured scope."
+commands.allow = ["get_structural_diff"]
+
+[[permission]]
+identifier = "deny-get-structural-diff"
+description = "Denies the get_structural_diff command without any pre-configured scope."
+commands.deny = ["get_structural_diff"]

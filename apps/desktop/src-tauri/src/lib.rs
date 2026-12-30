@@ -35,6 +35,7 @@ pub fn run() {
             commands::get_feature_subgraph,
             commands::get_context_markdown,
             commands::get_git_diff_overlay,
+            commands::get_structural_diff,
             commands::get_git_diff_hunk,
             commands::get_source_snippet,
             commands::open_in_ide,

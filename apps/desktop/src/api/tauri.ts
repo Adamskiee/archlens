@@ -164,6 +164,106 @@ export interface GitDiffOverlay {
   cluster_counts: Record<string, DiffBadgeCounts>;
 }
 
+export type AlertSeverity = 'warning' | 'critical';
+
+export type StructuralAlertKind = 'lost_signal' | 'new_cycle' | 'cross_domain_edge';
+
+export interface StructuralAlert {
+  id: string;
+  kind: StructuralAlertKind;
+  severity: AlertSeverity;
+  title: string;
+  message: string;
+  node_ids?: string[];
+  edge_refs?: string[];
+  signal_field?: string | null;
+}
+
+export interface SignalChange {
+  field: string;
+  before: unknown;
+  after: unknown;
+}
+
+export interface DiffNodeRecord {
+  id: string;
+  label: string;
+  layer: string;
+  domain: string | null;
+  file: string | null;
+  line: number | null;
+  signals: RuntimeSignals;
+}
+
+export interface NodeChange {
+  id: string;
+  before: DiffNodeRecord;
+  after: DiffNodeRecord;
+  changed_fields: string[];
+  signal_changes: SignalChange[];
+}
+
+export interface EdgeChange {
+  before: GraphEdge;
+  after: GraphEdge;
+  changed_fields: string[];
+}
+
+export interface GraphNodeDiff {
+  added: DiffNodeRecord[];
+  removed: DiffNodeRecord[];
+  modified: NodeChange[];
+}
+
+export interface GraphEdgeDiff {
+  added: GraphEdge[];
+  removed: GraphEdge[];
+  modified: EdgeChange[];
+}
+
+export interface DiffCounts {
+  added: number;
+  removed: number;
+  modified: number;
+}
+
+export interface DiffSummary {
+  added_nodes: number;
+  removed_nodes: number;
+  modified_nodes: number;
+  added_edges: number;
+  removed_edges: number;
+  modified_edges: number;
+  by_layer: Record<string, DiffCounts>;
+  by_domain: Record<string, DiffCounts>;
+  by_edge_kind: Record<string, DiffCounts>;
+}
+
+export interface GraphDiff {
+  nodes: GraphNodeDiff;
+  edges: GraphEdgeDiff;
+  summary: DiffSummary;
+}
+
+export interface StructuralAlertCounts {
+  total: number;
+  critical: number;
+  warning: number;
+  lost_signals: number;
+  new_cycles: number;
+  cross_domain_edges: number;
+}
+
+export interface StructuralDiffResponse {
+  base_ref: string;
+  diff_mode: DiffMode;
+  merge_base?: string | null;
+  diff: GraphDiff;
+  alerts: StructuralAlert[];
+  alert_counts: StructuralAlertCounts;
+  base_diagnostics: ScanDiagnostic[];
+}
+
 export interface EdgeDetail {
   from: string;
   to: string;
@@ -315,6 +415,17 @@ export function getGitDiffOverlay(
   return invoke<GitDiffOverlay>('get_git_diff_overlay', {
     baseRef,
     maxDepth,
+    diffMode,
+  });
+}
+
+/** Computes a semantic graph diff and structural review alerts against a base ref. */
+export function getStructuralDiff(
+  baseRef?: string,
+  diffMode?: DiffMode,
+): Promise<StructuralDiffResponse> {
+  return invoke<StructuralDiffResponse>('get_structural_diff', {
+    baseRef,
     diffMode,
   });
 }

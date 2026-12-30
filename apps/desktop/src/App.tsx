@@ -10,6 +10,7 @@ import {
   getGitDiffOverlay,
   getImpact,
   getNodeDetails,
+  getStructuralDiff,
   listWorktrees,
   MENU_ACTION_EVENT,
   MENU_OPEN_RECENT_EVENT,
@@ -30,6 +31,7 @@ import {
   type ProjectSummary,
   type ScanDiagnostic,
   type SearchNodeResult,
+  type StructuralDiffResponse,
   type WatchActivity,
   type WatchUpdatePayload,
   type WorktreeInfo,
@@ -40,6 +42,7 @@ import { NavigationBar } from './components/NavigationBar';
 import { RemovedFilesBar } from './components/RemovedFilesBar';
 import { SearchModal } from './components/SearchModal';
 import { SettingsModal } from './components/SettingsModal';
+import { StructuralDiffAlerts } from './components/StructuralDiffAlerts';
 import { WatchActivityStrip } from './components/WatchActivityStrip';
 import { WorktreeSwitcher } from './components/WorktreeSwitcher';
 import { Canvas, type FocusTarget, type ViewportAction, type ViewportActionType } from './graph/Canvas';
@@ -66,6 +69,7 @@ import {
   type DiffStatus,
   type GraphLayoutResult,
 } from './graph/layout';
+import { applyStructuralDiffDecorations } from './graph/structuralDiff';
 import type { ActiveMethodSelection } from './graph/symbols';
 import { NodeInspector } from './inspector/NodeInspector';
 import {
@@ -210,6 +214,9 @@ export function App() {
   const [diffIsolationMode, setDiffIsolationMode] = useState<DiffIsolationMode>('all');
   const [diffOverlay, setDiffOverlay] = useState<GitDiffOverlay | null>(null);
   const [diffLoading, setDiffLoading] = useState(false);
+  const [structuralDiff, setStructuralDiff] = useState<StructuralDiffResponse | null>(null);
+  const [structuralDiffLoading, setStructuralDiffLoading] = useState(false);
+  const [structuralDiffError, setStructuralDiffError] = useState<string | null>(null);
 
   const [impactHighlight, setImpactHighlight] = useState<ImpactHighlightMap | null>(null);
   const [impactDepth, setImpactDepth] = useState(3);
@@ -463,9 +470,11 @@ export function App() {
   const fetchDiffOverlay = useCallback(async (requestedRef?: string, requestedMode?: DiffMode) => {
     const requestId = ++diffRequestIdRef.current;
     setDiffLoading(true);
+    setStructuralDiffLoading(true);
+    setStructuralDiffError(null);
+    const refToUse = (requestedRef ?? baseRefRef.current).trim();
+    const modeToUse = requestedMode ?? diffModeRef.current;
     try {
-      const refToUse = (requestedRef ?? baseRefRef.current).trim();
-      const modeToUse = requestedMode ?? diffModeRef.current;
       const overlay = await getGitDiffOverlay(refToUse || undefined, undefined, modeToUse);
       if (requestId !== diffRequestIdRef.current) {
         return;
@@ -483,6 +492,24 @@ export function App() {
     } finally {
       if (requestId === diffRequestIdRef.current) {
         setDiffLoading(false);
+      }
+    }
+
+    try {
+      const structural = await getStructuralDiff(refToUse || undefined, modeToUse);
+      if (requestId !== diffRequestIdRef.current) {
+        return;
+      }
+      setStructuralDiff(structural);
+    } catch (err) {
+      if (requestId !== diffRequestIdRef.current) {
+        return;
+      }
+      setStructuralDiff(null);
+      setStructuralDiffError(formatError(err));
+    } finally {
+      if (requestId === diffRequestIdRef.current) {
+        setStructuralDiffLoading(false);
       }
     }
   }, []);
@@ -856,6 +883,9 @@ export function App() {
     setDiffIsolationMode('all');
     setDiffOverlay(null);
     setDiffLoading(false);
+    setStructuralDiff(null);
+    setStructuralDiffLoading(false);
+    setStructuralDiffError(null);
     handleClearImpact();
     focusedDomainRef.current = null;
     setFocusedDomain(null);
@@ -1037,6 +1067,9 @@ export function App() {
       diffRequestIdRef.current += 1;
       setDiffOverlay(null);
       setDiffLoading(false);
+      setStructuralDiff(null);
+      setStructuralDiffLoading(false);
+      setStructuralDiffError(null);
     }
   }, [fetchDiffOverlay]);
 
@@ -1608,26 +1641,26 @@ export function App() {
     return computeHiddenNeighborsByNode(availableGraphView, displayedGraphView, edgeFilter);
   }, [availableGraphView, displayedGraphView, edgeFilter, focusCanvasState.active]);
 
-  const layoutElements = useMemo(
-    () =>
-      applyVisualDecorations(baseLayoutElements, {
-        onToggleCluster: handleToggleCluster,
-        onFocusCluster: handleFocusCluster,
-        filterQuery,
-        edgeFilter,
-        diffOverlay: diffEnabled ? diffOverlay : null,
-        impactHighlight,
-        selectedNodeId,
-        selectedEdgeId,
-        expandedNodeIds: expandedNodeIdSet,
-        activeMethod,
-        onToggleNodeExpand: handleToggleNodeExpand,
-        onSelectMethod: handleSelectMethod,
-        pinnedNodeIds: focusCanvasState.pinnedNodeIds,
-        recentlyModifiedNodeIds,
-        hiddenNeighborsByNode,
-      }),
-    [
+  const layoutElements = useMemo(() => {
+    const decorated = applyVisualDecorations(baseLayoutElements, {
+      onToggleCluster: handleToggleCluster,
+      onFocusCluster: handleFocusCluster,
+      filterQuery,
+      edgeFilter,
+      diffOverlay: diffEnabled ? diffOverlay : null,
+      impactHighlight,
+      selectedNodeId,
+      selectedEdgeId,
+      expandedNodeIds: expandedNodeIdSet,
+      activeMethod,
+      onToggleNodeExpand: handleToggleNodeExpand,
+      onSelectMethod: handleSelectMethod,
+      pinnedNodeIds: focusCanvasState.pinnedNodeIds,
+      recentlyModifiedNodeIds,
+      hiddenNeighborsByNode,
+    });
+    return applyStructuralDiffDecorations(decorated, diffEnabled ? structuralDiff : null);
+  }, [
       activeMethod,
       baseLayoutElements,
       diffEnabled,
@@ -1645,8 +1678,8 @@ export function App() {
       recentlyModifiedNodeIds,
       selectedEdgeId,
       selectedNodeId,
-    ],
-  );
+      structuralDiff,
+    ]);
 
   const hasProject = projectSummary !== null;
   const hasClusters = (graphView?.clusters.length ?? 0) > 0;
@@ -2046,6 +2079,15 @@ export function App() {
         <RemovedFilesBar
           baseRef={diffOverlay.base_ref}
           removedFiles={diffOverlay.removed_files}
+        />
+      )}
+
+      {diffEnabled && (
+        <StructuralDiffAlerts
+          data={structuralDiff}
+          loading={structuralDiffLoading}
+          error={structuralDiffError}
+          onFocusNode={handleFocusWatchNode}
         />
       )}
 

@@ -1,8 +1,9 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::cluster::{cluster_assignment, ClusterKind};
 use crate::{ArchGraph, Edge, ImpactHit, Node, RuntimeSignals};
 
 /// Options controlling architecture diff computation.
@@ -98,6 +99,165 @@ pub struct GraphDiff {
     pub summary: DiffSummary,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub impact: Option<DiffImpact>,
+}
+
+/// Severity classification for a structural architecture review alert.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AlertSeverity {
+    Warning,
+    Critical,
+}
+
+/// Category of structural regression detected between base and head graphs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StructuralAlertKind {
+    LostSignal,
+    NewCycle,
+    CrossDomainEdge,
+}
+
+/// Actionable review alert derived from a semantic `GraphDiff` and both endpoint graphs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StructuralAlert {
+    pub id: String,
+    pub kind: StructuralAlertKind,
+    pub severity: AlertSeverity,
+    pub title: String,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub node_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub edge_refs: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signal_field: Option<String>,
+}
+
+fn lost_signal_meta(field: &str) -> Option<(&'static str, AlertSeverity)> {
+    match field {
+        "uses_row_lock" => Some(("row lock", AlertSeverity::Critical)),
+        "uses_after_commit" => Some(("after-commit dispatch", AlertSeverity::Critical)),
+        "uses_transaction" => Some(("transaction", AlertSeverity::Critical)),
+        "has_lifecycle_hook" => Some(("lifecycle hook", AlertSeverity::Warning)),
+        _ => None,
+    }
+}
+
+/// Finds all strongly connected components with at least two nodes using iterative-safe Tarjan DFS.
+fn find_cycle_sccs(graph: &ArchGraph) -> Vec<BTreeSet<String>> {
+    struct TarjanState<'a> {
+        graph: &'a ArchGraph,
+        next_index: usize,
+        indices: HashMap<&'a str, usize>,
+        lowlink: HashMap<&'a str, usize>,
+        on_stack: BTreeSet<&'a str>,
+        stack: Vec<&'a str>,
+        sccs: Vec<BTreeSet<String>>,
+    }
+
+    impl<'a> TarjanState<'a> {
+        fn strongconnect(&mut self, start: &'a str) {
+            let mut call_stack: Vec<(&'a str, Vec<&'a str>, usize)> = Vec::new();
+            let push_node = |state: &mut Self,
+                             call_stack: &mut Vec<(&'a str, Vec<&'a str>, usize)>,
+                             v: &'a str| {
+                let idx = state.next_index;
+                state.next_index += 1;
+                state.indices.insert(v, idx);
+                state.lowlink.insert(v, idx);
+                state.stack.push(v);
+                state.on_stack.insert(v);
+
+                let mut neighbors: Vec<&'a str> = state
+                    .graph
+                    .outgoing_edges(v)
+                    .into_iter()
+                    .map(|e| e.to.as_str())
+                    .filter(|to| state.graph.node(to).is_some())
+                    .collect();
+                neighbors.sort_unstable();
+                neighbors.dedup();
+                call_stack.push((v, neighbors, 0));
+            };
+
+            push_node(self, &mut call_stack, start);
+
+            while let Some((v, neighbors, next_neighbor_idx)) = call_stack.last_mut() {
+                let v = *v;
+                if *next_neighbor_idx < neighbors.len() {
+                    let w = neighbors[*next_neighbor_idx];
+                    *next_neighbor_idx += 1;
+                    if !self.indices.contains_key(w) {
+                        push_node(self, &mut call_stack, w);
+                    } else if self.on_stack.contains(w) {
+                        let w_idx = self.indices[w];
+                        let v_low = self.lowlink.get_mut(v).expect("v lowlink exists");
+                        if w_idx < *v_low {
+                            *v_low = w_idx;
+                        }
+                    }
+                } else {
+                    let v_low = self.lowlink[v];
+                    let v_idx = self.indices[v];
+                    if v_low == v_idx {
+                        let mut component = BTreeSet::new();
+                        while let Some(w) = self.stack.pop() {
+                            self.on_stack.remove(w);
+                            component.insert(w.to_string());
+                            if w == v {
+                                break;
+                            }
+                        }
+                        if component.len() >= 2 {
+                            self.sccs.push(component);
+                        }
+                    }
+                    call_stack.pop();
+                    if let Some((parent, _, _)) = call_stack.last() {
+                        let parent = *parent;
+                        let parent_low =
+                            self.lowlink.get_mut(parent).expect("parent lowlink exists");
+                        if v_low < *parent_low {
+                            *parent_low = v_low;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let mut node_ids: Vec<&str> = graph.nodes().map(|n| n.id.as_str()).collect();
+    node_ids.sort_unstable();
+
+    let mut state = TarjanState {
+        graph,
+        next_index: 0,
+        indices: HashMap::with_capacity(node_ids.len()),
+        lowlink: HashMap::with_capacity(node_ids.len()),
+        on_stack: BTreeSet::new(),
+        stack: Vec::new(),
+        sccs: Vec::new(),
+    };
+
+    for id in node_ids {
+        if !state.indices.contains_key(id) {
+            state.strongconnect(id);
+        }
+    }
+
+    state.sccs.sort();
+    state.sccs
+}
+
+fn collect_cycle_edge_refs(graph: &ArchGraph, members: &BTreeSet<String>) -> Vec<String> {
+    let mut refs: BTreeSet<String> = BTreeSet::new();
+    for edge in graph.edges() {
+        if members.contains(&edge.from) && members.contains(&edge.to) {
+            refs.insert(format!("{}->{}", edge.from, edge.to));
+        }
+    }
+    refs.into_iter().collect()
 }
 
 type EdgeSortKey<'a> = (&'a str, &'a str, &'a str, &'a str, &'a str);
@@ -374,6 +534,115 @@ impl ArchGraph {
             summary,
             impact,
         }
+    }
+
+    /// Analyzes `diff` alongside `self` (`base`) and `head` to produce deterministic
+    /// structural review alerts for lost runtime safety signals, newly introduced circular
+    /// dependencies, and newly added cross-domain coupling edges.
+    pub fn structural_alerts(&self, head: &ArchGraph, diff: &GraphDiff) -> Vec<StructuralAlert> {
+        let mut alerts = Vec::new();
+
+        // 1. Lost runtime safety signals (true -> false transitions on modified nodes).
+        for change in &diff.nodes.modified {
+            let label = if change.after.label.is_empty() {
+                change.id.as_str()
+            } else {
+                change.after.label.as_str()
+            };
+            for sig in &change.signal_changes {
+                if sig.before == Value::Bool(true) && sig.after == Value::Bool(false) {
+                    if let Some((friendly, severity)) = lost_signal_meta(&sig.field) {
+                        alerts.push(StructuralAlert {
+                            id: format!("lost-signal:{}:{}", change.id, sig.field),
+                            kind: StructuralAlertKind::LostSignal,
+                            severity,
+                            title: format!("Lost {friendly} on {label}"),
+                            message: format!(
+                                "Node `{}` dropped runtime signal `{}` (true -> false).",
+                                change.id, sig.field
+                            ),
+                            node_ids: vec![change.id.clone()],
+                            edge_refs: Vec::new(),
+                            signal_field: Some(sig.field.clone()),
+                        });
+                    }
+                }
+            }
+        }
+
+        // 2. Newly introduced or expanded circular dependencies (multi-node SCCs).
+        if !diff.edges.added.is_empty() {
+            let base_sccs = find_cycle_sccs(self);
+            let head_sccs = find_cycle_sccs(head);
+            for scc in head_sccs {
+                let already_cyclic_in_base =
+                    base_sccs.iter().any(|base_scc| scc.is_subset(base_scc));
+                if already_cyclic_in_base {
+                    continue;
+                }
+                let node_ids: Vec<String> = scc.iter().cloned().collect();
+                let labels: Vec<String> = node_ids
+                    .iter()
+                    .map(|id| {
+                        head.node(id)
+                            .map(|n| n.label.clone())
+                            .unwrap_or_else(|| id.clone())
+                    })
+                    .collect();
+                let edge_refs = collect_cycle_edge_refs(head, &scc);
+                let id_key = node_ids.join("|");
+                alerts.push(StructuralAlert {
+                    id: format!("new-cycle:{id_key}"),
+                    kind: StructuralAlertKind::NewCycle,
+                    severity: AlertSeverity::Critical,
+                    title: format!("New circular dependency ({} nodes)", node_ids.len()),
+                    message: format!("Cycle introduced involving: {}.", labels.join(" <-> ")),
+                    node_ids,
+                    edge_refs,
+                    signal_field: None,
+                });
+            }
+        }
+
+        // 3. Newly added cross-domain coupling edges.
+        for edge in &diff.edges.added {
+            let (Some(from_node), Some(to_node)) = (head.node(&edge.from), head.node(&edge.to))
+            else {
+                continue;
+            };
+            let (from_cluster, from_domain, from_kind) = cluster_assignment(from_node);
+            let (to_cluster, to_domain, to_kind) = cluster_assignment(to_node);
+            if from_kind == ClusterKind::Domain
+                && to_kind == ClusterKind::Domain
+                && from_cluster != to_cluster
+            {
+                let edge_ref = format!("{}->{}", edge.from, edge.to);
+                alerts.push(StructuralAlert {
+                    id: format!("cross-domain:{edge_ref}:{}", edge.kind.as_str()),
+                    kind: StructuralAlertKind::CrossDomainEdge,
+                    severity: AlertSeverity::Warning,
+                    title: format!("Cross-domain edge: {from_domain} -> {to_domain}"),
+                    message: format!(
+                        "`{}` ({from_domain}) now has a `{}` edge to `{}` ({to_domain}).",
+                        from_node.label,
+                        edge.kind.as_str(),
+                        to_node.label
+                    ),
+                    node_ids: vec![edge.from.clone(), edge.to.clone()],
+                    edge_refs: vec![edge_ref],
+                    signal_field: None,
+                });
+            }
+        }
+
+        // Sort Critical before Warning, then deterministically by kind and id.
+        alerts.sort_by(|a, b| {
+            b.severity
+                .cmp(&a.severity)
+                .then_with(|| a.kind.cmp(&b.kind))
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        alerts
     }
 }
 
@@ -1210,5 +1479,207 @@ mod tests {
         ]
         .join("\n");
         assert_eq!(md, expected_md);
+    }
+
+    #[test]
+    fn structural_alerts_detect_lost_runtime_signals_and_ignore_gains() {
+        let mut base = ArchGraph::new();
+        let mut pay_before = make_node("action:Pay", Layer::Action, "Billing", 10);
+        pay_before.signals = RuntimeSignals {
+            uses_row_lock: true,
+            uses_after_commit: true,
+            uses_transaction: true,
+            has_lifecycle_hook: true,
+            ..RuntimeSignals::default()
+        };
+        base.add_node(pay_before);
+
+        let mut gain_before = make_node("action:Safe", Layer::Action, "Billing", 20);
+        gain_before.signals.uses_row_lock = false;
+        base.add_node(gain_before);
+
+        let mut head = ArchGraph::new();
+        let mut pay_after = make_node("action:Pay", Layer::Action, "Billing", 10);
+        pay_after.signals = RuntimeSignals::default();
+        head.add_node(pay_after);
+
+        let mut gain_after = make_node("action:Safe", Layer::Action, "Billing", 20);
+        gain_after.signals.uses_row_lock = true;
+        head.add_node(gain_after);
+
+        let diff = base.diff(&head, DiffOptions::default());
+        let alerts = base.structural_alerts(&head, &diff);
+
+        assert_eq!(alerts.len(), 4);
+        assert!(alerts
+            .iter()
+            .all(|a| a.kind == StructuralAlertKind::LostSignal));
+        assert!(alerts.iter().all(|a| a.node_ids == vec!["action:Pay"]));
+
+        // Critical lost signals come before Warning (`has_lifecycle_hook`).
+        assert_eq!(alerts[0].severity, AlertSeverity::Critical);
+        assert_eq!(alerts[1].severity, AlertSeverity::Critical);
+        assert_eq!(alerts[2].severity, AlertSeverity::Critical);
+        assert_eq!(alerts[3].severity, AlertSeverity::Warning);
+        assert_eq!(
+            alerts[3].signal_field.as_deref(),
+            Some("has_lifecycle_hook")
+        );
+
+        let fields: BTreeSet<&str> = alerts
+            .iter()
+            .filter_map(|a| a.signal_field.as_deref())
+            .collect();
+        assert_eq!(
+            fields,
+            BTreeSet::from([
+                "has_lifecycle_hook",
+                "uses_after_commit",
+                "uses_row_lock",
+                "uses_transaction",
+            ])
+        );
+    }
+
+    #[test]
+    fn structural_alerts_flag_new_and_expanded_cycles_but_ignore_existing_cycles() {
+        let mut base = ArchGraph::new();
+        for id in ["a", "b", "c", "x", "y"] {
+            base.add_node(make_node(id, Layer::Service, "Core", 1));
+        }
+        // Pre-existing cycle x <-> y should not trigger an alert.
+        base.add_edge(Edge {
+            from: "x".into(),
+            to: "y".into(),
+            kind: EdgeKind::Calls,
+            confidence: Confidence::Detected,
+            label: None,
+            from_method: None,
+            file: None,
+            line: None,
+        });
+        base.add_edge(Edge {
+            from: "y".into(),
+            to: "x".into(),
+            kind: EdgeKind::Calls,
+            confidence: Confidence::Detected,
+            label: None,
+            from_method: None,
+            file: None,
+            line: None,
+        });
+        // Base chain a -> b -> c (not yet cyclic).
+        base.add_edge(Edge {
+            from: "a".into(),
+            to: "b".into(),
+            kind: EdgeKind::Calls,
+            confidence: Confidence::Detected,
+            label: None,
+            from_method: None,
+            file: None,
+            line: None,
+        });
+        base.add_edge(Edge {
+            from: "b".into(),
+            to: "c".into(),
+            kind: EdgeKind::Calls,
+            confidence: Confidence::Detected,
+            label: None,
+            from_method: None,
+            file: None,
+            line: None,
+        });
+
+        let mut head = base.clone();
+        // Close the 3-node cycle c -> a.
+        head.add_edge(Edge {
+            from: "c".into(),
+            to: "a".into(),
+            kind: EdgeKind::Calls,
+            confidence: Confidence::Detected,
+            label: None,
+            from_method: None,
+            file: None,
+            line: None,
+        });
+
+        let diff = base.diff(&head, DiffOptions::default());
+        let alerts = base.structural_alerts(&head, &diff);
+
+        assert_eq!(alerts.len(), 1);
+        let cycle = &alerts[0];
+        assert_eq!(cycle.kind, StructuralAlertKind::NewCycle);
+        assert_eq!(cycle.severity, AlertSeverity::Critical);
+        assert_eq!(cycle.node_ids, vec!["a", "b", "c"]);
+        assert_eq!(cycle.edge_refs, vec!["a->b", "b->c", "c->a"]);
+    }
+
+    #[test]
+    fn structural_alerts_flag_cross_domain_edges_only_for_distinct_domains() {
+        let mut base = ArchGraph::new();
+        base.add_node(make_node("orders:Create", Layer::Action, "Orders", 1));
+        base.add_node(make_node("orders:Order", Layer::Model, "Orders", 2));
+        base.add_node(make_node("billing:Charge", Layer::Service, "Billing", 3));
+        base.add_node(Node {
+            id: "route:POST /orders".into(),
+            label: "POST /orders".into(),
+            layer: Layer::Route,
+            domain: None,
+            file: None,
+            line: None,
+            signals: RuntimeSignals::default(),
+            symbols: Vec::new(),
+        });
+
+        let mut head = base.clone();
+        // Same-domain edge: should NOT alert.
+        head.add_edge(Edge {
+            from: "orders:Create".into(),
+            to: "orders:Order".into(),
+            kind: EdgeKind::Writes,
+            confidence: Confidence::Detected,
+            label: None,
+            from_method: None,
+            file: None,
+            line: None,
+        });
+        // Layer-to-domain edge (route has no domain): should NOT alert.
+        head.add_edge(Edge {
+            from: "route:POST /orders".into(),
+            to: "orders:Create".into(),
+            kind: EdgeKind::RouteAction,
+            confidence: Confidence::Detected,
+            label: None,
+            from_method: None,
+            file: None,
+            line: None,
+        });
+        // Cross-domain edge Orders -> Billing: MUST alert.
+        head.add_edge(Edge {
+            from: "orders:Create".into(),
+            to: "billing:Charge".into(),
+            kind: EdgeKind::Calls,
+            confidence: Confidence::Detected,
+            label: None,
+            from_method: None,
+            file: None,
+            line: None,
+        });
+
+        let diff = base.diff(&head, DiffOptions::default());
+        let alerts = base.structural_alerts(&head, &diff);
+
+        assert_eq!(alerts.len(), 1);
+        let alert = &alerts[0];
+        assert_eq!(alert.kind, StructuralAlertKind::CrossDomainEdge);
+        assert_eq!(alert.severity, AlertSeverity::Warning);
+        assert_eq!(alert.node_ids, vec!["orders:Create", "billing:Charge"]);
+        assert_eq!(alert.edge_refs, vec!["orders:Create->billing:Charge"]);
+        assert!(alert.title.contains("Orders -> Billing"));
+
+        // Verify serde round-trip.
+        let json = serde_json::to_string(&alerts).expect("serialize alerts");
+        let parsed: Vec<StructuralAlert> = serde_json::from_str(&json).expect("deserialize alerts");
+        assert_eq!(parsed, alerts);
     }
 }

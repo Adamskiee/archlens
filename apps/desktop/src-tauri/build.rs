@@ -6,6 +6,7 @@ const COMMANDS: &[&str] = &[
     "get_feature_subgraph",
     "get_context_markdown",
     "get_git_diff_overlay",
+    "get_structural_diff",
     "get_git_diff_hunk",
     "get_source_snippet",
     "open_in_ide",

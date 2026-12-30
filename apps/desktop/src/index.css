@@ -2937,6 +2937,221 @@ body,
   border-color: var(--error-border);
 }
 
+/* Structural Diff Alerts (#86) */
+.arch-pill--cycle {
+  background-color: rgba(239, 68, 68, 0.16);
+  color: var(--error-text);
+  border: 1px solid rgba(239, 68, 68, 0.45);
+}
+
+.arch-pill--cross-domain {
+  background-color: rgba(236, 72, 153, 0.16);
+  color: var(--warning-text);
+  border: 1px solid rgba(236, 72, 153, 0.45);
+}
+
+.arch-structural-bar {
+  flex-shrink: 0;
+  background-color: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
+  padding: 4px 14px;
+}
+
+.arch-structural-bar--clean {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.arch-structural-bar--error {
+  border-bottom-color: rgba(248, 113, 113, 0.35);
+}
+
+.arch-structural-status {
+  font-size: 0.846rem;
+  color: var(--text-secondary);
+}
+
+.arch-structural-toggle {
+  width: 100%;
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 26px;
+  padding: 4px 0;
+  background: transparent;
+  border: none;
+  color: var(--text-primary);
+  font-size: 0.923rem;
+  cursor: pointer;
+  text-align: left;
+}
+
+.arch-structural-title {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.arch-structural-pills {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.arch-structural-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 6px 0 10px;
+  max-height: 240px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.arch-structural-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.arch-structural-tabs .arch-pill {
+  cursor: pointer;
+}
+
+.arch-structural-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.arch-structural-item {
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-app);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.arch-structural-item--critical {
+  border-left: 3px solid #ef4444;
+}
+
+.arch-structural-item--warning {
+  border-left: 3px solid #ec4899;
+}
+
+.arch-structural-item-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.arch-structural-item-title {
+  font-size: 0.923rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.arch-structural-item-msg {
+  margin: 0;
+  font-size: 0.846rem;
+  color: var(--text-secondary);
+}
+
+.arch-structural-node-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.arch-structural-node-btn {
+  appearance: none;
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  padding: 2px 6px;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 0.77rem;
+  cursor: pointer;
+}
+
+.arch-structural-node-btn:hover {
+  border-color: var(--border-accent);
+}
+
+.arch-structural-edges {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 8px;
+}
+
+.arch-structural-edge-group {
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background-color: var(--bg-app);
+  padding: 6px 10px;
+}
+
+.arch-structural-edge-heading {
+  font-size: 0.77rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+.arch-structural-edge-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.arch-structural-edge-item {
+  font-family: var(--font-mono);
+  font-size: 0.77rem;
+  word-break: break-all;
+}
+
+.arch-structural-edge-item--removed {
+  color: var(--error-text);
+}
+
+.arch-structural-edge-item--added {
+  color: #22c55e;
+}
+
+.arch-edge--cycle path {
+  stroke: #ef4444;
+  stroke-width: 3;
+}
+
+.arch-edge--cross-domain path {
+  stroke: #ec4899;
+  stroke-width: 3;
+  stroke-dasharray: 8 4;
+}
+
+.arch-edge--structural-added path {
+  stroke: #22c55e;
+  stroke-width: 2.5;
+}
+
 /* Focus Canvas Neighbor Expansion Pickers */
 .react-flow__node:has(.arch-entity--picker-open) {
   z-index: 1000 !important;
