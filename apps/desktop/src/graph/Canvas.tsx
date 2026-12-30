@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Background,
   BackgroundVariant,
@@ -16,7 +16,13 @@ import type { ClusteredEdge } from '../api/tauri';
 import { GraphLegend } from '../components/GraphLegend';
 import { ClusterNode } from './ClusterNode';
 import { EntityNode } from './EntityNode';
+import {
+  computeAnchoredViewport,
+  getNodeAbsolutePosition,
+  type ViewportState,
+} from './focus';
 import type { DiffStatus } from './layout';
+import { NeighborExpandContext, type ExpandNeighborsHandler } from './NeighborPicker';
 
 const nodeTypes: NodeTypes = {
   cluster: ClusterNode,
@@ -45,6 +51,14 @@ export interface CanvasProps {
   viewportAction?: ViewportAction | null;
   onSelectEntity?: (nodeId: string | null) => void;
   onSelectEdge?: (edgeId: string | null) => void;
+  onExpandNeighbors?: ExpandNeighborsHandler;
+}
+
+interface PendingAnchor {
+  nodeId: string;
+  absPosition: { x: number; y: number };
+  viewport: ViewportState;
+  signature: string;
 }
 
 interface EdgeTooltipState {
@@ -99,14 +113,16 @@ function CanvasInner({
   viewportAction,
   onSelectEntity,
   onSelectEdge,
+  onExpandNeighbors,
 }: CanvasProps) {
-  const { fitView, setCenter, getZoom, zoomIn, zoomOut } = useReactFlow();
+  const { fitView, getViewport, setCenter, setViewport, getZoom, zoomIn, zoomOut } = useReactFlow();
   const prefersLight = useMediaQuery('(prefers-color-scheme: light)');
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
   const colorMode = colorModeProp ?? (prefersLight ? 'light' : 'dark');
   const isLight = colorMode === 'light';
   const [hoveredEdge, setHoveredEdge] = useState<EdgeTooltipState | null>(null);
   const pendingFocusRef = useRef<FocusTarget | null>(null);
+  const pendingAnchorRef = useRef<PendingAnchor | null>(null);
   const nodesRef = useRef(nodes);
 
   useEffect(() => {
@@ -123,18 +139,61 @@ function CanvasInner({
         .join('|'),
     [nodes],
   );
+  const structureSignatureRef = useRef(structureSignature);
+
+  useEffect(() => {
+    structureSignatureRef.current = structureSignature;
+  }, [structureSignature]);
+
+  const handleExpandNeighbors = useCallback<ExpandNeighborsHandler>(
+    (anchorNodeId, neighborIds) => {
+      if (!onExpandNeighbors || neighborIds.length === 0) {
+        return;
+      }
+      const absPosition = getNodeAbsolutePosition(nodesRef.current, anchorNodeId);
+      if (absPosition) {
+        pendingAnchorRef.current = {
+          nodeId: anchorNodeId,
+          absPosition,
+          viewport: getViewport(),
+          signature: structureSignatureRef.current,
+        };
+      }
+      onExpandNeighbors(anchorNodeId, neighborIds);
+    },
+    [getViewport, onExpandNeighbors],
+  );
 
   useEffect(() => {
     if (nodes.length === 0 || pendingFocusRef.current) {
       return;
     }
+    const pendingAnchor = pendingAnchorRef.current;
+    if (pendingAnchor) {
+      if (pendingAnchor.signature === structureSignature) {
+        return;
+      }
+      pendingAnchorRef.current = null;
+      const nextAbs = getNodeAbsolutePosition(nodesRef.current, pendingAnchor.nodeId);
+      if (nextAbs) {
+        const nextViewport = computeAnchoredViewport(
+          pendingAnchor.absPosition,
+          nextAbs,
+          pendingAnchor.viewport,
+        );
+        const frameId = requestAnimationFrame(() => {
+          void setViewport(nextViewport, { duration: reducedMotion ? 0 : 220 });
+        });
+        return () => cancelAnimationFrame(frameId);
+      }
+    }
     const frameId = requestAnimationFrame(() => {
-      if (!pendingFocusRef.current) {
+      if (!pendingFocusRef.current && !pendingAnchorRef.current) {
         void fitView({ padding: 0.12 });
       }
     });
     return () => cancelAnimationFrame(frameId);
-  }, [fitView, nodes.length, structureSignature]);
+  }, [fitView, nodes.length, reducedMotion, setViewport, structureSignature]);
 
   useEffect(() => {
     if (!focusTarget) {
@@ -200,7 +259,7 @@ function CanvasInner({
   }, [fitView, reducedMotion, viewportAction, zoomIn, zoomOut]);
 
   return (
-    <>
+    <NeighborExpandContext.Provider value={onExpandNeighbors ? handleExpandNeighbors : null}>
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -272,7 +331,7 @@ function CanvasInner({
       )}
 
       <GraphLegend />
-    </>
+    </NeighborExpandContext.Provider>
   );
 }
 
@@ -284,6 +343,7 @@ export function Canvas({
   viewportAction,
   onSelectEntity,
   onSelectEdge,
+  onExpandNeighbors,
 }: CanvasProps) {
   return (
     <div className="arch-canvas">
@@ -296,6 +356,7 @@ export function Canvas({
           viewportAction={viewportAction}
           onSelectEntity={onSelectEntity}
           onSelectEdge={onSelectEdge}
+          onExpandNeighbors={onExpandNeighbors}
         />
       </ReactFlowProvider>
     </div>

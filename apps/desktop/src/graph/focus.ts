@@ -1,7 +1,27 @@
 import type { ClusteredGraphView, GitDiffOverlay } from '../api/tauri';
+import { matchesEdgeFilter, type EdgeFilterState } from './filters';
 import { buildNeighborHighlight } from './neighbors';
 
 export type DiffIsolationMode = 'all' | 'changed_only' | 'changed_and_impacted';
+
+export interface HiddenNeighborEntry {
+  id: string;
+  label: string;
+  layer: string;
+  kinds: string[];
+  isCluster: boolean;
+}
+
+export interface NodeHiddenNeighbors {
+  incoming: HiddenNeighborEntry[];
+  outgoing: HiddenNeighborEntry[];
+}
+
+export interface ViewportState {
+  x: number;
+  y: number;
+  zoom: number;
+}
 
 export interface FocusCanvasState {
   active: boolean;
@@ -197,6 +217,205 @@ export function computeFocusWorkingSet(
     edges: keptEdges,
     total_node_count: keptNodes.length + collapsedNodeCount,
     total_edge_count: keptEdges.length,
+  };
+}
+
+/**
+ * Adds one or more hidden neighbors into the active Focus Canvas working set.
+ * Pins each added non-anchor node and clears any pruned override so it remains visible.
+ */
+export function addNodesToFocusWorkingSet(
+  state: FocusCanvasState,
+  nodeIds: ReadonlyArray<string>,
+): FocusCanvasState {
+  if (!state.active || nodeIds.length === 0) {
+    return state;
+  }
+
+  const pinnedNodeIds = new Set(state.pinnedNodeIds);
+  const prunedNodeIds = new Set(state.prunedNodeIds);
+  let changed = false;
+
+  for (const nodeId of nodeIds) {
+    if (!nodeId) {
+      continue;
+    }
+    if (prunedNodeIds.delete(nodeId)) {
+      changed = true;
+    }
+    if (nodeId !== state.anchorNodeId && !pinnedNodeIds.has(nodeId)) {
+      pinnedNodeIds.add(nodeId);
+      changed = true;
+    }
+  }
+
+  if (!changed) {
+    return state;
+  }
+
+  return {
+    ...state,
+    pinnedNodeIds,
+    prunedNodeIds,
+  };
+}
+
+/**
+ * Computes hidden incoming and outgoing 1-hop neighbors for every visible node in
+ * the active Focus Canvas working set relative to the full available graph view.
+ */
+export function computeHiddenNeighborsByNode(
+  fullView: ClusteredGraphView,
+  workingView: ClusteredGraphView,
+  edgeFilter?: EdgeFilterState | null,
+): Map<string, NodeHiddenNeighbors> {
+  const result = new Map<string, NodeHiddenNeighbors>();
+  const nodeById = new Map(fullView.nodes.map((node) => [node.id, node]));
+  const clusterById = new Map(fullView.clusters.map((cluster) => [cluster.id, cluster]));
+
+  const fullVisibleIds = new Set<string>([
+    ...fullView.clusters.filter((cluster) => !cluster.expanded).map((cluster) => cluster.id),
+    ...fullView.nodes.map((node) => node.id),
+  ]);
+  const workingVisibleIds = new Set<string>([
+    ...workingView.clusters.filter((cluster) => !cluster.expanded).map((cluster) => cluster.id),
+    ...workingView.nodes.map((node) => node.id),
+  ]);
+
+  type Bucket = {
+    incoming: Map<string, Set<string>>;
+    outgoing: Map<string, Set<string>>;
+  };
+  const buckets = new Map<string, Bucket>();
+
+  const record = (
+    visibleId: string,
+    direction: 'incoming' | 'outgoing',
+    hiddenId: string,
+    kinds: string[],
+  ) => {
+    let bucket = buckets.get(visibleId);
+    if (!bucket) {
+      bucket = { incoming: new Map(), outgoing: new Map() };
+      buckets.set(visibleId, bucket);
+    }
+    const dirMap = bucket[direction];
+    let kindSet = dirMap.get(hiddenId);
+    if (!kindSet) {
+      kindSet = new Set<string>();
+      dirMap.set(hiddenId, kindSet);
+    }
+    for (const kind of kinds) {
+      if (kind) {
+        kindSet.add(kind);
+      }
+    }
+  };
+
+  for (const edge of fullView.edges) {
+    if (edgeFilter && !matchesEdgeFilter(edge, edgeFilter)) {
+      continue;
+    }
+    if (edge.from === edge.to) {
+      continue;
+    }
+    if (!fullVisibleIds.has(edge.from) || !fullVisibleIds.has(edge.to)) {
+      continue;
+    }
+
+    const fromVisible = workingVisibleIds.has(edge.from);
+    const toVisible = workingVisibleIds.has(edge.to);
+    if (toVisible && !fromVisible) {
+      record(edge.to, 'incoming', edge.from, edge.kinds);
+    } else if (fromVisible && !toVisible) {
+      record(edge.from, 'outgoing', edge.to, edge.kinds);
+    }
+  }
+
+  const toEntries = (dirMap: Map<string, Set<string>>): HiddenNeighborEntry[] => {
+    const entries: HiddenNeighborEntry[] = [];
+    for (const [hiddenId, kindSet] of dirMap.entries()) {
+      const node = nodeById.get(hiddenId);
+      const kinds = Array.from(kindSet).sort((a, b) => a.localeCompare(b));
+      if (node) {
+        entries.push({
+          id: node.id,
+          label: node.label,
+          layer: node.layer,
+          kinds,
+          isCluster: false,
+        });
+        continue;
+      }
+      const cluster = clusterById.get(hiddenId);
+      if (cluster) {
+        entries.push({
+          id: cluster.id,
+          label: cluster.label,
+          layer: cluster.kind,
+          kinds,
+          isCluster: true,
+        });
+      }
+    }
+    return entries.sort((a, b) => a.label.localeCompare(b.label) || a.id.localeCompare(b.id));
+  };
+
+  for (const [visibleId, bucket] of buckets.entries()) {
+    const incoming = toEntries(bucket.incoming);
+    const outgoing = toEntries(bucket.outgoing);
+    if (incoming.length > 0 || outgoing.length > 0) {
+      result.set(visibleId, { incoming, outgoing });
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Resolves a React Flow node's absolute coordinates by summing ancestor cluster offsets.
+ */
+export function getNodeAbsolutePosition(
+  nodes: ReadonlyArray<{ id: string; parentId?: string; position: { x: number; y: number } }>,
+  nodeId: string,
+): { x: number; y: number } | null {
+  const byId = new Map(nodes.map((item) => [item.id, item]));
+  const target = byId.get(nodeId);
+  if (!target) {
+    return null;
+  }
+  let x = target.position.x;
+  let y = target.position.y;
+  let parentId = target.parentId;
+  const visited = new Set<string>([target.id]);
+  while (parentId && !visited.has(parentId)) {
+    visited.add(parentId);
+    const parent = byId.get(parentId);
+    if (!parent) {
+      break;
+    }
+    x += parent.position.x;
+    y += parent.position.y;
+    parentId = parent.parentId;
+  }
+  return { x, y };
+}
+
+/**
+ * Computes the next viewport translation so an anchored node keeps the same
+ * screen-space position after layout moves it.
+ */
+export function computeAnchoredViewport(
+  previousAbs: { x: number; y: number },
+  nextAbs: { x: number; y: number },
+  viewport: ViewportState,
+): ViewportState {
+  const dx = nextAbs.x - previousAbs.x;
+  const dy = nextAbs.y - previousAbs.y;
+  return {
+    x: viewport.x - dx * viewport.zoom,
+    y: viewport.y - dy * viewport.zoom,
+    zoom: viewport.zoom,
   };
 }
 
