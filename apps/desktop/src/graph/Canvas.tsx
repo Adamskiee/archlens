@@ -110,14 +110,13 @@ function CanvasInner({
     nodesRef.current = nodes;
   }, [nodes]);
 
-  // Only re-fit viewport when layout geometry changes and no explicit focus pan is pending.
-  const layoutSignature = useMemo(
+  // Only re-fit viewport when the set of visible nodes changes (project load, cluster toggle, focus),
+  // not when an already-visible entity node merely expands or collapses its inline symbols.
+  const structureSignature = useMemo(
     () =>
       nodes
-        .map(
-          (node) =>
-            `${node.id}@${node.position.x},${node.position.y}:${node.style?.width ?? ''}x${node.style?.height ?? ''}`,
-        )
+        .map((node) => node.id)
+        .sort()
         .join('|'),
     [nodes],
   );
@@ -132,7 +131,7 @@ function CanvasInner({
       }
     });
     return () => cancelAnimationFrame(frameId);
-  }, [fitView, layoutSignature, nodes.length]);
+  }, [fitView, nodes.length, structureSignature]);
 
   useEffect(() => {
     if (!focusTarget) {

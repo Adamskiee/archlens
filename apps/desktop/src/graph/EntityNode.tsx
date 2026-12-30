@@ -2,6 +2,7 @@ import { memo } from 'react';
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
 import type { RuntimeSignals } from '../api/tauri';
 import type { EntityNodeData } from './layout';
+import { getExpandableSymbols, MAX_INLINE_SYMBOLS, visibilityMarker } from './symbols';
 
 export type EntityFlowNode = Node<EntityNodeData, 'entity'>;
 
@@ -23,8 +24,24 @@ function getEntitySignals(signals: RuntimeSignals): Array<{ key: string; label: 
 }
 
 function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
-  const { node, dimmed, diffStatus, impactRole, impactDepth, neighborRole, selected, pinned } = data;
+  const {
+    node,
+    dimmed,
+    diffStatus,
+    impactRole,
+    impactDepth,
+    neighborRole,
+    selected,
+    pinned,
+    symbolsExpanded,
+    activeMethodName,
+    onToggleExpand,
+    onSelectMethod,
+  } = data;
   const signalPills = getEntitySignals(node.signals);
+  const allExpandableSymbols = getExpandableSymbols(node.symbols);
+  const symbolCount = allExpandableSymbols.length;
+  const expandableSymbols = symbolsExpanded ? allExpandableSymbols : [];
   const fileLocation = node.file
     ? `${node.file}${node.line !== null ? `:${node.line}` : ''}`
     : null;
@@ -55,6 +72,7 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
 
   const rootClassName = [
     'arch-entity',
+    symbolsExpanded && expandableSymbols.length > 0 ? 'arch-entity--expanded' : '',
     diffStatus ? `arch-entity--diff-${diffStatus}` : '',
     impactTone ? `arch-entity--impact-${impactTone}` : '',
     neighborTone ? `arch-entity--neighbor-${neighborTone}` : '',
@@ -94,6 +112,28 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
             ))}
           </div>
         )}
+        {symbolCount > 0 && (
+          <button
+            type="button"
+            className={
+              symbolsExpanded
+                ? 'arch-entity-symbols-toggle arch-entity-symbols-toggle--expanded nodrag'
+                : 'arch-entity-symbols-toggle nodrag'
+            }
+            aria-expanded={Boolean(symbolsExpanded)}
+            aria-label={`${symbolsExpanded ? 'Collapse' : 'Expand'} ${symbolCount} ${symbolCount === 1 ? 'symbol' : 'symbols'} in ${node.label}`}
+            title={`${symbolsExpanded ? 'Collapse' : 'Expand'} ${symbolCount} ${symbolCount === 1 ? 'symbol' : 'symbols'}`}
+            onClick={(event) => {
+              event.stopPropagation();
+              onToggleExpand?.(node.id);
+            }}
+          >
+            <span className="arch-entity-symbols-chevron" aria-hidden="true">
+              {symbolsExpanded ? '▾' : '▸'}
+            </span>
+            <span className="arch-entity-symbols-count">{symbolCount}</span>
+          </button>
+        )}
       </div>
 
       <div className="arch-entity-label" title={node.id}>
@@ -103,6 +143,46 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
       {fileLocation && (
         <div className="arch-entity-file" title={fileLocation}>
           {fileLocation}
+        </div>
+      )}
+
+      {symbolsExpanded && expandableSymbols.length > 0 && (
+        <div className="arch-entity-symbol-list nodrag" role="group" aria-label={`${node.label} symbols`}>
+          {expandableSymbols.map((sym, index) => {
+            const marker = visibilityMarker(sym.visibility);
+            const isActive = activeMethodName === sym.name;
+            return (
+              <button
+                key={`${sym.kind}-${sym.name}-${sym.line}-${index}`}
+                type="button"
+                className={
+                  isActive
+                    ? 'arch-entity-symbol-btn arch-entity-symbol-btn--active'
+                    : 'arch-entity-symbol-btn'
+                }
+                aria-pressed={isActive}
+                title={sym.signature ?? `${marker.label} ${sym.kind} ${sym.name} (line ${sym.line})`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onSelectMethod?.(node.id, sym.name);
+                }}
+              >
+                <span
+                  className={`arch-symbol-vis arch-symbol-vis--${sym.visibility ?? 'public'}`}
+                  aria-hidden="true"
+                >
+                  {marker.symbol}
+                </span>
+                <span className="arch-entity-symbol-name">{sym.name}</span>
+                <span className="arch-entity-symbol-line">{`:${sym.line}`}</span>
+              </button>
+            );
+          })}
+          {expandableSymbols.length > MAX_INLINE_SYMBOLS && (
+            <div className="arch-entity-symbol-overflow">
+              {`${expandableSymbols.length} symbols (scroll for more)`}
+            </div>
+          )}
         </div>
       )}
 

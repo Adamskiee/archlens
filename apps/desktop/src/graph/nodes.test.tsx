@@ -338,4 +338,80 @@ describe('ClusterNode and EntityNode rendering', () => {
     );
     expect(clusterHtml).toContain('arch-cluster--neighbor-outgoing');
   });
+
+  it('renders compact symbol count pill and expand toggle, and reveals inline symbols when expanded', () => {
+    const nodeWithSymbols = {
+      id: 'service:BillingService',
+      label: 'BillingService',
+      layer: 'service',
+      parent_cluster_id: 'domain:billing',
+      domain: 'Billing',
+      file: 'app/Services/BillingService.php',
+      line: 5,
+      signals: {
+        has_lifecycle_hook: false,
+        uses_transaction: false,
+        uses_row_lock: false,
+        uses_after_commit: false,
+        extensions: {},
+      },
+      symbols: [
+        { name: 'BillingService', kind: 'class' as const, visibility: 'public' as const, line: 5 },
+        {
+          name: 'charge',
+          kind: 'method' as const,
+          visibility: 'public' as const,
+          signature: 'charge(int $cents): bool',
+          line: 12,
+        },
+        {
+          name: 'verifySignature',
+          kind: 'method' as const,
+          visibility: 'private' as const,
+          line: 28,
+        },
+      ],
+    };
+
+    const collapsedHtml = renderToStaticMarkup(
+      <ReactFlowProvider>
+        <EntityNode
+          {...makeNodeProps('service:BillingService', 'entity', {
+            node: nodeWithSymbols,
+            dimmed: false,
+            symbolsExpanded: false,
+          } satisfies EntityNodeData)}
+        />
+      </ReactFlowProvider>,
+    );
+    expect(collapsedHtml).toContain('arch-entity-symbols-toggle');
+    expect(collapsedHtml).toContain('aria-expanded="false"');
+    expect(collapsedHtml).toContain('▸');
+    expect(collapsedHtml).toContain('>2<');
+    expect(collapsedHtml).not.toContain('arch-entity-symbol-list');
+    expect(collapsedHtml).not.toContain('verifySignature');
+
+    const expandedHtml = renderToStaticMarkup(
+      <ReactFlowProvider>
+        <EntityNode
+          {...makeNodeProps('service:BillingService', 'entity', {
+            node: nodeWithSymbols,
+            dimmed: false,
+            symbolsExpanded: true,
+            activeMethodName: 'charge',
+          } satisfies EntityNodeData)}
+        />
+      </ReactFlowProvider>,
+    );
+    expect(expandedHtml).toContain('arch-entity--expanded');
+    expect(expandedHtml).toContain('aria-expanded="true"');
+    expect(expandedHtml).toContain('▾');
+    expect(expandedHtml).toContain('arch-entity-symbol-list');
+    expect(expandedHtml).toContain('charge');
+    expect(expandedHtml).toContain(':12');
+    expect(expandedHtml).toContain('verifySignature');
+    expect(expandedHtml).toContain(':28');
+    expect(expandedHtml).toContain('arch-entity-symbol-btn--active');
+    expect(expandedHtml).toContain('aria-pressed="true"');
+  });
 });

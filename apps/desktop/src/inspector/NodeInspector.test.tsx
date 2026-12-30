@@ -626,5 +626,128 @@ describe('NodeInspector', () => {
       expect(findElement(tree, (el) => el.props.className === 'arch-peek-diff-line arch-peek-diff-add')).not.toBeNull();
       expect(findElement(tree, (el) => el.props.className === 'arch-peek-diff-line arch-peek-diff-del')).not.toBeNull();
     });
+
+    it('renders searchable Symbol Outline with visibility, signatures, line numbers, and filters', async () => {
+      const detailsWithSymbols: NodeDetails = {
+        ...sampleDetails,
+        node: {
+          ...sampleDetails.node,
+          symbols: [
+            { name: 'CreateOrder', kind: 'class', visibility: 'public', line: 8 },
+            {
+              name: 'handle',
+              kind: 'method',
+              visibility: 'public',
+              signature: 'handle(OrderData $data): Order',
+              line: 14,
+            },
+            {
+              name: 'guardStock',
+              kind: 'method',
+              visibility: 'private',
+              signature: 'guardStock(int $qty): void',
+              line: 42,
+            },
+          ],
+        },
+      };
+
+      const html = renderToStaticMarkup(
+        <NodeInspector
+          details={detailsWithSymbols}
+          loading={false}
+          error={null}
+          diffStatus={null}
+          activeMethodName="handle"
+          onSelectMethod={vi.fn()}
+          onClose={vi.fn()}
+          onSelectNeighbor={vi.fn()}
+          onCopyContext={vi.fn().mockResolvedValue(undefined)}
+        />,
+      );
+
+      expect(html).toContain('Symbol Outline (3)');
+      expect(html).toContain('aria-label="Filter symbols"');
+      expect(html).toContain('Classes');
+      expect(html).toContain('Methods');
+      expect(html).toContain('handle(OrderData $data): Order');
+      expect(html).toContain('L14');
+      expect(html).toContain('private ');
+      expect(html).toContain('guardStock');
+      expect(html).toContain('L42');
+      expect(html).toContain('arch-symbol-item--active');
+
+      // Test interactive filtering and method highlight callback via mocked hooks.
+      const stateValues: unknown[] = [];
+      const refValues: Array<{ current: unknown }> = [];
+      let stateCursor = 0;
+      let refCursor = 0;
+      const onSelectMethod = vi.fn();
+
+      vi.doMock('react', async () => {
+        const actual = await vi.importActual<typeof import('react')>('react');
+        return {
+          ...actual,
+          useRef: <T,>(initial: T) => {
+            const index = refCursor++;
+            if (!(index in refValues)) {
+              refValues[index] = { current: initial };
+            }
+            return refValues[index] as { current: T };
+          },
+          useState: <T,>(initial: T) => {
+            const index = stateCursor++;
+            if (!(index in stateValues)) {
+              stateValues[index] = initial;
+            }
+            const setState = (next: T) => {
+              stateValues[index] = next;
+            };
+            return [stateValues[index] as T, setState] as const;
+          },
+          useEffect: () => {},
+        };
+      });
+
+      const { NodeInspector: HookedInspector } = await import('./NodeInspector');
+      const render = () => {
+        stateCursor = 0;
+        refCursor = 0;
+        return HookedInspector({
+          details: detailsWithSymbols,
+          loading: false,
+          error: null,
+          diffStatus: null,
+          activeMethodName: 'handle',
+          onSelectMethod,
+          onClose: vi.fn(),
+          onSelectNeighbor: vi.fn(),
+          onCopyContext: vi.fn().mockResolvedValue(undefined),
+        });
+      };
+
+      let tree = render();
+      const searchInput = findElement(
+        tree,
+        (el) => el.type === 'input' && el.props['aria-label'] === 'Filter symbols',
+      );
+      expect(searchInput).not.toBeNull();
+      (searchInput!.props.onChange as (e: { target: { value: string } }) => void)({
+        target: { value: 'guard' },
+      });
+
+      tree = render();
+      const guardBtn = findElement(
+        tree,
+        (el) => el.type === 'button' && el.props.children === 'guardStock',
+      );
+      expect(guardBtn).not.toBeNull();
+      expect(
+        findElement(tree, (el) => el.type === 'button' && el.props.children === 'handle'),
+      ).toBeNull();
+
+      (guardBtn!.props.onClick as () => void)();
+      expect(onSelectMethod).toHaveBeenCalledWith('action:CreateOrder', 'guardStock');
+    });
   });
 });

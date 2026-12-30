@@ -22,6 +22,12 @@ import {
   type NeighborHighlightMap,
   type NeighborRole,
 } from './neighbors';
+import {
+  computeExpandedEntityHeight,
+  edgeMatchesMethod,
+  getExpandableSymbols,
+  type ActiveMethodSelection,
+} from './symbols';
 
 export const COLLAPSED_CLUSTER_WIDTH = 240;
 export const COLLAPSED_CLUSTER_HEIGHT = 96;
@@ -86,6 +92,10 @@ export interface EntityNodeData extends Record<string, unknown> {
   neighborRole?: NeighborRole | null;
   selected?: boolean;
   pinned?: boolean;
+  symbolsExpanded?: boolean;
+  activeMethodName?: string | null;
+  onToggleExpand?: (nodeId: string) => void;
+  onSelectMethod?: (nodeId: string, methodName: string) => void;
 }
 
 export interface GraphLayoutResult {
@@ -102,6 +112,10 @@ export interface VisualDecorationOptions {
   selectedNodeId?: string | null;
   selectedEdgeId?: string | null;
   pinnedNodeIds?: ReadonlySet<string> | null;
+  expandedNodeIds?: ReadonlySet<string>;
+  activeMethod?: ActiveMethodSelection | null;
+  onToggleNodeExpand?: (nodeId: string) => void;
+  onSelectMethod?: (nodeId: string, methodName: string) => void;
 }
 
 export type LayoutClusteredGraphOptions = VisualDecorationOptions;
@@ -191,6 +205,7 @@ function mapEdge(
   selectedEdgeId: string | null = null,
   impactHighlight: ImpactHighlightMap | null = null,
   neighborHighlight: NeighborHighlightMap | null = null,
+  activeMethod: ActiveMethodSelection | null = null,
 ): Edge {
   const fromStatus = resolveDiffStatus(edge.from, addedIds, modifiedIds, impactedIds, clusterCounts);
   const toStatus = resolveDiffStatus(edge.to, addedIds, modifiedIds, impactedIds, clusterCounts);
@@ -217,6 +232,10 @@ function mapEdge(
   const neighborEdgeDir = isNeighborActive
     ? getNeighborEdgeDirection(neighborHighlight, edge.id)
     : null;
+  const isMethodFilterActive = activeMethod !== null && !isImpactActive;
+  const matchesActiveMethod = isMethodFilterActive
+    ? edgeMatchesMethod(edge, activeMethod.nodeId, activeMethod.methodName)
+    : false;
 
   const style: Record<string, string | number> = {};
   if (edge.confidence === 'inferred') {
@@ -232,10 +251,17 @@ function mapEdge(
   } else if (isImpactActive) {
     style.opacity = 0.16;
   }
-  if (neighborEdgeDir) {
+  if (neighborEdgeDir && !isMethodFilterActive) {
     style.stroke = NEIGHBOR_EDGE_COLORS[neighborEdgeDir];
     style.strokeWidth = 2.5;
-  } else if (isNeighborActive && !isSelected) {
+  } else if (isNeighborActive && !isSelected && !isMethodFilterActive) {
+    style.opacity = 0.16;
+  }
+  if (matchesActiveMethod) {
+    style.stroke = '#38bdf8';
+    style.strokeWidth = 3;
+    style.opacity = 1;
+  } else if (isMethodFilterActive && !isSelected) {
     style.opacity = 0.16;
   }
   if (isSelected) {
@@ -253,7 +279,9 @@ function mapEdge(
   if (diffStatus) {
     ariaParts.push(`diff: ${diffStatus}`);
   }
-  if (neighborEdgeDir === 'incoming') {
+  if (matchesActiveMethod && activeMethod) {
+    ariaParts.push(`from method ${activeMethod.methodName}`);
+  } else if (neighborEdgeDir === 'incoming') {
     ariaParts.push('incoming caller');
   } else if (neighborEdgeDir === 'outgoing') {
     ariaParts.push('outgoing dependency');
@@ -261,9 +289,11 @@ function mapEdge(
     ariaParts.push('bidirectional neighbor');
   }
 
-  const markerEnd = neighborEdgeDir
-    ? { type: MarkerType.ArrowClosed, color: NEIGHBOR_EDGE_COLORS[neighborEdgeDir] }
-    : undefined;
+  const markerEnd = matchesActiveMethod
+    ? { type: MarkerType.ArrowClosed, color: '#38bdf8' }
+    : neighborEdgeDir && !isMethodFilterActive
+      ? { type: MarkerType.ArrowClosed, color: NEIGHBOR_EDGE_COLORS[neighborEdgeDir] }
+      : undefined;
 
   return {
     id: edge.id,
@@ -277,14 +307,25 @@ function mapEdge(
     className: [
       diffStatus ? `arch-edge--diff-${diffStatus}` : '',
       impactEdgeTone ? `arch-edge--impact-${impactEdgeTone}` : '',
-      neighborEdgeDir ? `arch-edge--neighbor-${neighborEdgeDir}` : '',
-      (isNeighborActive && !neighborEdgeDir && !isSelected) ? 'arch-edge--dimmed' : '',
+      neighborEdgeDir && !isMethodFilterActive ? `arch-edge--neighbor-${neighborEdgeDir}` : '',
+      matchesActiveMethod ? 'arch-edge--method-match' : '',
+      ((isNeighborActive && !neighborEdgeDir && !isMethodFilterActive) ||
+        (isMethodFilterActive && !matchesActiveMethod)) &&
+      !isSelected
+        ? 'arch-edge--dimmed'
+        : '',
       isSelected ? 'arch-edge--selected' : '',
     ]
       .filter(Boolean)
       .join(' ') || undefined,
     style: Object.keys(style).length > 0 ? style : undefined,
-    data: { edge, diffStatus, kindSummary, neighborDirection: neighborEdgeDir },
+    data: {
+      edge,
+      diffStatus,
+      kindSummary,
+      neighborDirection: neighborEdgeDir,
+      methodMatch: matchesActiveMethod,
+    },
   };
 }
 
@@ -306,6 +347,10 @@ export function applyVisualDecorations(
   const selectedNodeId = options?.selectedNodeId ?? null;
   const selectedEdgeId = options?.selectedEdgeId ?? null;
   const pinnedNodeIds = options?.pinnedNodeIds ?? null;
+  const expandedNodeIds = options?.expandedNodeIds ?? null;
+  const activeMethod = options?.activeMethod ?? null;
+  const onToggleNodeExpand = options?.onToggleNodeExpand;
+  const onSelectMethod = options?.onSelectMethod;
 
   // Impact Mode takes visual precedence over 1-hop neighbor highlighting when active.
   const neighborHighlight =
@@ -401,6 +446,13 @@ export function applyVisualDecorations(
           neighborRole,
           selected: selectedNodeId === data.node.id,
           pinned: Boolean(pinnedNodeIds?.has(data.node.id)),
+          symbolsExpanded: expandedNodeIds ? expandedNodeIds.has(data.node.id) : data.symbolsExpanded,
+          activeMethodName:
+            activeMethod && activeMethod.nodeId === data.node.id
+              ? activeMethod.methodName
+              : null,
+          onToggleExpand: onToggleNodeExpand ?? data.onToggleExpand,
+          onSelectMethod: onSelectMethod ?? data.onSelectMethod,
         } satisfies EntityNodeData,
       };
     }
@@ -422,6 +474,7 @@ export function applyVisualDecorations(
       selectedEdgeId,
       impactHighlight,
       neighborHighlight,
+      activeMethod,
     );
   });
 
@@ -449,7 +502,9 @@ export async function layoutClusteredGraph(
 
   const clusterById = new Map<string, ClusterSummary>();
   const entityById = new Map<string, ClusteredNode>();
+  const entityHeightById = new Map<string, number>();
   const visibleNodeIds = new Set<string>();
+  const expandedNodeIds = options?.expandedNodeIds ?? null;
 
   const elkChildren: ElkNode[] = view.clusters.map((cluster) => {
     clusterById.set(cluster.id, cluster);
@@ -458,12 +513,18 @@ export async function layoutClusteredGraph(
     const clusterEntities = cluster.expanded ? (nodesByCluster.get(cluster.id) ?? []) : [];
     if (cluster.expanded && clusterEntities.length > 0) {
       const childElkNodes: ElkNode[] = clusterEntities.map((entity) => {
+        const expandableCount = getExpandableSymbols(entity.symbols).length;
+        const height =
+          expandedNodeIds?.has(entity.id) && expandableCount > 0
+            ? computeExpandedEntityHeight(ENTITY_NODE_HEIGHT, expandableCount)
+            : ENTITY_NODE_HEIGHT;
         entityById.set(entity.id, entity);
+        entityHeightById.set(entity.id, height);
         visibleNodeIds.add(entity.id);
         return {
           id: entity.id,
           width: ENTITY_NODE_WIDTH,
-          height: ENTITY_NODE_HEIGHT,
+          height,
         };
       });
 
@@ -536,26 +597,28 @@ export async function layoutClusteredGraph(
           continue;
         }
 
+        const entityHeight = entityHeightById.get(entity.id) ?? ENTITY_NODE_HEIGHT;
         flowNodes.push({
           id: entity.id,
           type: 'entity',
           parentId: entity.parent_cluster_id,
           extent: 'parent',
           width: ENTITY_NODE_WIDTH,
-          height: ENTITY_NODE_HEIGHT,
+          height: entityHeight,
           position: {
             x: laidOutEntity.x ?? 0,
             y: laidOutEntity.y ?? 0,
           },
           style: {
             width: ENTITY_NODE_WIDTH,
-            height: ENTITY_NODE_HEIGHT,
+            height: entityHeight,
           },
           data: {
             node: entity,
             dimmed: false,
             diffStatus: null,
             selected: false,
+            symbolsExpanded: Boolean(expandedNodeIds?.has(entity.id)),
           } satisfies EntityNodeData,
         });
       }
