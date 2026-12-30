@@ -22,6 +22,8 @@
     "allow-get-diagnostics",
     "allow-start-watch",
     "allow-stop-watch",
-    "allow-set-recent-projects"
+    "allow-set-recent-projects",
+    "allow-list-worktrees",
+    "allow-switch-worktree"
   ]
 }

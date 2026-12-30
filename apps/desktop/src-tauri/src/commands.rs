@@ -18,6 +18,7 @@ use crate::state::{
     AppState, ApprovedProjectsStore, LoadedWorkspace, ProjectSummary,
 };
 use crate::watcher::{start_watcher, WATCH_UPDATED_EVENT};
+use crate::worktrees::{list_sibling_worktrees, verify_sibling_worktree, WorktreeInfo};
 
 /// Reverse-dependency impact hits grouped by traversal depth.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -820,22 +821,25 @@ pub fn set_recent_projects(app: AppHandle, paths: Vec<String>) -> Result<(), Str
     crate::menu::update_recent_projects(&app, paths)
 }
 
-/// Scans or loads a cached project directory and sets it as the active workspace.
-#[tauri::command]
-pub async fn open_project(
-    path: String,
-    force_full: Option<bool>,
-    no_scan: Option<bool>,
-    state: State<'_, AppState>,
+async fn scan_and_swap_workspace(
+    state: &AppState,
+    project_root: PathBuf,
+    force_full: bool,
+    no_scan: bool,
+    stop_active_watcher: bool,
 ) -> Result<ProjectSummary, String> {
-    let project_root = validate_project_path(&path)?;
-    {
-        let approved = state.approved_projects.lock().await;
-        ensure_project_approved(&approved, &project_root)?;
+    if stop_active_watcher {
+        // Stop any active watcher BEFORE taking scan_lock so WatchHandle::stop()
+        // cannot deadlock against a watcher thread waiting on scan_lock.
+        let mut watch = state.watch_handle.lock().await;
+        if let Some(previous) = watch.take() {
+            previous.stop();
+        }
     }
+
     let options = WorkspaceScanOptions {
-        no_scan: no_scan.unwrap_or(false),
-        force_full: force_full.unwrap_or(false),
+        no_scan,
+        force_full,
         cache_path: None,
     };
 
@@ -864,19 +868,6 @@ pub async fn open_project(
     };
     let summary = project_summary(&loaded);
 
-    let next_root = loaded.project_root.clone();
-    {
-        let mut watch = state.watch_handle.lock().await;
-        if watch
-            .as_ref()
-            .is_some_and(|handle| handle.project_root() != next_root.as_path())
-        {
-            if let Some(previous) = watch.take() {
-                previous.stop();
-            }
-        }
-    }
-
     {
         let mut workspace = state.workspace.write().await;
         *workspace = Some(loaded);
@@ -884,6 +875,101 @@ pub async fn open_project(
     drop(guard);
 
     Ok(summary)
+}
+
+/// Scans or loads a cached project directory and sets it as the active workspace.
+#[tauri::command]
+pub async fn open_project(
+    path: String,
+    force_full: Option<bool>,
+    no_scan: Option<bool>,
+    state: State<'_, AppState>,
+) -> Result<ProjectSummary, String> {
+    let project_root = validate_project_path(&path)?;
+    {
+        let approved = state.approved_projects.lock().await;
+        ensure_project_approved(&approved, &project_root)?;
+    }
+
+    let should_stop_watch = {
+        let watch = state.watch_handle.lock().await;
+        watch
+            .as_ref()
+            .is_some_and(|handle| handle.project_root() != project_root.as_path())
+    };
+
+    scan_and_swap_workspace(
+        &state,
+        project_root,
+        force_full.unwrap_or(false),
+        no_scan.unwrap_or(false),
+        should_stop_watch,
+    )
+    .await
+}
+
+/// Lists non-bare sibling Git worktrees for the approved active workspace.
+#[tauri::command]
+pub async fn list_worktrees(state: State<'_, AppState>) -> Result<Vec<WorktreeInfo>, String> {
+    let active_root = {
+        let workspace = state.workspace.read().await;
+        let ws = workspace
+            .as_ref()
+            .ok_or_else(|| "no project is currently loaded".to_string())?;
+        ws.project_root.clone()
+    };
+    {
+        let approved = state.approved_projects.lock().await;
+        ensure_project_approved(&approved, &active_root)?;
+    }
+
+    tauri::async_runtime::spawn_blocking(move || list_sibling_worktrees(&active_root))
+        .await
+        .map_err(|err| format!("worktree discovery task failed: {err}"))?
+}
+
+/// Verifies that `path` is a sibling worktree of the approved active repository and switches to it.
+#[tauri::command]
+pub async fn switch_worktree(
+    path: String,
+    no_scan: Option<bool>,
+    state: State<'_, AppState>,
+) -> Result<ProjectSummary, String> {
+    let active_root = {
+        let workspace = state.workspace.read().await;
+        let ws = workspace
+            .as_ref()
+            .ok_or_else(|| "no project is currently loaded".to_string())?;
+        ws.project_root.clone()
+    };
+    {
+        let approved = state.approved_projects.lock().await;
+        ensure_project_approved(&approved, &active_root)?;
+    }
+
+    let target_input = validate_project_path(&path)?;
+    let verify_active = active_root.clone();
+    let canonical_target = tauri::async_runtime::spawn_blocking(move || {
+        verify_sibling_worktree(&verify_active, &target_input)
+    })
+    .await
+    .map_err(|err| format!("worktree verification task failed: {err}"))??;
+
+    // Grant in-memory session approval to the verified sibling worktree without weakening
+    // persisted allowlist enforcement for unrelated directories.
+    {
+        let mut approved = state.approved_projects.lock().await;
+        approved.approve(&canonical_target)?;
+    }
+
+    scan_and_swap_workspace(
+        &state,
+        canonical_target,
+        false,
+        no_scan.unwrap_or(false),
+        true,
+    )
+    .await
 }
 
 /// Returns the clustered progressive-disclosure view of the currently loaded workspace graph.

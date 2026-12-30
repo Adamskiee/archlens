@@ -15,6 +15,8 @@ const COMMANDS: &[&str] = &[
     "start_watch",
     "stop_watch",
     "set_recent_projects",
+    "list_worktrees",
+    "switch_worktree",
 ];
 
 fn main() {
