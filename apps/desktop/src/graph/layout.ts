@@ -121,6 +121,7 @@ export interface VisualDecorationOptions {
   diffOverlay?: GitDiffOverlay | null;
   impactHighlight?: ImpactHighlightMap | null;
   selectedNodeId?: string | null;
+  selectedNodeIds?: ReadonlySet<string> | null;
   selectedEdgeId?: string | null;
   pinnedNodeIds?: ReadonlySet<string> | null;
   recentlyModifiedNodeIds?: ReadonlySet<string> | null;
@@ -359,6 +360,7 @@ export function applyVisualDecorations(
   const diffOverlay = options?.diffOverlay ?? null;
   const impactHighlight = options?.impactHighlight ?? null;
   const selectedNodeId = options?.selectedNodeId ?? null;
+  const selectedNodeIds = options?.selectedNodeIds ?? null;
   const selectedEdgeId = options?.selectedEdgeId ?? null;
   const pinnedNodeIds = options?.pinnedNodeIds ?? null;
   const recentlyModifiedNodeIds = options?.recentlyModifiedNodeIds ?? null;
@@ -421,15 +423,20 @@ export function applyVisualDecorations(
       const neighborRole = neighborHighlight
         ? getNeighborNodeRole(neighborHighlight, data.summary.id)
         : null;
+      const clusterHasSelected =
+        selectedNodeIds !== null &&
+        data.summary.expanded &&
+        clusterEntities.some((entity) => selectedNodeIds.has(entity.id));
       const clusterHasNeighbor =
-        neighborHighlight !== null &&
-        (neighborRole !== null && neighborRole !== 'unrelated'
-          ? true
-          : data.summary.expanded &&
-            hasActiveNeighborInCluster(
-              neighborHighlight,
-              clusterEntities.map((entity) => entity.id),
-            ));
+        clusterHasSelected ||
+        (neighborHighlight !== null &&
+          (neighborRole !== null && neighborRole !== 'unrelated'
+            ? true
+            : data.summary.expanded &&
+              hasActiveNeighborInCluster(
+                neighborHighlight,
+                clusterEntities.map((entity) => entity.id),
+              )));
       const dimmedByFilter =
         hasFilter && !matchesClusterQuery(data.summary, clusterEntities, normalizedQuery);
       const dimmedByImpact = impactHighlight !== null && impactDepth === null;
@@ -457,9 +464,12 @@ export function applyVisualDecorations(
         ? (impactHighlight.depthsByNodeId[data.node.id] ?? null)
         : null;
       const neighborRole = getNeighborNodeRole(neighborHighlight, data.node.id);
+      const isSelected =
+        selectedNodeId === data.node.id ||
+        Boolean(selectedNodeIds?.has(data.node.id));
       const dimmedByFilter = hasFilter && !matchesEntityQuery(data.node, normalizedQuery);
       const dimmedByImpact = impactRole === 'unrelated';
-      const dimmedByNeighbor = neighborRole === 'unrelated';
+      const dimmedByNeighbor = !isSelected && neighborRole === 'unrelated';
       const diffStatus = diffOverlay
         ? resolveDiffStatus(data.node.id, addedIds, modifiedIds, impactedIds, null)
         : null;
@@ -467,14 +477,15 @@ export function applyVisualDecorations(
 
       return {
         ...flowNode,
+        selected: isSelected,
         data: {
           ...data,
           dimmed: dimmedByFilter || dimmedByImpact || dimmedByNeighbor,
           diffStatus,
           impactRole,
           impactDepth,
-          neighborRole,
-          selected: selectedNodeId === data.node.id,
+          neighborRole: isSelected && neighborHighlight ? 'selected' : neighborRole,
+          selected: isSelected,
           pinned: Boolean(pinnedNodeIds?.has(data.node.id)),
           isRecentlyModified: Boolean(recentlyModifiedNodeIds?.has(data.node.id)),
           fanIn: degree?.fanIn ?? 0,

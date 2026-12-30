@@ -631,6 +631,20 @@ describe('layoutClusteredGraph', () => {
       expect(cleared.edges.every((e) => e.hidden === false)).toBe(true);
       expect(cleared.nodes.find((n) => n.id === 'action:Pay')?.data.fanOut).toBe(3);
 
+      const multiSelected = applyVisualDecorations(baseLayout, {
+        selectedNodeId: 'action:Pay',
+        selectedNodeIds: new Set(['action:Pay', 'model:Order']),
+      });
+      const payNode = multiSelected.nodes.find((n) => n.id === 'action:Pay');
+      const orderNode = multiSelected.nodes.find((n) => n.id === 'model:Order');
+      expect(payNode?.selected).toBe(true);
+      expect(payNode?.data.selected).toBe(true);
+      expect(payNode?.data.dimmed).toBe(false);
+      expect(orderNode?.selected).toBe(true);
+      expect(orderNode?.data.selected).toBe(true);
+      expect(orderNode?.data.dimmed).toBe(false);
+      expect(orderNode?.data.neighborRole).toBe('selected');
+
       expect(layoutSpy).toHaveBeenCalledTimes(1);
     } finally {
       layoutSpy.mockRestore();
