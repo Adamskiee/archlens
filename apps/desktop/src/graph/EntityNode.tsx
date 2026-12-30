@@ -38,8 +38,9 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
     onSelectMethod,
   } = data;
   const signalPills = getEntitySignals(node.signals);
-  const symbolCount = node.symbols?.length ?? 0;
-  const expandableSymbols = symbolsExpanded ? getExpandableSymbols(node.symbols) : [];
+  const allExpandableSymbols = getExpandableSymbols(node.symbols);
+  const symbolCount = allExpandableSymbols.length;
+  const expandableSymbols = symbolsExpanded ? allExpandableSymbols : [];
   const fileLocation = node.file
     ? `${node.file}${node.line !== null ? `:${node.line}` : ''}`
     : null;
@@ -107,10 +108,14 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
         {symbolCount > 0 && (
           <button
             type="button"
-            className="arch-entity-symbols-toggle nodrag"
+            className={
+              symbolsExpanded
+                ? 'arch-entity-symbols-toggle arch-entity-symbols-toggle--expanded nodrag'
+                : 'arch-entity-symbols-toggle nodrag'
+            }
             aria-expanded={Boolean(symbolsExpanded)}
             aria-label={`${symbolsExpanded ? 'Collapse' : 'Expand'} ${symbolCount} ${symbolCount === 1 ? 'symbol' : 'symbols'} in ${node.label}`}
-            title={`${symbolCount} ${symbolCount === 1 ? 'symbol' : 'symbols'}`}
+            title={`${symbolsExpanded ? 'Collapse' : 'Expand'} ${symbolCount} ${symbolCount === 1 ? 'symbol' : 'symbols'}`}
             onClick={(event) => {
               event.stopPropagation();
               onToggleExpand?.(node.id);

@@ -387,7 +387,7 @@ describe('ClusterNode and EntityNode rendering', () => {
     expect(collapsedHtml).toContain('arch-entity-symbols-toggle');
     expect(collapsedHtml).toContain('aria-expanded="false"');
     expect(collapsedHtml).toContain('▸');
-    expect(collapsedHtml).toContain('>3<');
+    expect(collapsedHtml).toContain('>2<');
     expect(collapsedHtml).not.toContain('arch-entity-symbol-list');
     expect(collapsedHtml).not.toContain('verifySignature');
 

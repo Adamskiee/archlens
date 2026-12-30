@@ -13,9 +13,9 @@ const SYMBOL_GROUP_ORDER: ReadonlyArray<{ kind: SymbolKind; label: string }> = [
 ];
 
 export const MAX_INLINE_SYMBOLS = 8;
-export const INLINE_SYMBOL_ROW_HEIGHT = 24;
-export const INLINE_SYMBOL_HEADER_PADDING = 10;
-export const INLINE_SYMBOL_OVERFLOW_NOTE_HEIGHT = 20;
+export const INLINE_SYMBOL_ROW_HEIGHT = 26;
+export const INLINE_SYMBOL_HEADER_PADDING = 28;
+export const INLINE_SYMBOL_OVERFLOW_NOTE_HEIGHT = 24;
 
 export interface SymbolGroup {
   kind: SymbolKind;
