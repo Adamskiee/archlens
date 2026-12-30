@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
   MAX_RECENT_PROJECTS,
+  loadColorScheme,
   loadEditorCommand,
   loadRecentProjects,
+  loadThemePalette,
   removeRecentProject,
+  saveColorScheme,
   saveEditorCommand,
   saveRecentProject,
+  saveThemePalette,
 } from './preferences';
 
 function createMemoryStorage() {
@@ -46,5 +50,36 @@ describe('preferences storage helpers', () => {
 
     saveEditorCommand('   ', storage);
     expect(loadEditorCommand(storage)).toBe('code');
+  });
+
+  it('persists theme palette and defaults to aqua', () => {
+    const storage = createMemoryStorage();
+    expect(loadThemePalette(storage)).toBe('aqua');
+
+    expect(saveThemePalette('neutral', storage)).toBe('neutral');
+    expect(loadThemePalette(storage)).toBe('neutral');
+
+    storage.setItem('archseam.themePalette', 'unknown');
+    expect(loadThemePalette(storage)).toBe('aqua');
+
+    expect(saveThemePalette('aqua', storage)).toBe('aqua');
+    expect(loadThemePalette(storage)).toBe('aqua');
+  });
+
+  it('persists color scheme and defaults to system', () => {
+    const storage = createMemoryStorage();
+    expect(loadColorScheme(storage)).toBe('system');
+
+    expect(saveColorScheme('light', storage)).toBe('light');
+    expect(loadColorScheme(storage)).toBe('light');
+
+    expect(saveColorScheme('dark', storage)).toBe('dark');
+    expect(loadColorScheme(storage)).toBe('dark');
+
+    storage.setItem('archseam.colorScheme', 'unknown');
+    expect(loadColorScheme(storage)).toBe('system');
+
+    expect(saveColorScheme('system', storage)).toBe('system');
+    expect(loadColorScheme(storage)).toBe('system');
   });
 });
