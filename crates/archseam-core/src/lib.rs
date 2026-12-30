@@ -16,6 +16,11 @@ pub use diff::{
 };
 pub mod facts;
 pub use facts::{DiagnosticSeverity, FileFacts, LinkRef, ScanDiagnostic};
+pub mod flow;
+pub use flow::{
+    FlowHit, FlowOptions, FlowTrace, GraphPath, PathOptions, PathSearchResult,
+    DEFAULT_FLOW_MAX_DEPTH, DEFAULT_MAX_PATHS, DEFAULT_PATH_MAX_DEPTH,
+};
 pub mod git_diff;
 pub use git_diff::{
     collect_git_changed_files, collect_git_changed_files_with_mode,

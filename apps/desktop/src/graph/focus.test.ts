@@ -13,6 +13,7 @@ import {
   computeHiddenNeighborsByNode,
   createEmptyFocusState,
   enterFocusCanvas,
+  enterFocusWithNodes,
   exitFocusCanvas,
   filterViewByDiffIsolation,
   getNodeAbsolutePosition,
@@ -398,6 +399,33 @@ describe('Focus Canvas hidden neighbors and expansion', () => {
         },
       ],
     });
+  });
+
+  it('enterFocusWithNodes anchors on the start node and pins the chain nodes', () => {
+    const view = makeGraphView();
+    const state = enterFocusWithNodes('route:create', [
+      'route:create',
+      'action:create',
+      'model:order',
+      'job:audit',
+    ]);
+    expect(state.active).toBe(true);
+    expect(state.anchorNodeId).toBe('route:create');
+    expect(state.pinnedNodeIds.has('route:create')).toBe(false);
+    expect(Array.from(state.pinnedNodeIds).sort()).toEqual([
+      'action:create',
+      'job:audit',
+      'model:order',
+    ]);
+    expect(state.prunedNodeIds.size).toBe(0);
+
+    const working = computeFocusWorkingSet(view, state);
+    expect(working.nodes.map((n) => n.id)).toEqual([
+      'route:create',
+      'action:create',
+      'model:order',
+      'job:audit',
+    ]);
   });
 
   it('respects edgeFilter when counting hidden neighbors', () => {

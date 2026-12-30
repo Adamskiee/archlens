@@ -34,6 +34,8 @@ export interface NodeInspectorProps {
   onImpactDepthChange?: (depth: number) => void;
   onTriggerImpact?: (nodeId: string, label: string, depth: number) => void;
   onClearImpact?: () => void;
+  flowLoading?: boolean;
+  onTraceFlow?: (nodeId: string, label: string, depth: number) => void;
   onClose: () => void;
   onSelectNeighbor: (nodeId: string, clusterId: string) => void;
   onCopyContext: (nodeId: string) => Promise<void>;
@@ -149,6 +151,8 @@ export function NodeInspector({
   onImpactDepthChange,
   onTriggerImpact,
   onClearImpact,
+  flowLoading = false,
+  onTraceFlow,
   onClose,
   onSelectNeighbor,
   onCopyContext,
@@ -447,6 +451,18 @@ export function NodeInspector({
                       : impactActive
                         ? 'Exit Impact Mode'
                         : 'Impact Mode'}
+                  </button>
+                </div>
+              )}
+              {onTraceFlow && (
+                <div className="arch-inspector-impact-row">
+                  <button
+                    type="button"
+                    className="arch-btn"
+                    disabled={flowLoading}
+                    onClick={() => onTraceFlow(details.node.id, details.node.label, impactDepth)}
+                  >
+                    {flowLoading ? 'Tracing…' : 'Trace Downstream Flow'}
                   </button>
                 </div>
               )}

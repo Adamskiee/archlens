@@ -32,6 +32,8 @@ pub fn run() {
             commands::open_project,
             commands::get_clustered_graph,
             commands::get_impact,
+            commands::trace_downstream_flow,
+            commands::find_paths,
             commands::get_feature_subgraph,
             commands::get_context_markdown,
             commands::get_git_diff_overlay,

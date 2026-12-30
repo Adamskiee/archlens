@@ -7,9 +7,9 @@ use archseam_adapters::{diff_workspace_against_ref, scan_workspace, WorkspaceSca
 use archseam_core::{
     cluster_assignment, collect_git_changed_files, collect_git_changed_files_with_mode,
     normalize_posix_rel_path, resolve_default_base_ref, resolve_merge_base, AlertSeverity,
-    ArchGraph, ClusteredGraphView, Confidence, ContextOptions, DiffMode, DiffOptions,
-    GitDiffOverlay, GraphDiff, ImpactHit, Node, ScanDiagnostic, StructuralAlert,
-    StructuralAlertKind,
+    ArchGraph, ClusteredGraphView, Confidence, ContextOptions, DiffMode, DiffOptions, FlowOptions,
+    FlowTrace, GitDiffOverlay, GraphDiff, ImpactHit, Node, PathOptions, PathSearchResult,
+    ScanDiagnostic, StructuralAlert, StructuralAlertKind, DEFAULT_MAX_PATHS,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
@@ -26,6 +26,108 @@ use crate::worktrees::{list_sibling_worktrees, verify_sibling_worktree, Worktree
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImpactResponse {
     pub depths: BTreeMap<usize, Vec<ImpactHit>>,
+}
+
+/// Bounded downstream flow trace enriched with parent cluster IDs for Focus Canvas expansion.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FlowTraceResponse {
+    #[serde(flatten)]
+    pub trace: FlowTrace,
+    pub cluster_ids: Vec<String>,
+}
+
+/// Path search result enriched with unique node and cluster IDs across all returned paths.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PathSearchResponse {
+    #[serde(flatten)]
+    pub result: PathSearchResult,
+    pub node_ids: Vec<String>,
+    pub cluster_ids: Vec<String>,
+}
+
+const MAX_ALLOWED_PATHS: usize = 50;
+
+fn clamp_max_paths(max_paths: Option<usize>) -> usize {
+    max_paths
+        .unwrap_or(DEFAULT_MAX_PATHS)
+        .clamp(1, MAX_ALLOWED_PATHS)
+}
+
+fn collect_cluster_ids(graph: &ArchGraph, node_ids: &[String]) -> Vec<String> {
+    let mut clusters: BTreeSet<String> = BTreeSet::new();
+    for id in node_ids {
+        if let Some(node) = graph.node(id) {
+            let (cluster_id, _, _) = cluster_assignment(node);
+            clusters.insert(cluster_id);
+        }
+    }
+    clusters.into_iter().collect()
+}
+
+fn build_downstream_flow(
+    graph: &ArchGraph,
+    start_id: String,
+    max_depth: Option<usize>,
+    max_nodes: Option<usize>,
+) -> Result<FlowTraceResponse, String> {
+    let trimmed = start_id.trim();
+    if trimmed.is_empty() {
+        return Err("start_id must not be empty".to_string());
+    }
+    if graph.node(trimmed).is_none() {
+        return Err(format!("node not found: {trimmed}"));
+    }
+
+    let options = FlowOptions {
+        max_depth: clamp_depth(max_depth),
+        max_nodes: clamp_max_nodes(max_nodes),
+    };
+    let trace = graph.trace_downstream_flow(trimmed, options);
+    let cluster_ids = collect_cluster_ids(graph, &trace.node_ids);
+    Ok(FlowTraceResponse { trace, cluster_ids })
+}
+
+fn build_paths(
+    graph: &ArchGraph,
+    from_id: String,
+    to_id: String,
+    max_depth: Option<usize>,
+    max_paths: Option<usize>,
+) -> Result<PathSearchResponse, String> {
+    let from = from_id.trim();
+    let to = to_id.trim();
+    if from.is_empty() {
+        return Err("from_id must not be empty".to_string());
+    }
+    if to.is_empty() {
+        return Err("to_id must not be empty".to_string());
+    }
+    if graph.node(from).is_none() {
+        return Err(format!("node not found: {from}"));
+    }
+    if graph.node(to).is_none() {
+        return Err(format!("node not found: {to}"));
+    }
+
+    let options = PathOptions {
+        max_depth: clamp_depth(max_depth),
+        max_paths: clamp_max_paths(max_paths),
+    };
+    let result = graph.find_paths(from, to, options);
+    let mut node_id_set: BTreeSet<String> = BTreeSet::new();
+    for path in &result.paths {
+        for id in &path.node_ids {
+            node_id_set.insert(id.clone());
+        }
+    }
+    let node_ids: Vec<String> = node_id_set.into_iter().collect();
+    let cluster_ids = collect_cluster_ids(graph, &node_ids);
+
+    Ok(PathSearchResponse {
+        result,
+        node_ids,
+        cluster_ids,
+    })
 }
 
 /// Per-cluster diff status counts so collapsed clusters display accurate overlay badges.
@@ -1054,6 +1156,37 @@ pub async fn get_impact(
     build_impact(&ws.graph, cleaned, max_depth)
 }
 
+/// Traces bounded downstream execution flow starting from `start_id`.
+#[tauri::command]
+pub async fn trace_downstream_flow(
+    start_id: String,
+    max_depth: Option<usize>,
+    max_nodes: Option<usize>,
+    state: State<'_, AppState>,
+) -> Result<FlowTraceResponse, String> {
+    let workspace = state.workspace.read().await;
+    let ws = workspace
+        .as_ref()
+        .ok_or_else(|| "no project is currently loaded".to_string())?;
+    build_downstream_flow(&ws.graph, start_id, max_depth, max_nodes)
+}
+
+/// Finds the shortest path and bounded simple paths between `from_id` and `to_id`.
+#[tauri::command]
+pub async fn find_paths(
+    from_id: String,
+    to_id: String,
+    max_depth: Option<usize>,
+    max_paths: Option<usize>,
+    state: State<'_, AppState>,
+) -> Result<PathSearchResponse, String> {
+    let workspace = state.workspace.read().await;
+    let ws = workspace
+        .as_ref()
+        .ok_or_else(|| "no project is currently loaded".to_string())?;
+    build_paths(&ws.graph, from_id, to_id, max_depth, max_paths)
+}
+
 /// Extracts a bounded feature/domain subgraph and returns it as a clustered graph view.
 #[tauri::command]
 pub async fn get_feature_subgraph(
@@ -1893,5 +2026,138 @@ mod tests {
         assert_eq!(counts.lost_signals, 1);
         assert_eq!(counts.new_cycles, 1);
         assert_eq!(counts.cross_domain_edges, 1);
+    }
+
+    #[test]
+    fn build_downstream_flow_validates_inputs_clamps_bounds_and_collects_clusters() {
+        let mut graph = ArchGraph::new();
+        for (id, layer, domain) in [
+            ("route:POST /orders", Layer::Route, None),
+            ("action:CreateOrder", Layer::Action, Some("Orders")),
+            ("model:Order", Layer::Model, Some("Orders")),
+            ("job:Notify", Layer::Job, Some("Notifications")),
+        ] {
+            graph.add_node(Node {
+                id: id.into(),
+                label: id.into(),
+                layer,
+                domain: domain.map(String::from),
+                file: None,
+                line: None,
+                signals: RuntimeSignals::default(),
+                symbols: Vec::new(),
+            });
+        }
+        graph.add_edge(archseam_core::Edge {
+            from: "route:POST /orders".into(),
+            to: "action:CreateOrder".into(),
+            kind: archseam_core::EdgeKind::RouteAction,
+            confidence: Confidence::Detected,
+            label: None,
+            from_method: None,
+            file: None,
+            line: None,
+        });
+        graph.add_edge(archseam_core::Edge {
+            from: "action:CreateOrder".into(),
+            to: "model:Order".into(),
+            kind: archseam_core::EdgeKind::Writes,
+            confidence: Confidence::Detected,
+            label: None,
+            from_method: None,
+            file: None,
+            line: None,
+        });
+        graph.add_edge(archseam_core::Edge {
+            from: "model:Order".into(),
+            to: "job:Notify".into(),
+            kind: archseam_core::EdgeKind::DispatchesJob,
+            confidence: Confidence::Detected,
+            label: None,
+            from_method: None,
+            file: None,
+            line: None,
+        });
+
+        assert!(build_downstream_flow(&graph, "  ".into(), None, None).is_err());
+        assert!(build_downstream_flow(&graph, "missing".into(), None, None).is_err());
+
+        let resp = build_downstream_flow(
+            &graph,
+            "route:POST /orders".into(),
+            Some(999),
+            Some(2),
+        )
+        .expect("valid flow trace");
+        assert_eq!(resp.trace.max_depth, 10);
+        assert_eq!(resp.trace.max_nodes, 2);
+        assert!(resp.trace.truncated);
+        assert_eq!(
+            resp.trace.node_ids,
+            vec!["route:POST /orders", "action:CreateOrder"]
+        );
+        assert_eq!(resp.cluster_ids.len(), 2);
+    }
+
+    #[test]
+    fn build_paths_validates_inputs_handles_empty_and_multi_hop() {
+        let mut graph = ArchGraph::new();
+        for (id, domain) in [
+            ("a", Some("Orders")),
+            ("b", Some("Billing")),
+            ("c", Some("Billing")),
+            ("isolated", Some("Other")),
+        ] {
+            graph.add_node(Node {
+                id: id.into(),
+                label: id.into(),
+                layer: Layer::Service,
+                domain: domain.map(String::from),
+                file: None,
+                line: None,
+                signals: RuntimeSignals::default(),
+                symbols: Vec::new(),
+            });
+        }
+        graph.add_edge(archseam_core::Edge {
+            from: "a".into(),
+            to: "b".into(),
+            kind: archseam_core::EdgeKind::Calls,
+            confidence: Confidence::Detected,
+            label: None,
+            from_method: None,
+            file: None,
+            line: None,
+        });
+        graph.add_edge(archseam_core::Edge {
+            from: "b".into(),
+            to: "c".into(),
+            kind: archseam_core::EdgeKind::Calls,
+            confidence: Confidence::Detected,
+            label: None,
+            from_method: None,
+            file: None,
+            line: None,
+        });
+
+        assert!(build_paths(&graph, "".into(), "c".into(), None, None).is_err());
+        assert!(build_paths(&graph, "a".into(), " ".into(), None, None).is_err());
+        assert!(build_paths(&graph, "missing".into(), "c".into(), None, None).is_err());
+        assert!(build_paths(&graph, "a".into(), "missing".into(), None, None).is_err());
+
+        let found = build_paths(&graph, "a".into(), "c".into(), Some(99), Some(999))
+            .expect("path search succeeds");
+        assert_eq!(found.result.max_depth, 10);
+        assert_eq!(found.result.max_paths, MAX_ALLOWED_PATHS);
+        assert_eq!(found.result.paths.len(), 1);
+        assert_eq!(found.node_ids, vec!["a", "b", "c"]);
+        assert_eq!(found.cluster_ids.len(), 2);
+
+        let empty = build_paths(&graph, "a".into(), "isolated".into(), None, None)
+            .expect("unreachable path returns empty result");
+        assert!(empty.result.shortest_path.is_none());
+        assert!(empty.result.paths.is_empty());
+        assert!(empty.node_ids.is_empty());
+        assert!(empty.cluster_ids.is_empty());
     }
 }

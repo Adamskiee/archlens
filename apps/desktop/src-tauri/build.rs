@@ -3,6 +3,8 @@ const COMMANDS: &[&str] = &[
     "open_project",
     "get_clustered_graph",
     "get_impact",
+    "trace_downstream_flow",
+    "find_paths",
     "get_feature_subgraph",
     "get_context_markdown",
     "get_git_diff_overlay",

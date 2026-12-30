@@ -52,6 +52,28 @@ export function enterFocusCanvas(state: FocusCanvasState, nodeId: string): Focus
   };
 }
 
+/**
+ * Enters Focus Canvas anchored on `anchorNodeId` and pins `nodeIds` as the active
+ * working-set chain (clearing previous pins and pruned overrides).
+ */
+export function enterFocusWithNodes(
+  anchorNodeId: string,
+  nodeIds: ReadonlyArray<string>,
+): FocusCanvasState {
+  const pinnedNodeIds = new Set<string>();
+  for (const id of nodeIds) {
+    if (id && id !== anchorNodeId) {
+      pinnedNodeIds.add(id);
+    }
+  }
+  return {
+    active: true,
+    anchorNodeId,
+    pinnedNodeIds,
+    prunedNodeIds: new Set<string>(),
+  };
+}
+
 /** Exits Focus Canvas mode and clears pins and pruned overrides to return to Full Map mode. */
 export function exitFocusCanvas(_state?: FocusCanvasState): FocusCanvasState {
   return createEmptyFocusState();

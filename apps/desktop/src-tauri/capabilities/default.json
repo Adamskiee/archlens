@@ -11,6 +11,8 @@
     "allow-open-project",
     "allow-get-clustered-graph",
     "allow-get-impact",
+    "allow-trace-downstream-flow",
+    "allow-find-paths",
     "allow-get-feature-subgraph",
     "allow-get-context-markdown",
     "allow-get-git-diff-overlay",

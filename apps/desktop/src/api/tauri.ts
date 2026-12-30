@@ -133,6 +133,40 @@ export interface ImpactResponse {
   depths: Record<string, ImpactHit[]>;
 }
 
+export interface FlowHit {
+  node_id: string;
+  from_id: string;
+  edge: GraphEdge;
+}
+
+export interface FlowTraceResponse {
+  start_id: string;
+  max_depth: number;
+  max_nodes: number;
+  truncated: boolean;
+  node_ids: string[];
+  edges: GraphEdge[];
+  levels: Record<string, FlowHit[]>;
+  cluster_ids: string[];
+}
+
+export interface GraphPath {
+  node_ids: string[];
+  edges: GraphEdge[];
+}
+
+export interface PathSearchResponse {
+  from_id: string;
+  to_id: string;
+  max_depth: number;
+  max_paths: number;
+  truncated: boolean;
+  shortest_path: GraphPath | null;
+  paths: GraphPath[];
+  node_ids: string[];
+  cluster_ids: string[];
+}
+
 export type FileChangeStatus = 'added' | 'modified' | 'removed';
 
 export type DiffMode = 'merge_base' | 'uncommitted';
@@ -377,6 +411,34 @@ export function getImpact(targetIds: string[], maxDepth?: number): Promise<Impac
   return invoke<ImpactResponse>('get_impact', {
     targetIds,
     maxDepth,
+  });
+}
+
+/** Traces bounded downstream execution flow starting from `startId`. */
+export function traceDownstreamFlow(
+  startId: string,
+  maxDepth?: number,
+  maxNodes?: number,
+): Promise<FlowTraceResponse> {
+  return invoke<FlowTraceResponse>('trace_downstream_flow', {
+    startId,
+    maxDepth,
+    maxNodes,
+  });
+}
+
+/** Finds the shortest directed path and bounded simple paths between two node IDs. */
+export function findPaths(
+  fromId: string,
+  toId: string,
+  maxDepth?: number,
+  maxPaths?: number,
+): Promise<PathSearchResponse> {
+  return invoke<PathSearchResponse>('find_paths', {
+    fromId,
+    toId,
+    maxDepth,
+    maxPaths,
   });
 }
 
