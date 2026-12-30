@@ -10,6 +10,7 @@ import {
   getGitDiffOverlay,
   getImpact,
   getNodeDetails,
+  listWorktrees,
   MENU_ACTION_EVENT,
   MENU_OPEN_RECENT_EVENT,
   openProject,
@@ -17,6 +18,7 @@ import {
   setRecentProjects as syncRecentProjectsMenu,
   startWatch,
   stopWatch,
+  switchWorktree,
   WATCH_UPDATED_EVENT,
   type ClusteredGraphView,
   type ClusterSummary,
@@ -26,11 +28,13 @@ import {
   type ProjectSummary,
   type ScanDiagnostic,
   type SearchNodeResult,
+  type WorktreeInfo,
 } from './api/tauri';
 import { DiagnosticsDrawer } from './components/DiagnosticsDrawer';
 import { RemovedFilesBar } from './components/RemovedFilesBar';
 import { SearchModal } from './components/SearchModal';
 import { SettingsModal } from './components/SettingsModal';
+import { WorktreeSwitcher } from './components/WorktreeSwitcher';
 import { Canvas, type FocusTarget, type ViewportAction, type ViewportActionType } from './graph/Canvas';
 import {
   canPruneNode,
@@ -158,10 +162,12 @@ export function App() {
 
   const [recentProjects, setRecentProjects] = useState<string[]>(() => loadRecentProjects());
   const [recentMenuOpen, setRecentMenuOpen] = useState(false);
+  const [worktrees, setWorktrees] = useState<WorktreeInfo[]>([]);
   const [editorCommand, setEditorCommand] = useState<string>(() => loadEditorCommand());
 
   const expandedClustersRef = useRef<string[]>([]);
   const requestIdRef = useRef(0);
+  const worktreeRequestIdRef = useRef(0);
   const diffRequestIdRef = useRef(0);
   const impactRequestIdRef = useRef(0);
   const detailsRequestIdRef = useRef(0);
@@ -473,6 +479,51 @@ export function App() {
     }
   }, [projectSummary, watchBusy, watchEnabled]);
 
+  const refreshWorktrees = useCallback(async () => {
+    const requestId = ++worktreeRequestIdRef.current;
+    try {
+      const discovered = await listWorktrees();
+      if (requestId === worktreeRequestIdRef.current) {
+        setWorktrees(discovered);
+      }
+    } catch {
+      if (requestId === worktreeRequestIdRef.current) {
+        setWorktrees([]);
+      }
+    }
+  }, []);
+
+  const resetWorkspaceViewState = useCallback(() => {
+    setFilterQuery('');
+    setSelectedNodeId(null);
+    setSelectedEdgeId(null);
+    setExpandedNodes([]);
+    setActiveMethod(null);
+    setNodeDetails(null);
+    setDetailsError(null);
+    setDetailsLoading(false);
+    detailsRequestIdRef.current += 1;
+    diffRequestIdRef.current += 1;
+    diffEnabledRef.current = false;
+    setDiffEnabled(false);
+    baseRefRef.current = 'main';
+    setBaseRef('main');
+    setDiffOverlay(null);
+    setDiffLoading(false);
+    handleClearImpact();
+    focusedDomainRef.current = null;
+    setFocusedDomain(null);
+    const resetFocus = exitFocusCanvas();
+    focusCanvasStateRef.current = resetFocus;
+    setFocusCanvasState(resetFocus);
+    setWatchEnabled(false);
+    setDiagnosticsOpen(false);
+    setDiagnostics([]);
+    setDiagnosticsError(null);
+    setSearchOpen(false);
+    setSettingsOpen(false);
+  }, [handleClearImpact]);
+
   const scanAndLoadProject = useCallback(
     async (projectPath: string, forceFull: boolean, nextExpanded: string[]) => {
       const requestId = ++requestIdRef.current;
@@ -492,6 +543,7 @@ export function App() {
         setProjectSummary(summary);
         setGraphView(view);
         setRecentProjects(saveRecentProject(summary.project_root));
+        void refreshWorktrees();
         if (diffEnabledRef.current) {
           void fetchDiffOverlay();
         }
@@ -514,37 +566,49 @@ export function App() {
         }
       }
     },
-    [fetchDiffOverlay, fetchImpactHighlight],
+    [fetchDiffOverlay, fetchImpactHighlight, refreshWorktrees],
   );
 
   const openProjectByPath = useCallback(
     async (selectedPath: string) => {
       setRecentMenuOpen(false);
-      setFilterQuery('');
-      setSelectedNodeId(null);
-      setSelectedEdgeId(null);
-      setExpandedNodes([]);
-      setActiveMethod(null);
-      setNodeDetails(null);
-      diffEnabledRef.current = false;
-      setDiffEnabled(false);
-      baseRefRef.current = 'main';
-      setBaseRef('main');
-      setDiffOverlay(null);
-      handleClearImpact();
-      focusedDomainRef.current = null;
-      setFocusedDomain(null);
-      const resetFocus = exitFocusCanvas();
-      focusCanvasStateRef.current = resetFocus;
-      setFocusCanvasState(resetFocus);
-      setWatchEnabled(false);
-      setDiagnosticsOpen(false);
-      setDiagnostics([]);
-      setSearchOpen(false);
-      setSettingsOpen(false);
+      resetWorkspaceViewState();
       await scanAndLoadProject(selectedPath, false, []);
     },
-    [handleClearImpact, scanAndLoadProject],
+    [resetWorkspaceViewState, scanAndLoadProject],
+  );
+
+  const handleSwitchWorktree = useCallback(
+    async (targetPath: string) => {
+      const requestId = ++requestIdRef.current;
+      setRecentMenuOpen(false);
+      resetWorkspaceViewState();
+      setLoading(true);
+      setError(null);
+      try {
+        const summary = await switchWorktree(targetPath, false);
+        const view = await getClusteredGraph([]);
+        if (requestId !== requestIdRef.current) {
+          return;
+        }
+        expandedClustersRef.current = [];
+        setExpandedClusters([]);
+        setProjectSummary(summary);
+        setGraphView(view);
+        setRecentProjects(saveRecentProject(summary.project_root));
+        void refreshWorktrees();
+      } catch (err) {
+        if (requestId !== requestIdRef.current) {
+          return;
+        }
+        setError(formatError(err));
+      } finally {
+        if (requestId === requestIdRef.current) {
+          setLoading(false);
+        }
+      }
+    },
+    [refreshWorktrees, resetWorkspaceViewState],
   );
 
   const handleOpenFolder = useCallback(async () => {
@@ -1179,6 +1243,11 @@ export function App() {
               )}
             </div>
           )}
+          <WorktreeSwitcher
+            worktrees={worktrees}
+            disabled={!hasProject || loading}
+            onSelectWorktree={(path) => void handleSwitchWorktree(path)}
+          />
           <button
             type="button"
             className="arch-btn"

@@ -2,6 +2,7 @@ pub mod commands;
 pub mod menu;
 pub mod state;
 pub mod watcher;
+pub mod worktrees;
 
 use state::{AppState, APPROVED_PROJECTS_FILENAME};
 use tauri::Manager;
@@ -43,6 +44,8 @@ pub fn run() {
             commands::start_watch,
             commands::stop_watch,
             commands::set_recent_projects,
+            commands::list_worktrees,
+            commands::switch_worktree,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

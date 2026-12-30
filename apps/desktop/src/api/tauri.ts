@@ -197,6 +197,16 @@ export interface GitDiffHunk {
   truncated: boolean;
 }
 
+export interface WorktreeInfo {
+  path: string;
+  branch: string | null;
+  is_current: boolean;
+  is_main: boolean;
+  dirty_count: number;
+  is_bare: boolean;
+  is_detached: boolean;
+}
+
 export interface NodeDetails {
   node: {
     id: string;
@@ -376,4 +386,17 @@ export function stopWatch(): Promise<boolean> {
 /** Synchronizes the native `File -> Open Recent` menu with the ordered recent project paths. */
 export function setRecentProjects(paths: string[]): Promise<void> {
   return invoke<void>('set_recent_projects', { paths });
+}
+
+/** Lists discovered non-bare sibling Git worktrees for the approved active workspace. */
+export function listWorktrees(): Promise<WorktreeInfo[]> {
+  return invoke<WorktreeInfo[]>('list_worktrees');
+}
+
+/** Verifies and switches the active workspace to a sibling Git worktree, reloading its cache. */
+export function switchWorktree(path: string, noScan?: boolean): Promise<ProjectSummary> {
+  return invoke<ProjectSummary>('switch_worktree', {
+    path,
+    noScan,
+  });
 }
