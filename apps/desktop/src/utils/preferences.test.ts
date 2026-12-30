@@ -3,9 +3,11 @@ import {
   MAX_RECENT_PROJECTS,
   loadEditorCommand,
   loadRecentProjects,
+  loadThemePalette,
   removeRecentProject,
   saveEditorCommand,
   saveRecentProject,
+  saveThemePalette,
 } from './preferences';
 
 function createMemoryStorage() {
@@ -46,5 +48,19 @@ describe('preferences storage helpers', () => {
 
     saveEditorCommand('   ', storage);
     expect(loadEditorCommand(storage)).toBe('code');
+  });
+
+  it('persists theme palette and defaults to aqua', () => {
+    const storage = createMemoryStorage();
+    expect(loadThemePalette(storage)).toBe('aqua');
+
+    expect(saveThemePalette('neutral', storage)).toBe('neutral');
+    expect(loadThemePalette(storage)).toBe('neutral');
+
+    storage.setItem('archseam.themePalette', 'unknown');
+    expect(loadThemePalette(storage)).toBe('aqua');
+
+    expect(saveThemePalette('aqua', storage)).toBe('aqua');
+    expect(loadThemePalette(storage)).toBe('aqua');
   });
 });

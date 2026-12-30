@@ -1,6 +1,9 @@
 export const RECENT_PROJECTS_KEY = 'archseam.recentProjects';
 export const EDITOR_PREFERENCE_KEY = 'archseam.editorCommand';
+export const THEME_PALETTE_KEY = 'archseam.themePalette';
 export const MAX_RECENT_PROJECTS = 8;
+
+export type ThemePalette = 'aqua' | 'neutral';
 
 type KeyValueStorage = Pick<Storage, 'getItem' | 'setItem'>;
 
@@ -115,6 +118,37 @@ export function saveEditorCommand(command: string, storage?: KeyValueStorage | n
   if (target) {
     try {
       target.setItem(EDITOR_PREFERENCE_KEY, normalized);
+    } catch {
+      // Ignore storage quota or access errors.
+    }
+  }
+  return normalized;
+}
+
+/** Loads the preferred color theme palette, defaulting to Aqua Splash 2027 ('aqua'). */
+export function loadThemePalette(storage?: KeyValueStorage | null): ThemePalette {
+  const target = resolveStorage(storage);
+  if (!target) {
+    return 'aqua';
+  }
+  try {
+    const raw = target.getItem(THEME_PALETTE_KEY)?.trim();
+    return raw === 'neutral' ? 'neutral' : 'aqua';
+  } catch {
+    return 'aqua';
+  }
+}
+
+/** Persists the preferred color theme palette. */
+export function saveThemePalette(
+  palette: ThemePalette,
+  storage?: KeyValueStorage | null,
+): ThemePalette {
+  const normalized: ThemePalette = palette === 'neutral' ? 'neutral' : 'aqua';
+  const target = resolveStorage(storage);
+  if (target) {
+    try {
+      target.setItem(THEME_PALETTE_KEY, normalized);
     } catch {
       // Ignore storage quota or access errors.
     }

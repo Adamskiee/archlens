@@ -56,9 +56,12 @@ import { formatModShortcut } from './utils/platform';
 import {
   loadEditorCommand,
   loadRecentProjects,
+  loadThemePalette,
   removeRecentProject,
   saveEditorCommand,
   saveRecentProject,
+  saveThemePalette,
+  type ThemePalette,
 } from './utils/preferences';
 
 const MAX_EXPAND_ALL_NODES = 250;
@@ -159,6 +162,7 @@ export function App() {
   const [recentProjects, setRecentProjects] = useState<string[]>(() => loadRecentProjects());
   const [recentMenuOpen, setRecentMenuOpen] = useState(false);
   const [editorCommand, setEditorCommand] = useState<string>(() => loadEditorCommand());
+  const [themePalette, setThemePalette] = useState<ThemePalette>(() => loadThemePalette());
 
   const expandedClustersRef = useRef<string[]>([]);
   const requestIdRef = useRef(0);
@@ -228,6 +232,10 @@ export function App() {
   useEffect(() => {
     settingsOpenRef.current = settingsOpen;
   }, [settingsOpen]);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = themePalette;
+  }, [themePalette]);
 
   useEffect(() => {
     diagnosticsOpenRef.current = diagnosticsOpen;
@@ -566,6 +574,11 @@ export function App() {
   const handleEditorCommandChange = useCallback((nextCommand: string) => {
     const saved = saveEditorCommand(nextCommand);
     setEditorCommand(saved);
+  }, []);
+
+  const handleThemePaletteChange = useCallback((nextPalette: ThemePalette) => {
+    const saved = saveThemePalette(nextPalette);
+    setThemePalette(saved);
   }, []);
 
   const handleRefresh = useCallback(() => {
@@ -1631,6 +1644,8 @@ export function App() {
         open={settingsOpen}
         editorCommand={editorCommand}
         onEditorCommandChange={handleEditorCommandChange}
+        themePalette={themePalette}
+        onThemePaletteChange={handleThemePaletteChange}
         onClose={() => setSettingsOpen(false)}
         triggerRef={settingsTriggerRef}
       />
