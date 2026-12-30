@@ -1,14 +1,19 @@
+use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use archseam_adapters::{scan_workspace, watch_paths, WorkspaceScanOptions};
+use archseam_core::{ArchGraph, Confidence};
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use tokio::sync::{Mutex, RwLock};
 
-use crate::state::{project_summary, LoadedWorkspace, ProjectSummary};
+use crate::state::{
+    project_summary, LoadedWorkspace, WatchActivity, WatchNodeChange, WatchNodeChangeKind,
+    WatchUpdatePayload,
+};
 
 /// Tauri event emitted after a debounced live file watch incremental rescan completes.
 pub const WATCH_UPDATED_EVENT: &str = "archseam://workspace-updated";
@@ -16,7 +21,129 @@ pub const WATCH_UPDATED_EVENT: &str = "archseam://workspace-updated";
 /// Trailing quiet window used to coalesce burst file writes before rescanning.
 pub const WATCH_DEBOUNCE: Duration = Duration::from_millis(250);
 
+/// Maximum reverse-dependency depth inspected when computing Watch activity blast radius.
+pub const WATCH_IMPACT_MAX_DEPTH: usize = 3;
+
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
+
+fn now_epoch_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn outgoing_edge_signature(
+    graph: &ArchGraph,
+    node_id: &str,
+) -> BTreeSet<(String, String, u8, Option<String>, Option<String>)> {
+    graph
+        .outgoing_edges(node_id)
+        .into_iter()
+        .map(|edge| {
+            let confidence_rank = match edge.confidence {
+                Confidence::Detected => 1,
+                Confidence::Inferred => 0,
+            };
+            (
+                edge.to.clone(),
+                edge.kind.as_str().to_string(),
+                confidence_rank,
+                edge.label.clone(),
+                edge.from_method.clone(),
+            )
+        })
+        .collect()
+}
+
+/// Computes added, modified, and removed node deltas plus bounded reverse-impacted nodes
+/// between `previous` and `next` graphs. Returns `None` when no node or outgoing edge changed.
+pub fn compute_watch_activity(
+    previous: &ArchGraph,
+    next: &ArchGraph,
+    timestamp_ms: u64,
+) -> Option<WatchActivity> {
+    let mut changes: Vec<WatchNodeChange> = Vec::new();
+    let mut next_target_ids: Vec<&str> = Vec::new();
+    let mut prev_target_ids: Vec<&str> = Vec::new();
+
+    for next_node in next.nodes() {
+        match previous.node(&next_node.id) {
+            None => {
+                next_target_ids.push(next_node.id.as_str());
+                changes.push(WatchNodeChange {
+                    id: next_node.id.clone(),
+                    label: next_node.label.clone(),
+                    change: WatchNodeChangeKind::Added,
+                });
+            }
+            Some(prev_node) => {
+                let node_changed = prev_node != next_node
+                    || outgoing_edge_signature(previous, &next_node.id)
+                        != outgoing_edge_signature(next, &next_node.id);
+                if node_changed {
+                    next_target_ids.push(next_node.id.as_str());
+                    changes.push(WatchNodeChange {
+                        id: next_node.id.clone(),
+                        label: next_node.label.clone(),
+                        change: WatchNodeChangeKind::Modified,
+                    });
+                }
+            }
+        }
+    }
+
+    for prev_node in previous.nodes() {
+        if next.node(&prev_node.id).is_none() {
+            prev_target_ids.push(prev_node.id.as_str());
+            changes.push(WatchNodeChange {
+                id: prev_node.id.clone(),
+                label: prev_node.label.clone(),
+                change: WatchNodeChangeKind::Removed,
+            });
+        }
+    }
+
+    if changes.is_empty() {
+        return None;
+    }
+
+    let changed_ids: BTreeSet<&str> = changes.iter().map(|entry| entry.id.as_str()).collect();
+    let mut impacted_set: BTreeSet<String> = BTreeSet::new();
+
+    if !next_target_ids.is_empty() {
+        for hits in next.impact(&next_target_ids, WATCH_IMPACT_MAX_DEPTH).into_values() {
+            for hit in hits {
+                if !changed_ids.contains(hit.node_id.as_str()) {
+                    impacted_set.insert(hit.node_id);
+                }
+            }
+        }
+    }
+
+    if !prev_target_ids.is_empty() {
+        for hits in previous
+            .impact(&prev_target_ids, WATCH_IMPACT_MAX_DEPTH)
+            .into_values()
+        {
+            for hit in hits {
+                if !changed_ids.contains(hit.node_id.as_str()) {
+                    impacted_set.insert(hit.node_id);
+                }
+            }
+        }
+    }
+
+    let impacted_node_ids: Vec<String> = impacted_set.into_iter().collect();
+    let impacted_count = impacted_node_ids.len();
+
+    Some(WatchActivity {
+        timestamp_ms,
+        changes,
+        impacted_count,
+        impacted_node_ids,
+    })
+}
 
 /// Returns true for cache or VCS paths that must never trigger a watch rescan.
 pub fn is_ignored_watch_path(path: &Path) -> bool {
@@ -76,7 +203,7 @@ fn rescan_and_notify(
     workspace: &RwLock<Option<LoadedWorkspace>>,
     scan_lock: &Mutex<()>,
     stop_flag: &AtomicBool,
-    on_update: &(dyn Fn(ProjectSummary) + Send),
+    on_update: &(dyn Fn(WatchUpdatePayload) + Send),
 ) {
     let _guard = scan_lock.blocking_lock();
     if stop_flag.load(Ordering::SeqCst) {
@@ -112,21 +239,24 @@ fn rescan_and_notify(
     };
     let summary = project_summary(&loaded);
 
-    let updated = {
+    let activity = {
         let mut ws = workspace.blocking_write();
-        if ws
+        if let Some(current) = ws
             .as_ref()
-            .is_some_and(|current| current.project_root == project_root)
+            .filter(|current| current.project_root == project_root)
         {
+            let delta = compute_watch_activity(&current.graph, &loaded.graph, now_epoch_ms());
             *ws = Some(loaded);
-            true
+            Some(delta)
         } else {
-            false
+            None
         }
     };
 
-    if updated && !stop_flag.load(Ordering::SeqCst) {
-        on_update(summary);
+    if let Some(activity) = activity {
+        if !stop_flag.load(Ordering::SeqCst) {
+            on_update(WatchUpdatePayload { summary, activity });
+        }
     }
 }
 
@@ -138,7 +268,7 @@ pub fn start_watcher<F>(
     on_update: F,
 ) -> Result<WatchHandle, String>
 where
-    F: Fn(ProjectSummary) + Send + 'static,
+    F: Fn(WatchUpdatePayload) + Send + 'static,
 {
     let paths = watch_paths(&project_root);
     let (tx, rx) = mpsc::channel();
@@ -277,5 +407,130 @@ mod tests {
 
         let pathless = Event::new(EventKind::Any);
         assert!(should_rescan_event(&pathless));
+    }
+
+    fn test_node(id: &str, label: &str, layer: archseam_core::Layer, line: u32) -> archseam_core::Node {
+        archseam_core::Node {
+            id: id.into(),
+            label: label.into(),
+            layer,
+            domain: Some("Orders".into()),
+            file: Some(format!("app/{label}.php")),
+            line: Some(line),
+            signals: archseam_core::RuntimeSignals::default(),
+            symbols: Vec::new(),
+        }
+    }
+
+    fn test_edge(from: &str, to: &str, kind: archseam_core::EdgeKind) -> archseam_core::Edge {
+        archseam_core::Edge {
+            from: from.into(),
+            to: to.into(),
+            kind,
+            confidence: Confidence::Detected,
+            label: None,
+            from_method: None,
+            file: None,
+            line: None,
+        }
+    }
+
+    #[test]
+    fn compute_watch_activity_returns_none_for_identical_graphs() {
+        let mut graph = ArchGraph::new();
+        graph.add_node(test_node("action:CreateOrder", "CreateOrder", archseam_core::Layer::Action, 10));
+        graph.add_node(test_node("model:Order", "Order", archseam_core::Layer::Model, 5));
+        graph.add_edge(test_edge(
+            "action:CreateOrder",
+            "model:Order",
+            archseam_core::EdgeKind::Writes,
+        ));
+
+        let activity = compute_watch_activity(&graph, &graph, 1234);
+        assert!(activity.is_none());
+    }
+
+    #[test]
+    fn compute_watch_activity_detects_added_modified_removed_and_impacted_nodes() {
+        use archseam_core::{EdgeKind, Layer};
+
+        let mut prev = ArchGraph::new();
+        prev.add_node(test_node("route:POST /orders", "POST /orders", Layer::Route, 1));
+        prev.add_node(test_node("controller:OrderController", "OrderController", Layer::Controller, 10));
+        prev.add_node(test_node("action:CreateOrder", "CreateOrder", Layer::Action, 20));
+        prev.add_node(test_node("model:Order", "Order", Layer::Model, 30));
+        prev.add_node(test_node("job:LegacySync", "LegacySync", Layer::Job, 40));
+        prev.add_edge(test_edge("route:POST /orders", "controller:OrderController", EdgeKind::RouteAction));
+        prev.add_edge(test_edge("controller:OrderController", "action:CreateOrder", EdgeKind::Calls));
+        prev.add_edge(test_edge("action:CreateOrder", "model:Order", EdgeKind::Writes));
+
+        let mut next = ArchGraph::new();
+        next.add_node(test_node("route:POST /orders", "POST /orders", Layer::Route, 1));
+        next.add_node(test_node("controller:OrderController", "OrderController", Layer::Controller, 10));
+        // Modified via line change
+        next.add_node(test_node("action:CreateOrder", "CreateOrder", Layer::Action, 25));
+        next.add_node(test_node("model:Order", "Order", Layer::Model, 30));
+        // Added node
+        next.add_node(test_node("event:OrderCreated", "OrderCreated", Layer::Event, 50));
+        // Removed: job:LegacySync
+        next.add_edge(test_edge("route:POST /orders", "controller:OrderController", EdgeKind::RouteAction));
+        next.add_edge(test_edge("controller:OrderController", "action:CreateOrder", EdgeKind::Calls));
+        next.add_edge(test_edge("action:CreateOrder", "model:Order", EdgeKind::Writes));
+        next.add_edge(test_edge("action:CreateOrder", "event:OrderCreated", EdgeKind::DispatchesEvent));
+
+        let activity = compute_watch_activity(&prev, &next, 9999)
+            .expect("expected watch activity delta");
+        assert_eq!(activity.timestamp_ms, 9999);
+        assert_eq!(
+            activity.changes,
+            vec![
+                WatchNodeChange {
+                    id: "action:CreateOrder".into(),
+                    label: "CreateOrder".into(),
+                    change: WatchNodeChangeKind::Modified,
+                },
+                WatchNodeChange {
+                    id: "event:OrderCreated".into(),
+                    label: "OrderCreated".into(),
+                    change: WatchNodeChangeKind::Added,
+                },
+                WatchNodeChange {
+                    id: "job:LegacySync".into(),
+                    label: "LegacySync".into(),
+                    change: WatchNodeChangeKind::Removed,
+                },
+            ]
+        );
+        // Reverse dependents of CreateOrder (Controller, Route) excluding changed nodes themselves
+        assert_eq!(activity.impacted_count, 2);
+        assert_eq!(
+            activity.impacted_node_ids,
+            vec![
+                "controller:OrderController".to_string(),
+                "route:POST /orders".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn compute_watch_activity_marks_node_modified_when_outgoing_edge_changes() {
+        use archseam_core::{EdgeKind, Layer};
+
+        let mut prev = ArchGraph::new();
+        prev.add_node(test_node("action:Pay", "Pay", Layer::Action, 10));
+        prev.add_node(test_node("model:Payment", "Payment", Layer::Model, 20));
+        prev.add_edge(test_edge("action:Pay", "model:Payment", EdgeKind::Reads));
+
+        let mut next = ArchGraph::new();
+        next.add_node(test_node("action:Pay", "Pay", Layer::Action, 10));
+        next.add_node(test_node("model:Payment", "Payment", Layer::Model, 20));
+        next.add_edge(test_edge("action:Pay", "model:Payment", EdgeKind::Writes));
+
+        let activity = compute_watch_activity(&prev, &next, 42)
+            .expect("outgoing edge kind change should mark source node modified");
+        assert_eq!(activity.changes.len(), 1);
+        assert_eq!(activity.changes[0].id, "action:Pay");
+        assert_eq!(activity.changes[0].change, WatchNodeChangeKind::Modified);
+        assert_eq!(activity.impacted_count, 0);
     }
 }
