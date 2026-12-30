@@ -22,6 +22,7 @@ import {
   WATCH_UPDATED_EVENT,
   type ClusteredGraphView,
   type ClusterSummary,
+  type DiffMode,
   type GitDiffOverlay,
   type MenuAction,
   type NodeDetails,
@@ -43,10 +44,12 @@ import {
   computeFocusWorkingSet,
   createEmptyFocusState,
   exitFocusCanvas,
+  filterViewByDiffIsolation,
   pruneNode,
   restoreAllPrunedNodes,
   toggleFocusCanvas,
   togglePinNode,
+  type DiffIsolationMode,
   type FocusCanvasState,
 } from './graph/focus';
 import { buildImpactHighlight, type ImpactHighlightMap } from './graph/impact';
@@ -136,6 +139,8 @@ export function App() {
 
   const [diffEnabled, setDiffEnabled] = useState(false);
   const [baseRef, setBaseRef] = useState('main');
+  const [diffMode, setDiffMode] = useState<DiffMode>('merge_base');
+  const [diffIsolationMode, setDiffIsolationMode] = useState<DiffIsolationMode>('all');
   const [diffOverlay, setDiffOverlay] = useState<GitDiffOverlay | null>(null);
   const [diffLoading, setDiffLoading] = useState(false);
 
@@ -199,6 +204,7 @@ export function App() {
   const filterInputRef = useRef<HTMLInputElement | null>(null);
   const diffEnabledRef = useRef(false);
   const baseRefRef = useRef('main');
+  const diffModeRef = useRef<DiffMode>('merge_base');
   const impactHighlightRef = useRef<ImpactHighlightMap | null>(null);
   const impactDepthRef = useRef(3);
   const focusedDomainRef = useRef<string | null>(null);
@@ -224,6 +230,10 @@ export function App() {
   useEffect(() => {
     baseRefRef.current = baseRef;
   }, [baseRef]);
+
+  useEffect(() => {
+    diffModeRef.current = diffMode;
+  }, [diffMode]);
 
   useEffect(() => {
     impactHighlightRef.current = impactHighlight;
@@ -303,12 +313,13 @@ export function App() {
     hasProjectRef.current = projectSummary !== null;
   }, [projectSummary]);
 
-  const fetchDiffOverlay = useCallback(async (requestedRef?: string) => {
+  const fetchDiffOverlay = useCallback(async (requestedRef?: string, requestedMode?: DiffMode) => {
     const requestId = ++diffRequestIdRef.current;
     setDiffLoading(true);
     try {
       const refToUse = (requestedRef ?? baseRefRef.current).trim();
-      const overlay = await getGitDiffOverlay(refToUse || undefined);
+      const modeToUse = requestedMode ?? diffModeRef.current;
+      const overlay = await getGitDiffOverlay(refToUse || undefined, undefined, modeToUse);
       if (requestId !== diffRequestIdRef.current) {
         return;
       }
@@ -556,6 +567,9 @@ export function App() {
     setDiffEnabled(false);
     baseRefRef.current = 'main';
     setBaseRef('main');
+    diffModeRef.current = 'merge_base';
+    setDiffMode('merge_base');
+    setDiffIsolationMode('all');
     setDiffOverlay(null);
     setDiffLoading(false);
     handleClearImpact();
@@ -743,8 +757,20 @@ export function App() {
     diffEnabledRef.current = true;
     setDiffEnabled(true);
     setError(null);
-    void fetchDiffOverlay(baseRefRef.current);
+    void fetchDiffOverlay(baseRefRef.current, diffModeRef.current);
   }, [fetchDiffOverlay, projectSummary]);
+
+  const handleDiffModeChange = useCallback(
+    (nextMode: DiffMode) => {
+      diffModeRef.current = nextMode;
+      setDiffMode(nextMode);
+      if (diffEnabledRef.current && projectSummary) {
+        setError(null);
+        void fetchDiffOverlay(baseRefRef.current, nextMode);
+      }
+    },
+    [fetchDiffOverlay, projectSummary],
+  );
 
   const handleSelectEntity = useCallback((nodeId: string | null) => {
     setSelectedNodeId(nodeId);
@@ -1121,10 +1147,16 @@ export function App() {
 
   const expandedNodeIdSet = useMemo(() => new Set(expandedNodes), [expandedNodes]);
 
-  const displayedGraphView = useMemo(
-    () => (graphView ? computeFocusWorkingSet(graphView, focusCanvasState) : null),
-    [focusCanvasState, graphView],
-  );
+  const displayedGraphView = useMemo(() => {
+    if (!graphView) {
+      return null;
+    }
+    const diffFiltered =
+      diffEnabled && diffOverlay
+        ? filterViewByDiffIsolation(graphView, diffOverlay, diffIsolationMode)
+        : graphView;
+    return computeFocusWorkingSet(diffFiltered, focusCanvasState);
+  }, [diffEnabled, diffIsolationMode, diffOverlay, focusCanvasState, graphView]);
 
   const availableEdgeKinds = useMemo(
     () => (displayedGraphView ? collectEdgeKinds(displayedGraphView.edges) : []),
@@ -1379,38 +1411,119 @@ export function App() {
           </button>
           {diffEnabled && (
             <>
-              <input
-                type="text"
-                className="arch-ref-input"
-                aria-label="Base Git ref for diff overlay"
-                placeholder="main"
-                spellCheck={false}
-                autoComplete="off"
-                title="Git base branch, tag, or commit for Diff Overlay"
-                value={baseRef}
-                onChange={(event) => setBaseRef(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') {
-                    handleApplyDiffRef();
+              <div className="arch-segmented" role="group" aria-label="Git diff comparison mode">
+                <button
+                  type="button"
+                  className={
+                    diffMode === 'merge_base'
+                      ? 'arch-segmented-btn arch-segmented-btn--active'
+                      : 'arch-segmented-btn'
                   }
-                }}
-                disabled={!hasProject || diffLoading}
-              />
-              <button
-                type="button"
-                className="arch-btn"
-                onClick={handleApplyDiffRef}
-                disabled={!hasProject || diffLoading}
-                title="Apply Git base ref to Diff Overlay"
-              >
-                Apply
-              </button>
+                  aria-pressed={diffMode === 'merge_base'}
+                  onClick={() => handleDiffModeChange('merge_base')}
+                  disabled={!hasProject || diffLoading}
+                  title="Compare committed branch changes and working tree against merge-base with base ref"
+                >
+                  Branch vs base
+                </button>
+                <button
+                  type="button"
+                  className={
+                    diffMode === 'uncommitted'
+                      ? 'arch-segmented-btn arch-segmented-btn--active'
+                      : 'arch-segmented-btn'
+                  }
+                  aria-pressed={diffMode === 'uncommitted'}
+                  onClick={() => handleDiffModeChange('uncommitted')}
+                  disabled={!hasProject || diffLoading}
+                  title="Compare only staged, unstaged, and untracked changes against HEAD"
+                >
+                  Uncommitted only
+                </button>
+              </div>
+              {diffMode === 'merge_base' && (
+                <>
+                  <input
+                    type="text"
+                    className="arch-ref-input"
+                    aria-label="Base Git ref for diff overlay"
+                    placeholder="main"
+                    spellCheck={false}
+                    autoComplete="off"
+                    title="Git base branch, tag, or commit for Diff Overlay"
+                    value={baseRef}
+                    onChange={(event) => setBaseRef(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        handleApplyDiffRef();
+                      }
+                    }}
+                    disabled={!hasProject || diffLoading}
+                  />
+                  <button
+                    type="button"
+                    className="arch-btn"
+                    onClick={handleApplyDiffRef}
+                    disabled={!hasProject || diffLoading}
+                    title="Apply Git base ref to Diff Overlay"
+                  >
+                    Apply
+                  </button>
+                </>
+              )}
+              <div className="arch-segmented" role="group" aria-label="Diff isolation filter">
+                <button
+                  type="button"
+                  className={
+                    diffIsolationMode === 'all'
+                      ? 'arch-segmented-btn arch-segmented-btn--active'
+                      : 'arch-segmented-btn'
+                  }
+                  aria-pressed={diffIsolationMode === 'all'}
+                  onClick={() => setDiffIsolationMode('all')}
+                  title="Show all nodes with diff highlights"
+                >
+                  All
+                </button>
+                <button
+                  type="button"
+                  className={
+                    diffIsolationMode === 'changed_only'
+                      ? 'arch-segmented-btn arch-segmented-btn--active'
+                      : 'arch-segmented-btn'
+                  }
+                  aria-pressed={diffIsolationMode === 'changed_only'}
+                  onClick={() => setDiffIsolationMode('changed_only')}
+                  title="Show only added and modified nodes"
+                >
+                  Changed Only
+                </button>
+                <button
+                  type="button"
+                  className={
+                    diffIsolationMode === 'changed_and_impacted'
+                      ? 'arch-segmented-btn arch-segmented-btn--active'
+                      : 'arch-segmented-btn'
+                  }
+                  aria-pressed={diffIsolationMode === 'changed_and_impacted'}
+                  onClick={() => setDiffIsolationMode('changed_and_impacted')}
+                  title="Show changed nodes and their reverse-impacted blast radius"
+                >
+                  Changed + Blast Radius
+                </button>
+              </div>
             </>
           )}
           {diffEnabled && diffOverlay && (
             <span
               className="arch-diff-summary"
-              title={`Diff against ${diffOverlay.base_ref}: ${diffOverlay.summary.changed_files} changed files`}
+              title={
+                diffOverlay.diff_mode === 'uncommitted'
+                  ? `Uncommitted changes vs HEAD: ${diffOverlay.summary.changed_files} changed files`
+                  : diffOverlay.merge_base
+                    ? `Merge-base ${diffOverlay.merge_base.slice(0, 7)} (${diffOverlay.base_ref}): ${diffOverlay.summary.changed_files} changed files`
+                    : `Diff against ${diffOverlay.base_ref}: ${diffOverlay.summary.changed_files} changed files`
+              }
             >
               <span className="arch-pill arch-pill--diff-added">
                 {`+${diffOverlay.summary.added_nodes}`}
@@ -1761,6 +1874,7 @@ export function App() {
             diffStatus={selectedDiffStatus}
             diffActive={diffEnabled}
             diffBaseRef={diffOverlay?.base_ref ?? baseRef}
+            diffMode={diffMode}
             editorCommand={editorCommand}
             impactActive={impactHighlight?.targetId === selectedNodeId}
             impactDepth={impactDepth}

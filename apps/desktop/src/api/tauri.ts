@@ -116,6 +116,8 @@ export interface ImpactResponse {
 
 export type FileChangeStatus = 'added' | 'modified' | 'removed';
 
+export type DiffMode = 'merge_base' | 'uncommitted';
+
 export interface DiffBadgeCounts {
   added: number;
   modified: number;
@@ -132,6 +134,8 @@ export interface GitDiffOverlaySummary {
 
 export interface GitDiffOverlay {
   base_ref: string;
+  diff_mode?: DiffMode;
+  merge_base?: string | null;
   changed_files: Record<string, FileChangeStatus>;
   added_node_ids: string[];
   modified_node_ids: string[];
@@ -287,10 +291,12 @@ export function getContextMarkdown(
 export function getGitDiffOverlay(
   baseRef?: string,
   maxDepth?: number,
+  diffMode?: DiffMode,
 ): Promise<GitDiffOverlay> {
   return invoke<GitDiffOverlay>('get_git_diff_overlay', {
     baseRef,
     maxDepth,
+    diffMode,
   });
 }
 
@@ -320,10 +326,12 @@ export function getSourceSnippet(
 export function getGitDiffHunk(
   relPath: string,
   baseRef?: string | null,
+  diffMode?: DiffMode,
 ): Promise<GitDiffHunk> {
   return invoke<GitDiffHunk>('get_git_diff_hunk', {
     relPath,
     baseRef: baseRef ?? undefined,
+    diffMode,
   });
 }
 

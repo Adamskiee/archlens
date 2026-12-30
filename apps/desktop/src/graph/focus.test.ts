@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import type { ClusteredGraphView, ClusterSummary, ClusteredNode } from '../api/tauri';
+import type {
+  ClusteredGraphView,
+  ClusterSummary,
+  ClusteredNode,
+  GitDiffOverlay,
+} from '../api/tauri';
 import {
   canPruneNode,
   computeFocusWorkingSet,
   createEmptyFocusState,
   enterFocusCanvas,
   exitFocusCanvas,
+  filterViewByDiffIsolation,
   pruneNode,
   restoreAllPrunedNodes,
   restorePrunedNode,
@@ -240,5 +246,72 @@ describe('Focus Canvas working-set state', () => {
     const view = makeGraphView();
     const state = enterFocusCanvas(createEmptyFocusState(), 'missing:node');
     expect(computeFocusWorkingSet(view, state)).toBe(view);
+  });
+});
+
+function makeDiffOverlay(overrides: Partial<GitDiffOverlay> = {}): GitDiffOverlay {
+  return {
+    base_ref: 'main',
+    diff_mode: 'merge_base',
+    merge_base: 'abc1234',
+    changed_files: {},
+    added_node_ids: ['model:order'],
+    modified_node_ids: ['action:create'],
+    impacted_node_ids: ['route:create'],
+    removed_files: ['src/Deleted.php'],
+    summary: {
+      added_nodes: 1,
+      modified_nodes: 1,
+      impacted_nodes: 1,
+      changed_files: 3,
+      removed_files: 1,
+    },
+    cluster_counts: {
+      'domain:orders': { added: 1, modified: 1, impacted: 1 },
+      'domain:billing': { added: 0, modified: 0, impacted: 1 },
+      'domain:audit': { added: 0, modified: 0, impacted: 0 },
+    },
+    ...overrides,
+  };
+}
+
+describe('filterViewByDiffIsolation', () => {
+  it('returns the unmodified view for all mode or when overlay is null', () => {
+    const view = makeGraphView();
+    const overlay = makeDiffOverlay();
+    expect(filterViewByDiffIsolation(view, null, 'changed_only')).toBe(view);
+    expect(filterViewByDiffIsolation(view, overlay, 'all')).toBe(view);
+  });
+
+  it('keeps only added and modified nodes and prunes empty expanded clusters in changed_only mode', () => {
+    const view = makeGraphView();
+    const overlay = makeDiffOverlay();
+
+    const filtered = filterViewByDiffIsolation(view, overlay, 'changed_only');
+    expect(filtered.nodes.map((n) => n.id)).toEqual(['action:create', 'model:order']);
+    // domain:audit (expanded, no changed nodes) and domain:billing (collapsed, impacted only) are pruned.
+    expect(filtered.clusters.map((c) => c.id)).toEqual(['domain:orders']);
+    expect(filtered.edges.map((e) => e.id)).toEqual(['e2']);
+    expect(filtered.total_node_count).toBe(2);
+    expect(filtered.total_edge_count).toBe(1);
+    // Removed files remain available on the overlay independently of node filtering.
+    expect(overlay.removed_files).toEqual(['src/Deleted.php']);
+  });
+
+  it('includes impacted nodes and impacted collapsed clusters in changed_and_impacted mode', () => {
+    const view = makeGraphView();
+    const overlay = makeDiffOverlay();
+
+    const filtered = filterViewByDiffIsolation(view, overlay, 'changed_and_impacted');
+    expect(filtered.nodes.map((n) => n.id)).toEqual([
+      'route:create',
+      'action:create',
+      'model:order',
+    ]);
+    // domain:audit (expanded, no changed/impacted nodes) is pruned; domain:billing (collapsed, impacted) is kept.
+    expect(filtered.clusters.map((c) => c.id)).toEqual(['domain:orders', 'domain:billing']);
+    expect(filtered.edges.map((e) => e.id)).toEqual(['e1', 'e2', 'e3']);
+    expect(filtered.total_node_count).toBe(5);
+    expect(filtered.total_edge_count).toBe(3);
   });
 });

@@ -4,6 +4,7 @@ import {
   getGitDiffHunk,
   getSourceSnippet,
   openInIde,
+  type DiffMode,
   type EdgeDetail,
   type GitDiffHunk,
   type NodeDetails,
@@ -23,6 +24,7 @@ export interface NodeInspectorProps {
   diffStatus: DiffStatus | null;
   diffActive?: boolean;
   diffBaseRef?: string | null;
+  diffMode?: DiffMode;
   editorCommand?: string;
   impactActive?: boolean;
   impactDepth?: number;
@@ -137,6 +139,7 @@ export function NodeInspector({
   diffStatus,
   diffActive = false,
   diffBaseRef = null,
+  diffMode,
   editorCommand = 'code',
   impactActive = false,
   impactDepth = 3,
@@ -199,7 +202,10 @@ export function NodeInspector({
     setPeekError(null);
     try {
       if (mode === 'diff') {
-        const result = await getGitDiffHunk(nodeDetails.node.file, diffBaseRef);
+        const result =
+          diffMode !== undefined
+            ? await getGitDiffHunk(nodeDetails.node.file, diffBaseRef, diffMode)
+            : await getGitDiffHunk(nodeDetails.node.file, diffBaseRef);
         if (requestId === peekRequestIdRef.current) {
           setDiffHunk(result);
         }
