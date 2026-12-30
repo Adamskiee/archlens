@@ -121,6 +121,7 @@ export interface VisualDecorationOptions {
   diffOverlay?: GitDiffOverlay | null;
   impactHighlight?: ImpactHighlightMap | null;
   selectedNodeId?: string | null;
+  selectedNodeIds?: ReadonlySet<string> | null;
   selectedEdgeId?: string | null;
   pinnedNodeIds?: ReadonlySet<string> | null;
   recentlyModifiedNodeIds?: ReadonlySet<string> | null;
@@ -359,6 +360,7 @@ export function applyVisualDecorations(
   const diffOverlay = options?.diffOverlay ?? null;
   const impactHighlight = options?.impactHighlight ?? null;
   const selectedNodeId = options?.selectedNodeId ?? null;
+  const selectedNodeIds = options?.selectedNodeIds ?? null;
   const selectedEdgeId = options?.selectedEdgeId ?? null;
   const pinnedNodeIds = options?.pinnedNodeIds ?? null;
   const recentlyModifiedNodeIds = options?.recentlyModifiedNodeIds ?? null;
@@ -474,7 +476,9 @@ export function applyVisualDecorations(
           impactRole,
           impactDepth,
           neighborRole,
-          selected: selectedNodeId === data.node.id,
+          selected:
+            selectedNodeId === data.node.id ||
+            Boolean(selectedNodeIds?.has(data.node.id)),
           pinned: Boolean(pinnedNodeIds?.has(data.node.id)),
           isRecentlyModified: Boolean(recentlyModifiedNodeIds?.has(data.node.id)),
           fanIn: degree?.fanIn ?? 0,

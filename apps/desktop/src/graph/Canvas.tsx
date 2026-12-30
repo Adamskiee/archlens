@@ -50,7 +50,7 @@ export interface CanvasProps {
   colorMode?: 'light' | 'dark';
   focusTarget?: FocusTarget | null;
   viewportAction?: ViewportAction | null;
-  onSelectEntity?: (nodeId: string | null) => void;
+  onSelectEntity?: (nodeId: string | null, options?: { additive?: boolean }) => void;
   onSelectEdge?: (edgeId: string | null) => void;
   onExpandNeighbors?: ExpandNeighborsHandler;
 }
@@ -277,10 +277,11 @@ function CanvasInner({
         nodesConnectable={false}
         deleteKeyCode={null}
         elementsSelectable
-        onNodeClick={(_event, node) => {
+        onNodeClick={(event, node) => {
           if (node.type === 'entity') {
             onSelectEdge?.(null);
-            onSelectEntity?.(node.id);
+            const additive = event.shiftKey || event.metaKey || event.ctrlKey;
+            onSelectEntity?.(node.id, additive ? { additive: true } : undefined);
           }
         }}
         onEdgeClick={(_event, edge) => {

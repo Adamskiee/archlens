@@ -70,6 +70,14 @@ import {
   type GraphLayoutResult,
 } from './graph/layout';
 import { applyStructuralDiffDecorations } from './graph/structuralDiff';
+import {
+  exportContextMarkdown,
+  formatContextCopyLabel,
+  IDLE_CONTEXT_EXPORT_FEEDBACK,
+  resolveContextTargetIds,
+  updateMultiSelection,
+  type ContextExportFeedback,
+} from './utils/contextExport';
 import type { ActiveMethodSelection } from './graph/symbols';
 import { NodeInspector } from './inspector/NodeInspector';
 import {
@@ -245,6 +253,10 @@ export function App() {
   });
 
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [multiSelectedNodeIds, setMultiSelectedNodeIds] = useState<Set<string>>(() => new Set());
+  const [contextExportFeedback, setContextExportFeedback] = useState<ContextExportFeedback>(
+    IDLE_CONTEXT_EXPORT_FEEDBACK,
+  );
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [expandedNodes, setExpandedNodes] = useState<string[]>([]);
   const [activeMethod, setActiveMethod] = useState<ActiveMethodSelection | null>(null);
@@ -300,6 +312,8 @@ export function App() {
   const navHistoryRef = useRef<NavigationHistoryState>(navHistory);
   const restoringHistoryRef = useRef(false);
   const selectedNodeIdRef = useRef<string | null>(null);
+  const multiSelectedNodeIdsRef = useRef<Set<string>>(new Set());
+  const contextCopyTimerRef = useRef<number | null>(null);
   const graphViewRef = useRef<ClusteredGraphView | null>(null);
   const searchOpenRef = useRef(false);
   const settingsOpenRef = useRef(false);
@@ -376,6 +390,18 @@ export function App() {
   useEffect(() => {
     selectedNodeIdRef.current = selectedNodeId;
   }, [selectedNodeId]);
+
+  useEffect(() => {
+    multiSelectedNodeIdsRef.current = multiSelectedNodeIds;
+  }, [multiSelectedNodeIds]);
+
+  useEffect(() => {
+    return () => {
+      if (contextCopyTimerRef.current !== null) {
+        window.clearTimeout(contextCopyTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     graphViewRef.current = graphView;
@@ -714,6 +740,9 @@ export function App() {
       setFocusCanvasState(restoredFocus);
       selectedNodeIdRef.current = nextSelectedNodeId;
       setSelectedNodeId(nextSelectedNodeId);
+      const nextMulti = nextSelectedNodeId ? new Set([nextSelectedNodeId]) : new Set<string>();
+      multiSelectedNodeIdsRef.current = nextMulti;
+      setMultiSelectedNodeIds(nextMulti);
       setSelectedEdgeId(null);
       if (nextSelectedNodeId) {
         setDiagnosticsOpen(false);
@@ -1095,21 +1124,34 @@ export function App() {
     [fetchDiffOverlay, projectSummary],
   );
 
-  const handleSelectEntity = useCallback((nodeId: string | null) => {
-    setSelectedNodeId(nodeId);
-    if (nodeId) {
-      setDiagnosticsOpen(false);
-      setInspectorHidden(false);
-      setActiveMethod((prev) => (prev && prev.nodeId !== nodeId ? null : prev));
-    } else {
-      setActiveMethod(null);
-      setInspectorHidden(false);
-      detailsRequestIdRef.current += 1;
-      setNodeDetails(null);
-      setDetailsError(null);
-      setDetailsLoading(false);
-    }
-  }, []);
+  const handleSelectEntity = useCallback(
+    (nodeId: string | null, options?: { additive?: boolean }) => {
+      const next = updateMultiSelection(
+        multiSelectedNodeIdsRef.current,
+        nodeId,
+        Boolean(options?.additive),
+      );
+      multiSelectedNodeIdsRef.current = next.multiSelectedNodeIds;
+      setMultiSelectedNodeIds(next.multiSelectedNodeIds);
+      selectedNodeIdRef.current = next.selectedNodeId;
+      setSelectedNodeId(next.selectedNodeId);
+      if (next.selectedNodeId) {
+        setDiagnosticsOpen(false);
+        setInspectorHidden(false);
+        setActiveMethod((prev) =>
+          prev && prev.nodeId !== next.selectedNodeId ? null : prev,
+        );
+      } else {
+        setActiveMethod(null);
+        setInspectorHidden(false);
+        detailsRequestIdRef.current += 1;
+        setNodeDetails(null);
+        setDetailsError(null);
+        setDetailsLoading(false);
+      }
+    },
+    [],
+  );
 
   const handleToggleNodeExpand = useCallback((nodeId: string) => {
     setExpandedNodes((prev) => {
@@ -1191,6 +1233,42 @@ export function App() {
     const markdown = await getContextMarkdown([nodeId]);
     await writeText(markdown);
   }, []);
+
+  const contextTargetIds = useMemo(
+    () =>
+      resolveContextTargetIds({
+        selectedNodeId,
+        multiSelectedNodeIds,
+        focus: focusCanvasState,
+      }),
+    [focusCanvasState, multiSelectedNodeIds, selectedNodeId],
+  );
+
+  const handleCopyFocusedContext = useCallback(async () => {
+    if (contextCopyTimerRef.current !== null) {
+      window.clearTimeout(contextCopyTimerRef.current);
+      contextCopyTimerRef.current = null;
+    }
+    setContextExportFeedback({
+      status: 'copying',
+      count: contextTargetIds.length,
+      error: null,
+    });
+    const result = await exportContextMarkdown(contextTargetIds, {
+      getContextMarkdown: (ids) => getContextMarkdown(ids),
+      writeText,
+      formatError,
+    });
+    setContextExportFeedback(result);
+    if (result.status === 'error' && result.error) {
+      setError(result.error);
+    } else if (result.status === 'copied') {
+      contextCopyTimerRef.current = window.setTimeout(() => {
+        setContextExportFeedback(IDLE_CONTEXT_EXPORT_FEEDBACK);
+        contextCopyTimerRef.current = null;
+      }, 2500);
+    }
+  }, [contextTargetIds]);
 
   const handleOpenDiagnostics = useCallback(async () => {
     if (!projectSummary) {
@@ -1650,6 +1728,7 @@ export function App() {
       diffOverlay: diffEnabled ? diffOverlay : null,
       impactHighlight,
       selectedNodeId,
+      selectedNodeIds: multiSelectedNodeIds,
       selectedEdgeId,
       expandedNodeIds: expandedNodeIdSet,
       activeMethod,
@@ -1676,6 +1755,7 @@ export function App() {
       hiddenNeighborsByNode,
       impactHighlight,
       recentlyModifiedNodeIds,
+      multiSelectedNodeIds,
       selectedEdgeId,
       selectedNodeId,
       structuralDiff,
@@ -2021,6 +2101,21 @@ export function App() {
               Prune
             </button>
           )}
+          {!focusCanvasState.active && multiSelectedNodeIds.size > 1 && (
+            <button
+              type="button"
+              className="arch-btn arch-btn--active"
+              onClick={() => void handleCopyFocusedContext()}
+              disabled={contextExportFeedback.status === 'copying'}
+              title="Copy Markdown AI context packet for all selected nodes (Shift/Ctrl/Cmd+Click to multi-select)"
+            >
+              {formatContextCopyLabel(
+                contextExportFeedback,
+                contextTargetIds.length,
+                'selection',
+              )}
+            </button>
+          )}
           <input
             ref={filterInputRef}
             type="search"
@@ -2116,6 +2211,25 @@ export function App() {
             </span>
           </div>
           <div className="arch-toolbar-group">
+            <button
+              type="button"
+              className={
+                contextExportFeedback.status === 'copied'
+                  ? 'arch-btn arch-btn--active'
+                  : 'arch-btn'
+              }
+              onClick={() => void handleCopyFocusedContext()}
+              disabled={
+                contextTargetIds.length === 0 || contextExportFeedback.status === 'copying'
+              }
+              title="Copy Markdown AI context packet for the focused, pinned, or selected nodes (Shift/Ctrl/Cmd+Click to multi-select)"
+            >
+              {formatContextCopyLabel(
+                contextExportFeedback,
+                contextTargetIds.length,
+                'focused',
+              )}
+            </button>
             {focusCanvasState.prunedNodeIds.size > 0 && (
               <button
                 type="button"
