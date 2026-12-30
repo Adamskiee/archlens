@@ -276,6 +276,7 @@ function CanvasInner({
         nodesDraggable={false}
         nodesConnectable={false}
         deleteKeyCode={null}
+        multiSelectionKeyCode={null}
         elementsSelectable
         onNodeClick={(event, node) => {
           if (node.type === 'entity') {

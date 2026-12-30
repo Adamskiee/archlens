@@ -635,8 +635,15 @@ describe('layoutClusteredGraph', () => {
         selectedNodeId: 'action:Pay',
         selectedNodeIds: new Set(['action:Pay', 'model:Order']),
       });
-      expect(multiSelected.nodes.find((n) => n.id === 'action:Pay')?.data.selected).toBe(true);
-      expect(multiSelected.nodes.find((n) => n.id === 'model:Order')?.data.selected).toBe(true);
+      const payNode = multiSelected.nodes.find((n) => n.id === 'action:Pay');
+      const orderNode = multiSelected.nodes.find((n) => n.id === 'model:Order');
+      expect(payNode?.selected).toBe(true);
+      expect(payNode?.data.selected).toBe(true);
+      expect(payNode?.data.dimmed).toBe(false);
+      expect(orderNode?.selected).toBe(true);
+      expect(orderNode?.data.selected).toBe(true);
+      expect(orderNode?.data.dimmed).toBe(false);
+      expect(orderNode?.data.neighborRole).toBe('selected');
 
       expect(layoutSpy).toHaveBeenCalledTimes(1);
     } finally {
