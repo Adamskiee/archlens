@@ -216,7 +216,8 @@ fn find_cycle_sccs(graph: &ArchGraph) -> Vec<BTreeSet<String>> {
                     call_stack.pop();
                     if let Some((parent, _, _)) = call_stack.last() {
                         let parent = *parent;
-                        let parent_low = self.lowlink.get_mut(parent).expect("parent lowlink exists");
+                        let parent_low =
+                            self.lowlink.get_mut(parent).expect("parent lowlink exists");
                         if v_low < *parent_low {
                             *parent_low = v_low;
                         }
@@ -574,7 +575,8 @@ impl ArchGraph {
             let base_sccs = find_cycle_sccs(self);
             let head_sccs = find_cycle_sccs(head);
             for scc in head_sccs {
-                let already_cyclic_in_base = base_sccs.iter().any(|base_scc| scc.is_subset(base_scc));
+                let already_cyclic_in_base =
+                    base_sccs.iter().any(|base_scc| scc.is_subset(base_scc));
                 if already_cyclic_in_base {
                     continue;
                 }
@@ -604,7 +606,8 @@ impl ArchGraph {
 
         // 3. Newly added cross-domain coupling edges.
         for edge in &diff.edges.added {
-            let (Some(from_node), Some(to_node)) = (head.node(&edge.from), head.node(&edge.to)) else {
+            let (Some(from_node), Some(to_node)) = (head.node(&edge.from), head.node(&edge.to))
+            else {
                 continue;
             };
             let (from_cluster, from_domain, from_kind) = cluster_assignment(from_node);
