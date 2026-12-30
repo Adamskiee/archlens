@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ArchGraph, Confidence, EdgeKind, Layer, Node, RuntimeSignals};
+use crate::{ArchGraph, Confidence, EdgeKind, Layer, Node, RuntimeSignals, Symbol};
 
 /// Classification of a top-level graph cluster.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -44,6 +44,8 @@ pub struct ClusteredNode {
     pub file: Option<String>,
     pub line: Option<u32>,
     pub signals: RuntimeSignals,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub symbols: Vec<Symbol>,
 }
 
 /// Aggregated edge between two visible entities (nodes or collapsed clusters).
@@ -55,6 +57,8 @@ pub struct ClusteredEdge {
     pub weight: usize,
     pub kinds: Vec<EdgeKind>,
     pub confidence: Confidence,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub from_methods: Vec<String>,
 }
 
 /// Progressive-disclosure view of an `ArchGraph` grouped into domain and layer clusters.
@@ -79,6 +83,7 @@ struct EdgeAccumulator {
     weight: usize,
     kinds: BTreeMap<String, EdgeKind>,
     confidence: Confidence,
+    from_methods: BTreeSet<String>,
 }
 
 impl ArchGraph {
@@ -152,6 +157,7 @@ impl ArchGraph {
                     file: node.file.clone(),
                     line: node.line,
                     signals: node.signals.clone(),
+                    symbols: node.symbols.clone(),
                 });
             }
         }
@@ -186,6 +192,7 @@ impl ArchGraph {
                     weight: 0,
                     kinds: BTreeMap::new(),
                     confidence: Confidence::Inferred,
+                    from_methods: BTreeSet::new(),
                 });
 
             acc.weight += 1;
@@ -194,6 +201,12 @@ impl ArchGraph {
                 .or_insert_with(|| edge.kind.clone());
             if edge.confidence == Confidence::Detected {
                 acc.confidence = Confidence::Detected;
+            }
+            if let Some(method) = edge.from_method.as_deref() {
+                let trimmed = method.trim();
+                if !trimmed.is_empty() {
+                    acc.from_methods.insert(trimmed.to_string());
+                }
             }
         }
 
@@ -206,6 +219,7 @@ impl ArchGraph {
                 weight: acc.weight,
                 kinds: acc.kinds.into_values().collect(),
                 confidence: acc.confidence,
+                from_methods: acc.from_methods.into_iter().collect(),
             })
             .collect();
 
@@ -601,6 +615,7 @@ mod tests {
                 weight: 2,
                 kinds: vec![EdgeKind::Calls, EdgeKind::Reads],
                 confidence: Confidence::Detected,
+                from_methods: Vec::new(),
             }
         );
         assert_eq!(
@@ -612,6 +627,7 @@ mod tests {
                 weight: 1,
                 kinds: vec![EdgeKind::Calls],
                 confidence: Confidence::Detected,
+                from_methods: Vec::new(),
             }
         );
         assert_eq!(
@@ -623,7 +639,92 @@ mod tests {
                 weight: 1,
                 kinds: vec![EdgeKind::DispatchesEvent],
                 confidence: Confidence::Inferred,
+                from_methods: Vec::new(),
             }
+        );
+    }
+
+    #[test]
+    fn clustered_view_preserves_node_symbols_and_aggregates_from_methods() {
+        use crate::{SymbolKind, SymbolVisibility};
+
+        let mut graph = ArchGraph::new();
+        let mut service = make_node(
+            "service:BillingService",
+            "BillingService",
+            Layer::Service,
+            Some("Billing"),
+        );
+        service.symbols = vec![
+            Symbol {
+                name: "charge".to_string(),
+                kind: SymbolKind::Method,
+                visibility: SymbolVisibility::Public,
+                signature: Some("charge(int $cents): bool".to_string()),
+                line: 12,
+            },
+            Symbol {
+                name: "refund".to_string(),
+                kind: SymbolKind::Method,
+                visibility: SymbolVisibility::Public,
+                signature: None,
+                line: 28,
+            },
+        ];
+        graph.add_node(service);
+        graph.add_node(make_node(
+            "model:Invoice",
+            "Invoice",
+            Layer::Model,
+            Some("Billing"),
+        ));
+
+        graph.add_edge(Edge {
+            from: "service:BillingService".to_string(),
+            to: "model:Invoice".to_string(),
+            kind: EdgeKind::Writes,
+            confidence: Confidence::Detected,
+            label: None,
+            from_method: Some("refund".to_string()),
+            file: None,
+            line: None,
+        });
+        graph.add_edge(Edge {
+            from: "service:BillingService".to_string(),
+            to: "model:Invoice".to_string(),
+            kind: EdgeKind::Calls,
+            confidence: Confidence::Detected,
+            label: None,
+            from_method: Some("charge".to_string()),
+            file: None,
+            line: None,
+        });
+        graph.add_edge(Edge {
+            from: "service:BillingService".to_string(),
+            to: "model:Invoice".to_string(),
+            kind: EdgeKind::Reads,
+            confidence: Confidence::Inferred,
+            label: None,
+            from_method: Some("charge".to_string()),
+            file: None,
+            line: None,
+        });
+
+        let expanded = BTreeSet::from(["domain:billing".to_string()]);
+        let view = graph.clustered_view(&expanded);
+
+        let service_node = view
+            .nodes
+            .iter()
+            .find(|n| n.id == "service:BillingService")
+            .expect("service node present");
+        assert_eq!(service_node.symbols.len(), 2);
+        assert_eq!(service_node.symbols[0].name, "charge");
+
+        assert_eq!(view.edges.len(), 1);
+        assert_eq!(
+            view.edges[0].from_methods,
+            vec!["charge".to_string(), "refund".to_string()]
         );
     }
 

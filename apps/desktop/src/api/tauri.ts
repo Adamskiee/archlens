@@ -4,6 +4,25 @@ export type ClusterKind = 'domain' | 'layer';
 
 export type Confidence = 'detected' | 'inferred';
 
+export type SymbolKind =
+  | 'class'
+  | 'interface'
+  | 'trait'
+  | 'enum'
+  | 'method'
+  | 'function'
+  | 'export';
+
+export type SymbolVisibility = 'public' | 'protected' | 'private';
+
+export interface NodeSymbol {
+  name: string;
+  kind: SymbolKind;
+  visibility?: SymbolVisibility;
+  signature?: string | null;
+  line: number;
+}
+
 export interface SignalCounts {
   lifecycle_hook: number;
   transaction: number;
@@ -38,6 +57,7 @@ export interface ClusteredNode {
   file: string | null;
   line: number | null;
   signals: RuntimeSignals;
+  symbols?: NodeSymbol[];
 }
 
 export interface ClusteredEdge {
@@ -47,6 +67,7 @@ export interface ClusteredEdge {
   weight: number;
   kinds: string[];
   confidence: Confidence;
+  from_methods?: string[];
 }
 
 export interface ClusteredGraphView {
@@ -185,6 +206,7 @@ export interface NodeDetails {
     file: string | null;
     line: number | null;
     signals: RuntimeSignals;
+    symbols?: NodeSymbol[];
   };
   parent_cluster_id: string;
   abs_file: string | null;

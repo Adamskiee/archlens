@@ -1974,3 +1974,243 @@ body,
     background-color: Highlight;
   }
 }
+
+/* Expandable Entity Symbols & Inspector Symbol Outline (#81) */
+.arch-entity--expanded {
+  justify-content: flex-start;
+  gap: 3px;
+}
+
+.arch-entity-symbols-toggle {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-app);
+  color: var(--text-secondary);
+  font-size: 0.77rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.arch-entity-symbols-toggle:hover {
+  border-color: var(--border-accent);
+  color: var(--text-primary);
+}
+
+.arch-entity-symbols-toggle:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.arch-entity-symbols-chevron {
+  font-size: 0.75rem;
+  line-height: 1;
+}
+
+.arch-entity-symbol-list {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+  max-height: 204px;
+}
+
+.arch-entity-symbol-btn {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  min-width: 0;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background-color: transparent;
+  color: var(--text-secondary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.77rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.arch-entity-symbol-btn:hover {
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+}
+
+.arch-entity-symbol-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.arch-entity-symbol-btn--active {
+  background-color: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: var(--text-primary);
+}
+
+.arch-entity-symbol-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.arch-entity-symbol-line {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.arch-entity-symbol-overflow {
+  padding: 2px 5px 0;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.arch-symbol-vis {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-weight: 700;
+  width: 1ch;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.arch-symbol-vis--public {
+  color: #34d399;
+}
+
+.arch-symbol-vis--protected {
+  color: #fbbf24;
+}
+
+.arch-symbol-vis--private {
+  color: #f87171;
+}
+
+.arch-edge--method-match .react-flow__edge-path {
+  stroke: #38bdf8;
+  stroke-width: 3;
+}
+
+.arch-symbol-search {
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+  font-size: 0.846rem;
+}
+
+.arch-symbol-search:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.arch-symbol-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.arch-symbol-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.arch-symbol-group-label {
+  font-size: 0.77rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.arch-symbol-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.arch-symbol-item {
+  padding: 5px 7px;
+  border-radius: 5px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-app);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.arch-symbol-item--active {
+  border-color: rgba(56, 189, 248, 0.6);
+  background-color: rgba(56, 189, 248, 0.1);
+}
+
+.arch-symbol-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.arch-symbol-name,
+.arch-symbol-name-btn {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.846rem;
+  color: var(--text-primary);
+}
+
+.arch-symbol-name-btn {
+  appearance: none;
+  padding: 0;
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.arch-symbol-name-btn:hover {
+  text-decoration: underline;
+  color: #7dd3fc;
+}
+
+.arch-symbol-line {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.77rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.arch-symbol-signature {
+  padding-left: 14px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

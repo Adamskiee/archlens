@@ -39,6 +39,7 @@ import {
   type DiffStatus,
   type GraphLayoutResult,
 } from './graph/layout';
+import type { ActiveMethodSelection } from './graph/symbols';
 import { NodeInspector } from './inspector/NodeInspector';
 import { formatModShortcut } from './utils/platform';
 import {
@@ -112,6 +113,8 @@ export function App() {
 
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
+  const [expandedNodes, setExpandedNodes] = useState<string[]>([]);
+  const [activeMethod, setActiveMethod] = useState<ActiveMethodSelection | null>(null);
   const [inspectorHidden, setInspectorHidden] = useState(false);
   const [focusTarget, setFocusTarget] = useState<FocusTarget | null>(null);
   const [viewportAction, setViewportAction] = useState<ViewportAction | null>(null);
@@ -434,6 +437,8 @@ export function App() {
       setFilterQuery('');
       setSelectedNodeId(null);
       setSelectedEdgeId(null);
+      setExpandedNodes([]);
+      setActiveMethod(null);
       setNodeDetails(null);
       diffEnabledRef.current = false;
       setDiffEnabled(false);
@@ -535,13 +540,37 @@ export function App() {
     if (nodeId) {
       setDiagnosticsOpen(false);
       setInspectorHidden(false);
+      setActiveMethod((prev) => (prev && prev.nodeId !== nodeId ? null : prev));
     } else {
+      setActiveMethod(null);
       setInspectorHidden(false);
       detailsRequestIdRef.current += 1;
       setNodeDetails(null);
       setDetailsError(null);
       setDetailsLoading(false);
     }
+  }, []);
+
+  const handleToggleNodeExpand = useCallback((nodeId: string) => {
+    setExpandedNodes((prev) => {
+      if (prev.includes(nodeId)) {
+        setActiveMethod((current) => (current?.nodeId === nodeId ? null : current));
+        return prev.filter((id) => id !== nodeId);
+      }
+      return [...prev, nodeId];
+    });
+  }, []);
+
+  const handleSelectMethod = useCallback((nodeId: string, methodName: string) => {
+    setSelectedNodeId(nodeId);
+    setSelectedEdgeId(null);
+    setDiagnosticsOpen(false);
+    setInspectorHidden(false);
+    setActiveMethod((prev) =>
+      prev && prev.nodeId === nodeId && prev.methodName === methodName
+        ? null
+        : { nodeId, methodName },
+    );
   }, []);
 
   const triggerViewportAction = useCallback((type: ViewportActionType) => {
@@ -862,13 +891,15 @@ export function App() {
       });
   }, [projectSummary, selectedNodeId]);
 
+  const expandedNodeIdSet = useMemo(() => new Set(expandedNodes), [expandedNodes]);
+
   useEffect(() => {
     if (!graphView) {
       setBaseLayoutElements({ nodes: [], edges: [] });
       return;
     }
     let cancelled = false;
-    void layoutClusteredGraph(graphView)
+    void layoutClusteredGraph(graphView, { expandedNodeIds: expandedNodeIdSet })
       .then((elements) => {
         if (!cancelled) {
           setBaseLayoutElements(elements);
@@ -883,7 +914,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [graphView]);
+  }, [expandedNodeIdSet, graphView]);
 
   useEffect(() => {
     let unlisten: (() => void) | null = null;
@@ -932,14 +963,22 @@ export function App() {
         impactHighlight,
         selectedNodeId,
         selectedEdgeId,
+        expandedNodeIds: expandedNodeIdSet,
+        activeMethod,
+        onToggleNodeExpand: handleToggleNodeExpand,
+        onSelectMethod: handleSelectMethod,
       }),
     [
+      activeMethod,
       baseLayoutElements,
       diffEnabled,
       diffOverlay,
+      expandedNodeIdSet,
       filterQuery,
       handleFocusCluster,
+      handleSelectMethod,
       handleToggleCluster,
+      handleToggleNodeExpand,
       impactHighlight,
       selectedEdgeId,
       selectedNodeId,
@@ -1344,6 +1383,12 @@ export function App() {
             impactActive={impactHighlight?.targetId === selectedNodeId}
             impactDepth={impactDepth}
             impactLoading={impactLoading}
+            activeMethodName={
+              activeMethod && activeMethod.nodeId === selectedNodeId
+                ? activeMethod.methodName
+                : null
+            }
+            onSelectMethod={handleSelectMethod}
             onImpactDepthChange={handleImpactDepthChange}
             onTriggerImpact={(nodeId, label, depth) => void fetchImpactHighlight(nodeId, label, depth)}
             onClearImpact={handleClearImpact}

@@ -11,6 +11,7 @@ import {
   type SourceSnippet,
 } from '../api/tauri';
 import type { DiffStatus } from '../graph/layout';
+import { filterSymbols, groupSymbolsByKind, visibilityMarker } from '../graph/symbols';
 import { buildEditorOpenCommand } from '../utils/shell';
 
 type PeekMode = 'source' | 'diff';
@@ -26,6 +27,8 @@ export interface NodeInspectorProps {
   impactActive?: boolean;
   impactDepth?: number;
   impactLoading?: boolean;
+  activeMethodName?: string | null;
+  onSelectMethod?: (nodeId: string, methodName: string) => void;
   onImpactDepthChange?: (depth: number) => void;
   onTriggerImpact?: (nodeId: string, label: string, depth: number) => void;
   onClearImpact?: () => void;
@@ -138,6 +141,8 @@ export function NodeInspector({
   impactActive = false,
   impactDepth = 3,
   impactLoading = false,
+  activeMethodName = null,
+  onSelectMethod,
   onImpactDepthChange,
   onTriggerImpact,
   onClearImpact,
@@ -155,6 +160,7 @@ export function NodeInspector({
   const [peekError, setPeekError] = useState<string | null>(null);
   const [snippet, setSnippet] = useState<SourceSnippet | null>(null);
   const [diffHunk, setDiffHunk] = useState<GitDiffHunk | null>(null);
+  const [symbolQuery, setSymbolQuery] = useState('');
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const peekRequestIdRef = useRef(0);
   const peekOpenRef = useRef(false);
@@ -228,6 +234,7 @@ export function NodeInspector({
     setDiffHunk(null);
     setPeekError(null);
     setPeekLoading(false);
+    setSymbolQuery('');
     const nextMode: PeekMode =
       diffActive && (diffStatus === 'added' || diffStatus === 'modified') ? 'diff' : 'source';
     setPeekMode(nextMode);
@@ -315,6 +322,9 @@ export function NodeInspector({
   };
 
   const signalItems = details ? formatSignalList(details.node.signals) : [];
+  const allSymbols = details?.node.symbols ?? [];
+  const filteredSymbols = filterSymbols(allSymbols, symbolQuery);
+  const symbolGroups = groupSymbolsByKind(filteredSymbols);
   const fileLocation = details?.node.file
     ? `${details.node.file}${details.node.line !== null ? `:${details.node.line}` : ''}`
     : null;
@@ -575,6 +585,82 @@ export function NodeInspector({
                 </div>
               )}
             </section>
+
+            {allSymbols.length > 0 && (
+              <section className="arch-inspector-section arch-symbol-outline">
+                <h3 className="arch-inspector-section-title">
+                  {symbolQuery.trim()
+                    ? `Symbol Outline (${filteredSymbols.length} of ${allSymbols.length})`
+                    : `Symbol Outline (${allSymbols.length})`}
+                </h3>
+                <input
+                  type="search"
+                  className="arch-symbol-search"
+                  aria-label="Filter symbols"
+                  placeholder="Filter symbols…"
+                  spellCheck={false}
+                  autoComplete="off"
+                  value={symbolQuery}
+                  onChange={(event) => setSymbolQuery(event.target.value)}
+                />
+                {symbolGroups.length === 0 ? (
+                  <p className="arch-inspector-empty">No matching symbols</p>
+                ) : (
+                  <div className="arch-symbol-groups">
+                    {symbolGroups.map((group) => (
+                      <div key={group.kind} className="arch-symbol-group">
+                        <div className="arch-symbol-group-label">{group.label}</div>
+                        <ul className="arch-symbol-list">
+                          {group.items.map((sym, index) => {
+                            const marker = visibilityMarker(sym.visibility);
+                            const isActive = activeMethodName === sym.name;
+                            const isHighlightable = Boolean(onSelectMethod);
+                            return (
+                              <li
+                                key={`${sym.kind}-${sym.name}-${sym.line}-${index}`}
+                                className={
+                                  isActive
+                                    ? 'arch-symbol-item arch-symbol-item--active'
+                                    : 'arch-symbol-item'
+                                }
+                              >
+                                <div className="arch-symbol-row">
+                                  <span
+                                    className={`arch-symbol-vis arch-symbol-vis--${sym.visibility ?? 'public'}`}
+                                    title={marker.label}
+                                  >
+                                    <span aria-hidden="true">{marker.symbol}</span>
+                                    <span className="sr-only">{`${marker.label} `}</span>
+                                  </span>
+                                  {isHighlightable ? (
+                                    <button
+                                      type="button"
+                                      className="arch-symbol-name-btn"
+                                      aria-pressed={isActive}
+                                      onClick={() => onSelectMethod?.(details.node.id, sym.name)}
+                                    >
+                                      {sym.name}
+                                    </button>
+                                  ) : (
+                                    <span className="arch-symbol-name">{sym.name}</span>
+                                  )}
+                                  <span className="arch-symbol-line">{`L${sym.line}`}</span>
+                                </div>
+                                {sym.signature && (
+                                  <div className="arch-symbol-signature" title={sym.signature}>
+                                    {sym.signature}
+                                  </div>
+                                )}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
 
             <EdgeList
               title="Incoming Edges"

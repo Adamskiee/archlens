@@ -443,4 +443,103 @@ describe('layoutClusteredGraph', () => {
       layoutSpy.mockRestore();
     }
   });
+
+  it('expands entity node height and highlights outgoing edges matching activeMethod', async () => {
+    const view: ClusteredGraphView = {
+      clusters: [
+        {
+          id: 'domain:billing',
+          label: 'Billing',
+          kind: 'domain',
+          expanded: true,
+          node_count: 3,
+          layer_counts: { service: 1, model: 1, job: 1 },
+          signal_counts: { lifecycle_hook: 0, transaction: 0, row_lock: 0, after_commit: 0 },
+        },
+      ],
+      nodes: [
+        {
+          id: 'service:BillingService',
+          label: 'BillingService',
+          layer: 'service',
+          parent_cluster_id: 'domain:billing',
+          domain: 'Billing',
+          file: 'app/Services/BillingService.php',
+          line: 5,
+          signals: emptySignals(),
+          symbols: [
+            { name: 'charge', kind: 'method', visibility: 'public', line: 10 },
+            { name: 'refund', kind: 'method', visibility: 'public', line: 25 },
+          ],
+        },
+        {
+          id: 'model:Invoice',
+          label: 'Invoice',
+          layer: 'model',
+          parent_cluster_id: 'domain:billing',
+          domain: 'Billing',
+          file: 'app/Models/Invoice.php',
+          line: 3,
+          signals: emptySignals(),
+        },
+        {
+          id: 'job:SendReceipt',
+          label: 'SendReceipt',
+          layer: 'job',
+          parent_cluster_id: 'domain:billing',
+          domain: 'Billing',
+          file: 'app/Jobs/SendReceipt.php',
+          line: 3,
+          signals: emptySignals(),
+        },
+      ],
+      edges: [
+        {
+          id: 'service:BillingService->model:Invoice',
+          from: 'service:BillingService',
+          to: 'model:Invoice',
+          weight: 1,
+          kinds: ['writes'],
+          confidence: 'detected',
+          from_methods: ['charge'],
+        },
+        {
+          id: 'service:BillingService->job:SendReceipt',
+          from: 'service:BillingService',
+          to: 'job:SendReceipt',
+          weight: 1,
+          kinds: ['dispatches_job'],
+          confidence: 'inferred',
+          from_methods: ['refund'],
+        },
+      ],
+      total_node_count: 3,
+      total_edge_count: 2,
+    };
+
+    const collapsed = await layoutClusteredGraph(view);
+    const collapsedService = collapsed.nodes.find((n) => n.id === 'service:BillingService');
+    expect(collapsedService?.height).toBe(ENTITY_NODE_HEIGHT);
+
+    const expanded = await layoutClusteredGraph(view, {
+      expandedNodeIds: new Set(['service:BillingService']),
+      activeMethod: { nodeId: 'service:BillingService', methodName: 'charge' },
+    });
+    const expandedService = expanded.nodes.find((n) => n.id === 'service:BillingService');
+    expect(expandedService?.height).toBeGreaterThan(ENTITY_NODE_HEIGHT);
+    expect(expandedService?.data.symbolsExpanded).toBe(true);
+    expect(expandedService?.data.activeMethodName).toBe('charge');
+
+    const chargeEdge = expanded.edges.find(
+      (e) => e.id === 'service:BillingService->model:Invoice',
+    );
+    const refundEdge = expanded.edges.find(
+      (e) => e.id === 'service:BillingService->job:SendReceipt',
+    );
+    expect(chargeEdge?.className).toContain('arch-edge--method-match');
+    expect(chargeEdge?.style?.opacity).toBe(1);
+    expect(chargeEdge?.ariaLabel).toContain('from method charge');
+    expect(refundEdge?.className).toContain('arch-edge--dimmed');
+    expect(refundEdge?.style?.opacity).toBe(0.16);
+  });
 });
