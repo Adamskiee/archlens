@@ -32,6 +32,7 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
     impactDepth,
     neighborRole,
     selected,
+    pinned,
     symbolsExpanded,
     activeMethodName,
     onToggleExpand,
@@ -76,6 +77,7 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
     impactTone ? `arch-entity--impact-${impactTone}` : '',
     neighborTone ? `arch-entity--neighbor-${neighborTone}` : '',
     selected ? 'arch-entity--selected' : '',
+    pinned ? 'arch-entity--pinned' : '',
     dimmed ? 'arch-node--dimmed' : '',
   ]
     .filter(Boolean)
@@ -92,6 +94,11 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
         )}
         {neighborLabel && (
           <span className={`arch-pill arch-pill--neighbor-${neighborTone}`}>{neighborLabel}</span>
+        )}
+        {pinned && (
+          <span className="arch-pill arch-pill--pinned" aria-label="pinned">
+            pinned
+          </span>
         )}
         {diffStatus && (
           <span className={`arch-pill arch-pill--diff-${diffStatus}`}>{diffStatus}</span>

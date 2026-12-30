@@ -36,7 +36,14 @@
   --backdrop-modal: rgba(5, 8, 13, 0.68);
   --option-bg: #121722;
   --option-text: #e6edf7;
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, ui-sans-serif, sans-serif;
+  --font-sans: 'Allo', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, ui-sans-serif, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-rond-dense: 14;
+  --font-rond-heading: 32;
+  --font-variation-dense: 'ROND' var(--font-rond-dense);
+  --font-variation-heading: 'ROND' var(--font-rond-heading);
+  font-family: var(--font-sans);
+  font-variation-settings: var(--font-variation-dense);
   font-size: 13px;
   line-height: 1.4;
   color: var(--text-primary);
@@ -160,6 +167,13 @@
     border-color: rgba(109, 40, 217, 0.48);
   }
 
+  .arch-badge--focus,
+  .arch-pill--pinned {
+    color: #0f766e;
+    background-color: rgba(13, 148, 136, 0.12);
+    border-color: rgba(13, 148, 136, 0.45);
+  }
+
   .arch-inspector-feedback {
     color: #166534;
   }
@@ -177,6 +191,14 @@
 *::before,
 *::after {
   box-sizing: border-box;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  font-variation-settings: inherit;
 }
 
 html,
@@ -406,18 +428,21 @@ body,
   background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: 10px;
+  font-variation-settings: var(--font-variation-heading);
 }
 
 .arch-empty-title {
   margin: 0 0 8px;
   font-size: 1.231rem;
   font-weight: 600;
+  font-variation-settings: var(--font-variation-heading);
   color: var(--text-primary);
 }
 
 .arch-empty-subtitle {
   margin: 0 0 18px;
   font-size: 1rem;
+  font-variation-settings: var(--font-variation-heading);
   color: var(--text-secondary);
 }
 
@@ -655,7 +680,8 @@ body,
 }
 
 .arch-entity-file {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
+  font-variation-settings: normal;
   font-size: 0.846rem;
   color: var(--text-muted);
   overflow: hidden;
@@ -809,6 +835,9 @@ body,
   border: 1px solid var(--border-strong);
   background-color: var(--bg-app);
   color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-variation-settings: normal;
+  font-variant-numeric: tabular-nums;
   font-size: 0.923rem;
 }
 
@@ -816,6 +845,9 @@ body,
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  font-family: var(--font-mono);
+  font-variation-settings: normal;
+  font-variant-numeric: tabular-nums;
 }
 
 .arch-pill--diff-added {
@@ -893,6 +925,7 @@ body,
   margin: 0;
   font-size: 1.077rem;
   font-weight: 600;
+  font-variation-settings: var(--font-variation-heading);
   color: var(--text-primary);
   word-break: break-word;
 }
@@ -927,6 +960,7 @@ body,
   margin: 0;
   font-size: 0.846rem;
   font-weight: 600;
+  font-variation-settings: var(--font-variation-heading);
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--text-muted);
@@ -934,7 +968,8 @@ body,
 
 .arch-inspector-file {
   margin: 0;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
+  font-variation-settings: normal;
   font-size: 0.923rem;
   color: var(--text-secondary);
   word-break: break-all;
@@ -1052,7 +1087,8 @@ body,
   border: 1px solid var(--border-subtle);
   background-color: var(--bg-app);
   color: var(--text-primary);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
+  font-variation-settings: normal;
   font-size: 0.8rem;
   line-height: 1.45;
   max-height: 240px;
@@ -1074,6 +1110,7 @@ body,
 .arch-peek-lineno {
   min-width: 2.5ch;
   text-align: right;
+  font-variant-numeric: tabular-nums;
   color: var(--text-muted);
   user-select: none;
   flex-shrink: 0;
@@ -1126,7 +1163,8 @@ body,
   border: 1px solid var(--border-strong);
   background-color: var(--bg-app);
   color: var(--text-muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
+  font-variation-settings: normal;
   font-size: 0.846rem;
   line-height: 1.4;
 }
@@ -1281,7 +1319,8 @@ body,
 
 .arch-search-item-file {
   width: 100%;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
+  font-variation-settings: normal;
   font-size: 0.846rem;
   color: var(--text-muted);
   overflow: hidden;
@@ -1395,7 +1434,8 @@ body,
 }
 
 .arch-diagnostic-path {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
+  font-variation-settings: normal;
   font-size: 0.846rem;
   color: var(--text-secondary);
   overflow: hidden;
@@ -1461,7 +1501,8 @@ body,
 }
 
 .arch-removed-item {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
+  font-variation-settings: normal;
   font-size: 0.846rem;
   color: var(--text-secondary);
   overflow: hidden;
@@ -1521,6 +1562,7 @@ body,
 .arch-legend-heading {
   font-size: 0.846rem;
   font-weight: 600;
+  font-variation-settings: var(--font-variation-heading);
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--text-muted);
@@ -1648,6 +1690,7 @@ body,
   margin: 0 0 8px;
   font-size: 0.846rem;
   font-weight: 600;
+  font-variation-settings: var(--font-variation-heading);
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--text-muted);
@@ -1694,7 +1737,8 @@ body,
 
 .arch-recent-empty-path {
   width: 100%;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
+  font-variation-settings: normal;
   font-size: 0.846rem;
   color: var(--text-muted);
   overflow: hidden;
@@ -1742,6 +1786,29 @@ body,
   background-color: rgba(249, 115, 22, 0.14);
   border-bottom: 1px solid rgba(249, 115, 22, 0.42);
   color: var(--text-primary);
+}
+
+.arch-banner--focus {
+  background-color: rgba(20, 184, 166, 0.12);
+  border-bottom: 1px solid rgba(20, 184, 166, 0.42);
+  color: var(--text-primary);
+}
+
+.arch-badge--focus {
+  background-color: rgba(20, 184, 166, 0.2);
+  color: #5eead4;
+  border: 1px solid rgba(20, 184, 166, 0.45);
+}
+
+.arch-pill--pinned {
+  background-color: rgba(20, 184, 166, 0.18);
+  color: #5eead4;
+  border: 1px solid rgba(20, 184, 166, 0.45);
+}
+
+.arch-entity--pinned {
+  border-color: rgba(20, 184, 166, 0.85) !important;
+  box-shadow: 0 0 0 1px rgba(20, 184, 166, 0.35);
 }
 
 .arch-banner-mode-group {
@@ -1962,7 +2029,8 @@ body,
   .arch-entity--diff-modified,
   .arch-cluster--diff-modified,
   .arch-entity--diff-impacted,
-  .arch-cluster--diff-impacted {
+  .arch-cluster--diff-impacted,
+  .arch-entity--pinned {
     border-color: Highlight !important;
     outline: 2px solid Highlight;
   }
@@ -2048,7 +2116,7 @@ body,
   border: 1px solid transparent;
   background-color: transparent;
   color: var(--text-secondary);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 0.77rem;
   text-align: left;
   cursor: pointer;
@@ -2091,7 +2159,7 @@ body,
 }
 
 .arch-symbol-vis {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-weight: 700;
   width: 1ch;
   text-align: center;
@@ -2189,7 +2257,7 @@ body,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 0.846rem;
   color: var(--text-primary);
 }
@@ -2209,7 +2277,7 @@ body,
 }
 
 .arch-symbol-line {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 0.77rem;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
@@ -2218,7 +2286,7 @@ body,
 
 .arch-symbol-signature {
   padding-left: 14px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 0.75rem;
   color: var(--text-muted);
   overflow: hidden;

@@ -91,6 +91,7 @@ export interface EntityNodeData extends Record<string, unknown> {
   impactDepth?: number | null;
   neighborRole?: NeighborRole | null;
   selected?: boolean;
+  pinned?: boolean;
   symbolsExpanded?: boolean;
   activeMethodName?: string | null;
   onToggleExpand?: (nodeId: string) => void;
@@ -110,6 +111,7 @@ export interface VisualDecorationOptions {
   impactHighlight?: ImpactHighlightMap | null;
   selectedNodeId?: string | null;
   selectedEdgeId?: string | null;
+  pinnedNodeIds?: ReadonlySet<string> | null;
   expandedNodeIds?: ReadonlySet<string>;
   activeMethod?: ActiveMethodSelection | null;
   onToggleNodeExpand?: (nodeId: string) => void;
@@ -344,6 +346,7 @@ export function applyVisualDecorations(
   const impactHighlight = options?.impactHighlight ?? null;
   const selectedNodeId = options?.selectedNodeId ?? null;
   const selectedEdgeId = options?.selectedEdgeId ?? null;
+  const pinnedNodeIds = options?.pinnedNodeIds ?? null;
   const expandedNodeIds = options?.expandedNodeIds ?? null;
   const activeMethod = options?.activeMethod ?? null;
   const onToggleNodeExpand = options?.onToggleNodeExpand;
@@ -442,6 +445,7 @@ export function applyVisualDecorations(
           impactDepth,
           neighborRole,
           selected: selectedNodeId === data.node.id,
+          pinned: Boolean(pinnedNodeIds?.has(data.node.id)),
           symbolsExpanded: expandedNodeIds ? expandedNodeIds.has(data.node.id) : data.symbolsExpanded,
           activeMethodName:
             activeMethod && activeMethod.nodeId === data.node.id
