@@ -3151,3 +3151,181 @@ body,
   stroke: #22c55e;
   stroke-width: 2.5;
 }
+
+/* Focus Canvas Neighbor Expansion Pickers */
+.react-flow__node:has(.arch-entity--picker-open) {
+  z-index: 1000 !important;
+}
+
+.arch-entity--picker-open {
+  border-color: var(--border-accent);
+}
+
+.arch-neighbor-badge {
+  appearance: none;
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 15;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  border: 1px solid var(--border-accent);
+  background-color: var(--bg-surface);
+  color: var(--accent-primary);
+  font-size: 0.72rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: var(--shadow-soft);
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease, transform 120ms ease;
+}
+
+.arch-neighbor-badge--incoming {
+  left: -18px;
+}
+
+.arch-neighbor-badge--outgoing {
+  right: -18px;
+}
+
+.arch-neighbor-badge:hover,
+.arch-neighbor-badge[aria-expanded='true'] {
+  background-color: var(--accent-primary);
+  color: var(--accent-primary-text);
+  border-color: var(--accent-primary);
+}
+
+.arch-neighbor-badge:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.arch-neighbor-picker {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 30;
+  width: 260px;
+  max-height: 280px;
+  display: flex;
+  flex-direction: column;
+  border-radius: 8px;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-elevated);
+  overflow: hidden;
+  cursor: default;
+}
+
+.arch-neighbor-picker--incoming {
+  right: calc(100% + 26px);
+}
+
+.arch-neighbor-picker--outgoing {
+  left: calc(100% + 26px);
+}
+
+.arch-neighbor-picker-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  background-color: var(--bg-elevated);
+  border-bottom: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+
+.arch-neighbor-picker-title {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.arch-neighbor-picker-add-all {
+  appearance: none;
+  border: 1px solid var(--border-accent);
+  border-radius: 5px;
+  background-color: var(--accent-primary-tint);
+  color: var(--accent-primary);
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 2px 7px;
+  cursor: pointer;
+}
+
+.arch-neighbor-picker-add-all:hover {
+  background-color: var(--accent-primary);
+  color: var(--accent-primary-text);
+}
+
+.arch-neighbor-picker-add-all:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.arch-neighbor-picker-list {
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.arch-neighbor-picker-item {
+  appearance: none;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.arch-neighbor-picker-item:hover {
+  background-color: var(--bg-elevated);
+  border-color: var(--border-subtle);
+}
+
+.arch-neighbor-picker-item:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -1px;
+  background-color: var(--bg-elevated);
+}
+
+.arch-neighbor-picker-item-label {
+  max-width: 100%;
+  font-size: 0.846rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.arch-neighbor-picker-item-meta {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arch-neighbor-badge {
+    transition: none;
+  }
+}

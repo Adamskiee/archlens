@@ -13,6 +13,7 @@ import {
   matchesEdgeFilter,
   type EdgeFilterState,
 } from './filters';
+import type { NodeHiddenNeighbors } from './focus';
 import {
   getImpactRole,
   getMinImpactDepth,
@@ -102,6 +103,7 @@ export interface EntityNodeData extends Record<string, unknown> {
   fanOut?: number;
   symbolsExpanded?: boolean;
   activeMethodName?: string | null;
+  hiddenNeighbors?: NodeHiddenNeighbors | null;
   onToggleExpand?: (nodeId: string) => void;
   onSelectMethod?: (nodeId: string, methodName: string) => void;
 }
@@ -122,6 +124,7 @@ export interface VisualDecorationOptions {
   selectedEdgeId?: string | null;
   pinnedNodeIds?: ReadonlySet<string> | null;
   recentlyModifiedNodeIds?: ReadonlySet<string> | null;
+  hiddenNeighborsByNode?: ReadonlyMap<string, NodeHiddenNeighbors> | null;
   expandedNodeIds?: ReadonlySet<string>;
   activeMethod?: ActiveMethodSelection | null;
   onToggleNodeExpand?: (nodeId: string) => void;
@@ -359,6 +362,7 @@ export function applyVisualDecorations(
   const selectedEdgeId = options?.selectedEdgeId ?? null;
   const pinnedNodeIds = options?.pinnedNodeIds ?? null;
   const recentlyModifiedNodeIds = options?.recentlyModifiedNodeIds ?? null;
+  const hiddenNeighborsByNode = options?.hiddenNeighborsByNode ?? null;
   const expandedNodeIds = options?.expandedNodeIds ?? null;
   const activeMethod = options?.activeMethod ?? null;
   const onToggleNodeExpand = options?.onToggleNodeExpand;
@@ -480,6 +484,7 @@ export function applyVisualDecorations(
             activeMethod && activeMethod.nodeId === data.node.id
               ? activeMethod.methodName
               : null,
+          hiddenNeighbors: hiddenNeighborsByNode?.get(data.node.id) ?? null,
           onToggleExpand: onToggleNodeExpand ?? data.onToggleExpand,
           onSelectMethod: onSelectMethod ?? data.onSelectMethod,
         } satisfies EntityNodeData,

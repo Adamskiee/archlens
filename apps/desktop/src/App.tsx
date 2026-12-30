@@ -48,8 +48,10 @@ import { WorktreeSwitcher } from './components/WorktreeSwitcher';
 import { Canvas, type FocusTarget, type ViewportAction, type ViewportActionType } from './graph/Canvas';
 import { collectEdgeKinds, type EdgeFilterState } from './graph/filters';
 import {
+  addNodesToFocusWorkingSet,
   canPruneNode,
   computeFocusWorkingSet,
+  computeHiddenNeighborsByNode,
   createEmptyFocusState,
   exitFocusCanvas,
   filterViewByDiffIsolation,
@@ -686,6 +688,17 @@ export function App() {
       return next;
     });
   }, []);
+
+  const handleExpandFocusNeighbors = useCallback(
+    (_anchorNodeId: string, neighborIds: string[]) => {
+      setFocusCanvasState((prev) => {
+        const next = addNodesToFocusWorkingSet(prev, neighborIds);
+        focusCanvasStateRef.current = next;
+        return next;
+      });
+    },
+    [],
+  );
 
   const applyNavigationSnapshot = useCallback(
     (nextSelectedNodeId: string | null, nextFocusSnapshot: SerializableFocusSnapshot) => {
@@ -1506,16 +1519,21 @@ export function App() {
 
   const expandedNodeIdSet = useMemo(() => new Set(expandedNodes), [expandedNodes]);
 
-  const displayedGraphView = useMemo(() => {
+  const availableGraphView = useMemo(() => {
     if (!graphView) {
       return null;
     }
-    const diffFiltered =
-      diffEnabled && diffOverlay
-        ? filterViewByDiffIsolation(graphView, diffOverlay, diffIsolationMode)
-        : graphView;
-    return computeFocusWorkingSet(diffFiltered, focusCanvasState);
-  }, [diffEnabled, diffIsolationMode, diffOverlay, focusCanvasState, graphView]);
+    return diffEnabled && diffOverlay
+      ? filterViewByDiffIsolation(graphView, diffOverlay, diffIsolationMode)
+      : graphView;
+  }, [diffEnabled, diffIsolationMode, diffOverlay, graphView]);
+
+  const displayedGraphView = useMemo(() => {
+    if (!availableGraphView) {
+      return null;
+    }
+    return computeFocusWorkingSet(availableGraphView, focusCanvasState);
+  }, [availableGraphView, focusCanvasState]);
 
   const availableEdgeKinds = useMemo(
     () => (displayedGraphView ? collectEdgeKinds(displayedGraphView.edges) : []),
@@ -1616,6 +1634,13 @@ export function App() {
     [prefersReducedMotion, pulsingNodes, watchNowMs],
   );
 
+  const hiddenNeighborsByNode = useMemo(() => {
+    if (!focusCanvasState.active || !availableGraphView || !displayedGraphView) {
+      return null;
+    }
+    return computeHiddenNeighborsByNode(availableGraphView, displayedGraphView, edgeFilter);
+  }, [availableGraphView, displayedGraphView, edgeFilter, focusCanvasState.active]);
+
   const layoutElements = useMemo(() => {
     const decorated = applyVisualDecorations(baseLayoutElements, {
       onToggleCluster: handleToggleCluster,
@@ -1632,6 +1657,7 @@ export function App() {
       onSelectMethod: handleSelectMethod,
       pinnedNodeIds: focusCanvasState.pinnedNodeIds,
       recentlyModifiedNodeIds,
+      hiddenNeighborsByNode,
     });
     return applyStructuralDiffDecorations(decorated, diffEnabled ? structuralDiff : null);
   }, [
@@ -1647,6 +1673,7 @@ export function App() {
       handleSelectMethod,
       handleToggleCluster,
       handleToggleNodeExpand,
+      hiddenNeighborsByNode,
       impactHighlight,
       recentlyModifiedNodeIds,
       selectedEdgeId,
@@ -2269,6 +2296,7 @@ export function App() {
               viewportAction={viewportAction}
               onSelectEntity={handleSelectEntity}
               onSelectEdge={setSelectedEdgeId}
+              onExpandNeighbors={handleExpandFocusNeighbors}
             />
           </div>
         )}

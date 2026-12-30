@@ -6,12 +6,16 @@ import type {
   GitDiffOverlay,
 } from '../api/tauri';
 import {
+  addNodesToFocusWorkingSet,
   canPruneNode,
+  computeAnchoredViewport,
   computeFocusWorkingSet,
+  computeHiddenNeighborsByNode,
   createEmptyFocusState,
   enterFocusCanvas,
   exitFocusCanvas,
   filterViewByDiffIsolation,
+  getNodeAbsolutePosition,
   pruneNode,
   restoreAllPrunedNodes,
   restorePrunedNode,
@@ -313,5 +317,162 @@ describe('filterViewByDiffIsolation', () => {
     expect(filtered.edges.map((e) => e.id)).toEqual(['e1', 'e2', 'e3']);
     expect(filtered.total_node_count).toBe(5);
     expect(filtered.total_edge_count).toBe(3);
+  });
+});
+
+describe('Focus Canvas hidden neighbors and expansion', () => {
+  it('counts hidden incoming and outgoing neighbors relative to the working set', () => {
+    const view = makeGraphView();
+    const state = enterFocusCanvas(createEmptyFocusState(), 'action:create');
+    const working = computeFocusWorkingSet(view, state);
+
+    const hidden = computeHiddenNeighborsByNode(view, working);
+    // model:order is visible and has hidden outgoing edge e4 to job:audit
+    expect(hidden.get('model:order')).toEqual({
+      incoming: [],
+      outgoing: [
+        {
+          id: 'job:audit',
+          label: 'AuditLogJob',
+          layer: 'job',
+          kinds: ['triggers'],
+          isCluster: false,
+        },
+      ],
+    });
+    // action:create already sees all its direct neighbors
+    expect(hidden.get('action:create')).toBeUndefined();
+    expect(hidden.get('route:create')).toBeUndefined();
+  });
+
+  it('deduplicates multiple edges to the same hidden neighbor and merges sorted edge kinds', () => {
+    const view = makeGraphView();
+    view.edges.push({
+      id: 'e4-dup',
+      from: 'model:order',
+      to: 'job:audit',
+      weight: 1,
+      kinds: ['dispatches', 'triggers'],
+      confidence: 'detected',
+    });
+    const state = enterFocusCanvas(createEmptyFocusState(), 'action:create');
+    const working = computeFocusWorkingSet(view, state);
+
+    const hidden = computeHiddenNeighborsByNode(view, working);
+    expect(hidden.get('model:order')?.outgoing).toEqual([
+      {
+        id: 'job:audit',
+        label: 'AuditLogJob',
+        layer: 'job',
+        kinds: ['dispatches', 'triggers'],
+        isCluster: false,
+      },
+    ]);
+  });
+
+  it('reports pruned collapsed clusters and entities as hidden neighbors', () => {
+    const view = makeGraphView();
+    let state = enterFocusCanvas(createEmptyFocusState(), 'action:create');
+    state = pruneNode(state, 'route:create');
+    state = pruneNode(state, 'domain:billing');
+    const working = computeFocusWorkingSet(view, state);
+
+    const hidden = computeHiddenNeighborsByNode(view, working);
+    expect(hidden.get('action:create')).toEqual({
+      incoming: [
+        {
+          id: 'route:create',
+          label: 'POST /orders',
+          layer: 'route',
+          kinds: ['calls'],
+          isCluster: false,
+        },
+      ],
+      outgoing: [
+        {
+          id: 'domain:billing',
+          label: 'Billing',
+          layer: 'domain',
+          kinds: ['dispatches'],
+          isCluster: true,
+        },
+      ],
+    });
+  });
+
+  it('respects edgeFilter when counting hidden neighbors', () => {
+    const view = makeGraphView();
+    const state = enterFocusCanvas(createEmptyFocusState(), 'action:create');
+    const working = computeFocusWorkingSet(view, state);
+
+    const hidden = computeHiddenNeighborsByNode(view, working, {
+      hiddenEdgeKinds: new Set(['triggers']),
+      showInferred: true,
+    });
+    expect(hidden.size).toBe(0);
+
+    const hiddenInferred = computeHiddenNeighborsByNode(view, working, {
+      hiddenEdgeKinds: new Set(),
+      showInferred: false,
+    });
+    expect(hiddenInferred.size).toBe(0);
+  });
+
+  it('expands single or multiple hidden neighbors into the working set and clears pruned overrides', () => {
+    const view = makeGraphView();
+    let state = enterFocusCanvas(createEmptyFocusState(), 'action:create');
+    state = pruneNode(state, 'route:create');
+    state = pruneNode(state, 'domain:billing');
+
+    // No-op when inactive
+    const inactive = createEmptyFocusState();
+    expect(addNodesToFocusWorkingSet(inactive, ['job:audit'])).toBe(inactive);
+
+    // Single expansion pulls in job:audit
+    state = addNodesToFocusWorkingSet(state, ['job:audit']);
+    expect(state.pinnedNodeIds.has('job:audit')).toBe(true);
+    let working = computeFocusWorkingSet(view, state);
+    expect(working.nodes.map((node) => node.id)).toContain('job:audit');
+
+    // Bulk expansion restores pruned neighbors and pins them (anchor is not duplicated in pinnedNodeIds)
+    state = addNodesToFocusWorkingSet(state, ['action:create', 'route:create', 'domain:billing']);
+    expect(state.pinnedNodeIds.has('action:create')).toBe(false);
+    expect(state.pinnedNodeIds.has('route:create')).toBe(true);
+    expect(state.pinnedNodeIds.has('domain:billing')).toBe(true);
+    expect(state.prunedNodeIds.size).toBe(0);
+
+    working = computeFocusWorkingSet(view, state);
+    expect(computeHiddenNeighborsByNode(view, working).size).toBe(0);
+  });
+});
+
+describe('viewport anchoring math', () => {
+  it('resolves absolute node position by summing ancestor cluster offsets', () => {
+    const nodes = [
+      { id: 'cluster:a', position: { x: 100, y: 50 } },
+      { id: 'node:b', parentId: 'cluster:a', position: { x: 24, y: 56 } },
+      { id: 'node:c', position: { x: 400, y: 10 } },
+    ];
+    expect(getNodeAbsolutePosition(nodes, 'node:b')).toEqual({ x: 124, y: 106 });
+    expect(getNodeAbsolutePosition(nodes, 'node:c')).toEqual({ x: 400, y: 10 });
+    expect(getNodeAbsolutePosition(nodes, 'missing')).toBeNull();
+  });
+
+  it('preserves the anchored node screen position after layout shifts', () => {
+    const previousAbs = { x: 100, y: 200 };
+    const nextAbs = { x: 300, y: 150 };
+    const viewport = { x: 50, y: -20, zoom: 1.5 };
+
+    const anchored = computeAnchoredViewport(previousAbs, nextAbs, viewport);
+    const screenBefore = {
+      x: previousAbs.x * viewport.zoom + viewport.x,
+      y: previousAbs.y * viewport.zoom + viewport.y,
+    };
+    const screenAfter = {
+      x: nextAbs.x * anchored.zoom + anchored.x,
+      y: nextAbs.y * anchored.zoom + anchored.y,
+    };
+    expect(anchored.zoom).toBe(1.5);
+    expect(screenAfter).toEqual(screenBefore);
   });
 });

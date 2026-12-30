@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ClusterNodeData, EntityNodeData } from './layout';
 import { ClusterNode } from './ClusterNode';
 import { EntityNode } from './EntityNode';
+import { NeighborPicker } from './NeighborPicker';
 
 function makeNodeProps<TType extends string, TData extends Record<string, unknown>>(
   id: string,
@@ -463,5 +464,122 @@ describe('ClusterNode and EntityNode rendering', () => {
     expect(coupledHtml).toContain('↓2 ↑5');
     expect(coupledHtml).toContain('aria-label="Incoming: 2, Outgoing: 5"');
     expect(coupledHtml).toContain('title="Incoming: 2, Outgoing: 5"');
+  });
+
+  it('renders Focus Canvas +N neighbor badges only when hidden neighbors exist', () => {
+    const baseNode = {
+      id: 'action:Pay',
+      label: 'Pay',
+      layer: 'action',
+      parent_cluster_id: 'domain:orders',
+      domain: 'Orders',
+      file: 'app/Actions/Pay.php',
+      line: 10,
+      signals: {
+        has_lifecycle_hook: false,
+        uses_transaction: false,
+        uses_row_lock: false,
+        uses_after_commit: false,
+        extensions: {},
+      },
+    };
+
+    const noneHtml = renderToStaticMarkup(
+      <ReactFlowProvider>
+        <EntityNode
+          {...makeNodeProps('action:Pay', 'entity', {
+            node: baseNode,
+            dimmed: false,
+            hiddenNeighbors: null,
+          } satisfies EntityNodeData)}
+        />
+      </ReactFlowProvider>,
+    );
+    expect(noneHtml).not.toContain('arch-neighbor-badge');
+
+    const bothHtml = renderToStaticMarkup(
+      <ReactFlowProvider>
+        <EntityNode
+          {...makeNodeProps('action:Pay', 'entity', {
+            node: baseNode,
+            dimmed: false,
+            hiddenNeighbors: {
+              incoming: [
+                {
+                  id: 'route:pay',
+                  label: 'POST /pay',
+                  layer: 'route',
+                  kinds: ['calls'],
+                  isCluster: false,
+                },
+              ],
+              outgoing: [
+                {
+                  id: 'model:invoice',
+                  label: 'Invoice',
+                  layer: 'model',
+                  kinds: ['writes'],
+                  isCluster: false,
+                },
+                {
+                  id: 'job:receipt',
+                  label: 'SendReceipt',
+                  layer: 'job',
+                  kinds: ['dispatches'],
+                  isCluster: false,
+                },
+              ],
+            },
+          } satisfies EntityNodeData)}
+        />
+      </ReactFlowProvider>,
+    );
+    expect(bothHtml).toContain('arch-neighbor-badge--incoming');
+    expect(bothHtml).toContain('>+1<');
+    expect(bothHtml).toContain('aria-label="Show 1 hidden incoming neighbor for Pay"');
+    expect(bothHtml).toContain('arch-neighbor-badge--outgoing');
+    expect(bothHtml).toContain('>+2<');
+    expect(bothHtml).toContain('aria-label="Show 2 hidden outgoing neighbors for Pay"');
+  });
+
+  it('renders NeighborPicker dialog with labels, layer badges, edge kinds, and Add all action', () => {
+    const html = renderToStaticMarkup(
+      <NeighborPicker
+        anchorNodeId="action:Pay"
+        anchorLabel="Pay"
+        direction="outgoing"
+        entries={[
+          {
+            id: 'model:invoice',
+            label: 'Invoice',
+            layer: 'model',
+            kinds: ['reads', 'writes'],
+            isCluster: false,
+          },
+          {
+            id: 'job:receipt',
+            label: 'Send<Receipt>',
+            layer: 'job',
+            kinds: ['dispatches'],
+            isCluster: false,
+          },
+        ]}
+        onAdd={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(html).toContain('role="dialog"');
+    expect(html).toContain('aria-label="Hidden outgoing neighbors for Pay"');
+    expect(html).toContain('Hidden deps (+2)');
+    expect(html).toContain('Add all');
+    expect(html).toContain('aria-label="Add all 2 hidden outgoing neighbors"');
+    expect(html).toContain('Invoice');
+    expect(html).toContain('model');
+    expect(html).toContain('reads, writes');
+    expect(html).toContain('Send&lt;Receipt&gt;');
+    expect(html).not.toContain('Send<Receipt>');
+    expect(html).toContain('job');
+    expect(html).toContain('dispatches');
   });
 });
