@@ -16,6 +16,15 @@ pub enum FileChangeStatus {
     Removed,
 }
 
+/// Comparison mode used when computing a Git diff overlay.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DiffMode {
+    #[default]
+    MergeBase,
+    Uncommitted,
+}
+
 /// Summary counters for a `GitDiffOverlay`.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GitDiffOverlaySummary {
@@ -30,6 +39,10 @@ pub struct GitDiffOverlaySummary {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GitDiffOverlay {
     pub base_ref: String,
+    #[serde(default)]
+    pub diff_mode: DiffMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merge_base: Option<String>,
     pub changed_files: BTreeMap<String, FileChangeStatus>,
     pub added_node_ids: Vec<String>,
     pub modified_node_ids: Vec<String>,
@@ -231,20 +244,26 @@ pub fn parse_git_name_status_z(bytes: &[u8]) -> BTreeMap<String, FileChangeStatu
     result
 }
 
-/// Collects committed, staged, unstaged, and untracked file changes relative to `base_ref`.
-pub fn collect_git_changed_files(
-    repo_root: &Path,
-    base_ref: &str,
-) -> Result<BTreeMap<String, FileChangeStatus>, GitDiffError> {
+/// Resolves the merge-base commit hash between `base_ref` and `HEAD`.
+pub fn resolve_merge_base(repo_root: &Path, base_ref: &str) -> Result<String, GitDiffError> {
     let valid_ref = validate_git_ref(base_ref)?;
     verify_commit_exists(repo_root, &valid_ref)?;
+    verify_commit_exists(repo_root, "HEAD")?;
 
-    let diff_bytes = run_git(
-        repo_root,
-        &["diff", "--name-status", "-z", &valid_ref, "--"],
-    )?;
-    let mut changes = parse_git_name_status_z(&diff_bytes);
+    let stdout = run_git(repo_root, &["merge-base", &valid_ref, "HEAD"])?;
+    let hash = String::from_utf8_lossy(&stdout).trim().to_string();
+    if hash.is_empty() {
+        return Err(GitDiffError::CommandFailed(format!(
+            "git merge-base returned empty output for '{valid_ref}' and HEAD"
+        )));
+    }
+    Ok(hash)
+}
 
+fn collect_untracked_files(
+    repo_root: &Path,
+    changes: &mut BTreeMap<String, FileChangeStatus>,
+) -> Result<(), GitDiffError> {
     let untracked_bytes = run_git(
         repo_root,
         &["ls-files", "--others", "--exclude-standard", "-z"],
@@ -258,8 +277,56 @@ pub fn collect_git_changed_files(
             changes.entry(norm).or_insert(FileChangeStatus::Added);
         }
     }
+    Ok(())
+}
+
+/// Collects committed, staged, unstaged, and untracked file changes relative to `base_ref`.
+pub fn collect_git_changed_files(
+    repo_root: &Path,
+    base_ref: &str,
+) -> Result<BTreeMap<String, FileChangeStatus>, GitDiffError> {
+    let valid_ref = validate_git_ref(base_ref)?;
+    verify_commit_exists(repo_root, &valid_ref)?;
+
+    let diff_bytes = run_git(
+        repo_root,
+        &["diff", "--name-status", "-z", &valid_ref, "--"],
+    )?;
+    let mut changes = parse_git_name_status_z(&diff_bytes);
+    collect_untracked_files(repo_root, &mut changes)?;
 
     Ok(changes)
+}
+
+/// Collects changed files using the requested [`DiffMode`].
+///
+/// - [`DiffMode::MergeBase`] diffs the working tree and committed branch changes against
+///   `git merge-base <base_ref> HEAD` plus untracked files, excluding unrelated commits on `base_ref`.
+/// - [`DiffMode::Uncommitted`] diffs the working tree and index against `HEAD` plus untracked files.
+pub fn collect_git_changed_files_with_mode(
+    repo_root: &Path,
+    base_ref: &str,
+    diff_mode: DiffMode,
+) -> Result<(Option<String>, BTreeMap<String, FileChangeStatus>), GitDiffError> {
+    let (merge_base, target_ref) = match diff_mode {
+        DiffMode::MergeBase => {
+            let resolved = resolve_merge_base(repo_root, base_ref)?;
+            (Some(resolved.clone()), resolved)
+        }
+        DiffMode::Uncommitted => {
+            verify_commit_exists(repo_root, "HEAD")?;
+            (None, "HEAD".to_string())
+        }
+    };
+
+    let diff_bytes = run_git(
+        repo_root,
+        &["diff", "--name-status", "-z", &target_ref, "--"],
+    )?;
+    let mut changes = parse_git_name_status_z(&diff_bytes);
+    collect_untracked_files(repo_root, &mut changes)?;
+
+    Ok((merge_base, changes))
 }
 
 impl ArchGraph {
@@ -267,6 +334,25 @@ impl ArchGraph {
     pub fn compute_git_diff_overlay(
         &self,
         base_ref: impl Into<String>,
+        changed_files: &BTreeMap<String, FileChangeStatus>,
+        max_depth: usize,
+    ) -> GitDiffOverlay {
+        self.compute_git_diff_overlay_with_mode(
+            base_ref,
+            DiffMode::MergeBase,
+            None,
+            changed_files,
+            max_depth,
+        )
+    }
+
+    /// Maps normalized changed file paths to added, modified, and reverse-impacted node IDs
+    /// with explicit diff mode and optional resolved merge-base commit hash.
+    pub fn compute_git_diff_overlay_with_mode(
+        &self,
+        base_ref: impl Into<String>,
+        diff_mode: DiffMode,
+        merge_base: Option<String>,
         changed_files: &BTreeMap<String, FileChangeStatus>,
         max_depth: usize,
     ) -> GitDiffOverlay {
@@ -343,6 +429,8 @@ impl ArchGraph {
 
         GitDiffOverlay {
             base_ref: base_ref.into(),
+            diff_mode,
+            merge_base,
             changed_files: normalized_changes,
             added_node_ids,
             modified_node_ids,
@@ -363,6 +451,26 @@ pub fn compute_git_diff_overlay_for_repo(
     let valid_ref = validate_git_ref(base_ref)?;
     let changed_files = collect_git_changed_files(repo_root, &valid_ref)?;
     Ok(graph.compute_git_diff_overlay(valid_ref, &changed_files, max_depth))
+}
+
+/// Collects Git file changes for `repo_root` using `diff_mode` and maps them onto `graph`.
+pub fn compute_git_diff_overlay_for_repo_with_mode(
+    graph: &ArchGraph,
+    repo_root: &Path,
+    base_ref: &str,
+    diff_mode: DiffMode,
+    max_depth: usize,
+) -> Result<GitDiffOverlay, GitDiffError> {
+    let valid_ref = validate_git_ref(base_ref)?;
+    let (merge_base, changed_files) =
+        collect_git_changed_files_with_mode(repo_root, &valid_ref, diff_mode)?;
+    Ok(graph.compute_git_diff_overlay_with_mode(
+        valid_ref,
+        diff_mode,
+        merge_base,
+        &changed_files,
+        max_depth,
+    ))
 }
 
 #[cfg(test)]
@@ -559,5 +667,89 @@ mod tests {
         let dir = TempDir::new("non-git");
         let err = collect_git_changed_files(&dir.0, "main").expect_err("should fail");
         assert!(matches!(err, GitDiffError::NotARepository(_)));
+    }
+
+    #[test]
+    fn merge_base_mode_excludes_unrelated_commits_on_base_branch() {
+        let dir = TempDir::new("diverged-branch");
+        let repo = &dir.0;
+
+        fs::create_dir_all(repo.join("src")).unwrap();
+        fs::write(repo.join("src/shared.rs"), "pub fn shared() {}\n").unwrap();
+        fs::write(repo.join("src/base_only.rs"), "pub fn v1() {}\n").unwrap();
+        fs::write(repo.join("src/feature.rs"), "pub fn v1() {}\n").unwrap();
+
+        git_exec(repo, &["init", "-b", "main"]);
+        git_exec(repo, &["config", "user.email", "test@example.com"]);
+        git_exec(repo, &["config", "user.name", "Test User"]);
+        git_exec(repo, &["add", "."]);
+        git_exec(repo, &["commit", "-m", "common base"]);
+
+        // Branch off from common base and commit a feature change.
+        git_exec(repo, &["checkout", "-b", "feature/orders"]);
+        fs::write(repo.join("src/feature.rs"), "pub fn v2() {}\n").unwrap();
+        git_exec(repo, &["add", "src/feature.rs"]);
+        git_exec(repo, &["commit", "-m", "feature commit"]);
+
+        // Advance `main` with an unrelated commit.
+        git_exec(repo, &["checkout", "main"]);
+        fs::write(repo.join("src/base_only.rs"), "pub fn v2_unrelated() {}\n").unwrap();
+        git_exec(repo, &["add", "src/base_only.rs"]);
+        git_exec(repo, &["commit", "-m", "unrelated main commit"]);
+
+        // Return to feature branch and add an uncommitted edit + untracked file.
+        git_exec(repo, &["checkout", "feature/orders"]);
+        fs::write(repo.join("src/shared.rs"), "pub fn shared_wip() {}\n").unwrap();
+        fs::write(repo.join("src/untracked.rs"), "pub fn new_file() {}\n").unwrap();
+
+        let mut graph = ArchGraph::new();
+        graph.add_node(make_node("mod:base_only", Layer::Service, "src/base_only.rs"));
+        graph.add_node(make_node("mod:feature", Layer::Action, "src/feature.rs"));
+        graph.add_node(make_node("mod:shared", Layer::Model, "src/shared.rs"));
+        graph.add_node(make_node("mod:untracked", Layer::Service, "src/untracked.rs"));
+
+        // Direct diff includes the unrelated commit on `main`.
+        let direct = collect_git_changed_files(repo, "main").expect("direct diff");
+        assert!(direct.contains_key("src/base_only.rs"));
+
+        // Merge-base diff excludes `src/base_only.rs` while keeping committed + WIP + untracked.
+        let mb_overlay = compute_git_diff_overlay_for_repo_with_mode(
+            &graph,
+            repo,
+            "main",
+            DiffMode::MergeBase,
+            2,
+        )
+        .expect("merge-base overlay");
+        assert_eq!(mb_overlay.diff_mode, DiffMode::MergeBase);
+        assert!(mb_overlay.merge_base.is_some());
+        assert_eq!(mb_overlay.base_ref, "main");
+        assert!(!mb_overlay.changed_files.contains_key("src/base_only.rs"));
+        assert!(mb_overlay.changed_files.contains_key("src/feature.rs"));
+        assert!(mb_overlay.changed_files.contains_key("src/shared.rs"));
+        assert!(mb_overlay.changed_files.contains_key("src/untracked.rs"));
+
+        // Uncommitted mode excludes committed branch changes (`src/feature.rs`) and base changes.
+        let wip_overlay = compute_git_diff_overlay_for_repo_with_mode(
+            &graph,
+            repo,
+            "main",
+            DiffMode::Uncommitted,
+            2,
+        )
+        .expect("uncommitted overlay");
+        assert_eq!(wip_overlay.diff_mode, DiffMode::Uncommitted);
+        assert!(wip_overlay.merge_base.is_none());
+        assert!(!wip_overlay.changed_files.contains_key("src/base_only.rs"));
+        assert!(!wip_overlay.changed_files.contains_key("src/feature.rs"));
+        assert!(wip_overlay.changed_files.contains_key("src/shared.rs"));
+        assert!(wip_overlay.changed_files.contains_key("src/untracked.rs"));
+    }
+
+    #[test]
+    fn resolve_merge_base_rejects_invalid_ref() {
+        let dir = TempDir::new("invalid-ref");
+        let err = resolve_merge_base(&dir.0, "--exec=id").expect_err("should reject flag ref");
+        assert!(matches!(err, GitDiffError::InvalidRef(_)));
     }
 }

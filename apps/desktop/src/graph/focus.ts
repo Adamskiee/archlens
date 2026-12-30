@@ -1,5 +1,7 @@
-import type { ClusteredGraphView } from '../api/tauri';
+import type { ClusteredGraphView, GitDiffOverlay } from '../api/tauri';
 import { buildNeighborHighlight } from './neighbors';
+
+export type DiffIsolationMode = 'all' | 'changed_only' | 'changed_and_impacted';
 
 export interface FocusCanvasState {
   active: boolean;
@@ -175,6 +177,69 @@ export function computeFocusWorkingSet(
   const keptClusters = view.clusters.filter((cluster) =>
     cluster.expanded ? keptParentClusterIds.has(cluster.id) : activeIds.has(cluster.id),
   );
+
+  const finalVisibleIds = new Set<string>([
+    ...keptClusters.map((cluster) => cluster.id),
+    ...keptNodes.map((node) => node.id),
+  ]);
+
+  const keptEdges = view.edges.filter(
+    (edge) => finalVisibleIds.has(edge.from) && finalVisibleIds.has(edge.to),
+  );
+
+  const collapsedNodeCount = keptClusters
+    .filter((cluster) => !cluster.expanded)
+    .reduce((sum, cluster) => sum + cluster.node_count, 0);
+
+  return {
+    clusters: keptClusters,
+    nodes: keptNodes,
+    edges: keptEdges,
+    total_node_count: keptNodes.length + collapsedNodeCount,
+    total_edge_count: keptEdges.length,
+  };
+}
+
+/**
+ * Filters a ClusteredGraphView to nodes affected by the active Git diff overlay.
+ * - `all` or no overlay: returns the view unchanged.
+ * - `changed_only`: keeps only added and modified nodes (and clusters containing them).
+ * - `changed_and_impacted`: also keeps reverse-impacted nodes (`impacted_node_ids`).
+ * Expanded clusters with no surviving child nodes are pruned.
+ */
+export function filterViewByDiffIsolation(
+  view: ClusteredGraphView,
+  overlay: GitDiffOverlay | null,
+  mode: DiffIsolationMode,
+): ClusteredGraphView {
+  if (!overlay || mode === 'all') {
+    return view;
+  }
+
+  const allowedNodeIds = new Set<string>([
+    ...overlay.added_node_ids,
+    ...overlay.modified_node_ids,
+  ]);
+  if (mode === 'changed_and_impacted') {
+    for (const id of overlay.impacted_node_ids) {
+      allowedNodeIds.add(id);
+    }
+  }
+
+  const keptNodes = view.nodes.filter((node) => allowedNodeIds.has(node.id));
+  const keptParentClusterIds = new Set(keptNodes.map((node) => node.parent_cluster_id));
+
+  const keptClusters = view.clusters.filter((cluster) => {
+    if (cluster.expanded) {
+      return keptParentClusterIds.has(cluster.id);
+    }
+    const counts = overlay.cluster_counts[cluster.id];
+    if (!counts) {
+      return false;
+    }
+    const hasChanged = counts.added > 0 || counts.modified > 0;
+    return mode === 'changed_and_impacted' ? hasChanged || counts.impacted > 0 : hasChanged;
+  });
 
   const finalVisibleIds = new Set<string>([
     ...keptClusters.map((cluster) => cluster.id),
