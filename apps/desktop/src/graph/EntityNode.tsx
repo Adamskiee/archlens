@@ -1,7 +1,12 @@
-import { memo } from 'react';
+import { memo, useContext, useEffect, useRef, useState } from 'react';
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
 import type { RuntimeSignals } from '../api/tauri';
 import type { EntityNodeData } from './layout';
+import {
+  NeighborExpandContext,
+  NeighborPicker,
+  type NeighborPickerDirection,
+} from './NeighborPicker';
 import { getExpandableSymbols, MAX_INLINE_SYMBOLS, visibilityMarker } from './symbols';
 
 export type EntityFlowNode = Node<EntityNodeData, 'entity'>;
@@ -38,9 +43,61 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
     fanOut = 0,
     symbolsExpanded,
     activeMethodName,
+    hiddenNeighbors,
     onToggleExpand,
     onSelectMethod,
   } = data;
+  const expandNeighbors = useContext(NeighborExpandContext);
+  const [openPicker, setOpenPicker] = useState<NeighborPickerDirection | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const incomingBadgeRef = useRef<HTMLButtonElement | null>(null);
+  const outgoingBadgeRef = useRef<HTMLButtonElement | null>(null);
+
+  const hiddenIncoming = hiddenNeighbors?.incoming ?? [];
+  const hiddenOutgoing = hiddenNeighbors?.outgoing ?? [];
+
+  useEffect(() => {
+    if (!openPicker) {
+      return;
+    }
+    const activeEntries = openPicker === 'incoming' ? hiddenIncoming : hiddenOutgoing;
+    if (activeEntries.length === 0) {
+      setOpenPicker(null);
+      return;
+    }
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target;
+      if (rootRef.current && target instanceof globalThis.Node && !rootRef.current.contains(target)) {
+        setOpenPicker(null);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        const badgeRef = openPicker === 'incoming' ? incomingBadgeRef : outgoingBadgeRef;
+        setOpenPicker(null);
+        badgeRef.current?.focus();
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [hiddenIncoming.length, hiddenOutgoing.length, openPicker]);
+
+  const closePicker = (returnFocus = false) => {
+    const prev = openPicker;
+    setOpenPicker(null);
+    if (returnFocus && prev) {
+      const badgeRef = prev === 'incoming' ? incomingBadgeRef : outgoingBadgeRef;
+      badgeRef.current?.focus();
+    }
+  };
+
+  const handleAddNeighbors = (anchorNodeId: string, neighborIds: string[]) => {
+    expandNeighbors?.(anchorNodeId, neighborIds);
+  };
   const signalPills = getEntitySignals(node.signals);
   const allExpandableSymbols = getExpandableSymbols(node.symbols);
   const symbolCount = allExpandableSymbols.length;
@@ -84,14 +141,42 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
     selected ? 'arch-entity--selected' : '',
     pinned ? 'arch-entity--pinned' : '',
     isRecentlyModified ? 'arch-entity--recently-modified' : '',
+    openPicker ? 'arch-entity--picker-open' : '',
     dimmed ? 'arch-node--dimmed' : '',
   ]
     .filter(Boolean)
     .join(' ');
 
   return (
-    <div className={rootClassName}>
+    <div ref={rootRef} className={rootClassName}>
       <Handle type="target" position={Position.Left} isConnectable={false} className="arch-handle" />
+      {hiddenIncoming.length > 0 && (
+        <button
+          ref={incomingBadgeRef}
+          type="button"
+          className="arch-neighbor-badge arch-neighbor-badge--incoming nodrag nopan"
+          aria-expanded={openPicker === 'incoming'}
+          aria-haspopup="dialog"
+          aria-label={`Show ${hiddenIncoming.length} hidden incoming ${hiddenIncoming.length === 1 ? 'neighbor' : 'neighbors'} for ${node.label}`}
+          title={`Expand hidden incoming neighbors (+${hiddenIncoming.length})`}
+          onClick={(event) => {
+            event.stopPropagation();
+            setOpenPicker((prev) => (prev === 'incoming' ? null : 'incoming'));
+          }}
+        >
+          {`+${hiddenIncoming.length}`}
+        </button>
+      )}
+      {openPicker === 'incoming' && hiddenIncoming.length > 0 && (
+        <NeighborPicker
+          anchorNodeId={node.id}
+          anchorLabel={node.label}
+          direction="incoming"
+          entries={hiddenIncoming}
+          onAdd={handleAddNeighbors}
+          onClose={() => closePicker(true)}
+        />
+      )}
 
       <div className="arch-entity-top">
         <span className="arch-badge arch-badge--layer">{node.layer}</span>
@@ -208,6 +293,33 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
       )}
 
       <Handle type="source" position={Position.Right} isConnectable={false} className="arch-handle" />
+      {hiddenOutgoing.length > 0 && (
+        <button
+          ref={outgoingBadgeRef}
+          type="button"
+          className="arch-neighbor-badge arch-neighbor-badge--outgoing nodrag nopan"
+          aria-expanded={openPicker === 'outgoing'}
+          aria-haspopup="dialog"
+          aria-label={`Show ${hiddenOutgoing.length} hidden outgoing ${hiddenOutgoing.length === 1 ? 'neighbor' : 'neighbors'} for ${node.label}`}
+          title={`Expand hidden outgoing neighbors (+${hiddenOutgoing.length})`}
+          onClick={(event) => {
+            event.stopPropagation();
+            setOpenPicker((prev) => (prev === 'outgoing' ? null : 'outgoing'));
+          }}
+        >
+          {`+${hiddenOutgoing.length}`}
+        </button>
+      )}
+      {openPicker === 'outgoing' && hiddenOutgoing.length > 0 && (
+        <NeighborPicker
+          anchorNodeId={node.id}
+          anchorLabel={node.label}
+          direction="outgoing"
+          entries={hiddenOutgoing}
+          onAdd={handleAddNeighbors}
+          onClose={() => closePicker(true)}
+        />
+      )}
     </div>
   );
 }
