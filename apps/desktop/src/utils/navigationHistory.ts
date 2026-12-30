@@ -78,10 +78,9 @@ export function formatNavigationLabel(
   if (!focus.active) {
     return selectedLabel ?? 'Full Map';
   }
-  let label = `Focus: ${anchorLabel ?? 'Canvas'}`;
-  if (selectedNodeId !== null && selectedNodeId !== focus.anchorNodeId && selectedLabel !== null) {
-    label = `${label} → ${selectedLabel}`;
-  }
+  const hasSeparateSelection =
+    selectedNodeId !== null && selectedNodeId !== focus.anchorNodeId && selectedLabel !== null;
+  const label = hasSeparateSelection ? selectedLabel : `Focus: ${anchorLabel ?? 'Canvas'}`;
   const extras: string[] = [];
   if (focus.pinnedNodeIds.length > 0) {
     extras.push(`+${focus.pinnedNodeIds.length} pinned`);

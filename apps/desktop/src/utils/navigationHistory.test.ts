@@ -179,7 +179,7 @@ describe('navigationHistory', () => {
     );
 
     expect(formatNavigationLabel('PollController', 'VotePollRequest', 'ctrl:poll', focusedAnchor)).toBe(
-      'Focus: VotePollRequest → PollController',
+      'PollController',
     );
 
     const pinnedAndPruned: SerializableFocusSnapshot = {
@@ -194,6 +194,6 @@ describe('navigationHistory', () => {
 
     expect(
       formatNavigationLabel('PollController', 'VotePollRequest', 'ctrl:poll', pinnedAndPruned),
-    ).toBe('Focus: VotePollRequest → PollController (+1 pinned, -2 pruned)');
+    ).toBe('PollController (+1 pinned, -2 pruned)');
   });
 });
