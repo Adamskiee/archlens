@@ -85,6 +85,7 @@ export interface EntityNodeData extends Record<string, unknown> {
   impactDepth?: number | null;
   neighborRole?: NeighborRole | null;
   selected?: boolean;
+  pinned?: boolean;
 }
 
 export interface GraphLayoutResult {
@@ -100,6 +101,7 @@ export interface VisualDecorationOptions {
   impactHighlight?: ImpactHighlightMap | null;
   selectedNodeId?: string | null;
   selectedEdgeId?: string | null;
+  pinnedNodeIds?: ReadonlySet<string> | null;
 }
 
 export type LayoutClusteredGraphOptions = VisualDecorationOptions;
@@ -303,6 +305,7 @@ export function applyVisualDecorations(
   const impactHighlight = options?.impactHighlight ?? null;
   const selectedNodeId = options?.selectedNodeId ?? null;
   const selectedEdgeId = options?.selectedEdgeId ?? null;
+  const pinnedNodeIds = options?.pinnedNodeIds ?? null;
 
   // Impact Mode takes visual precedence over 1-hop neighbor highlighting when active.
   const neighborHighlight =
@@ -397,6 +400,7 @@ export function applyVisualDecorations(
           impactDepth,
           neighborRole,
           selected: selectedNodeId === data.node.id,
+          pinned: Boolean(pinnedNodeIds?.has(data.node.id)),
         } satisfies EntityNodeData,
       };
     }
