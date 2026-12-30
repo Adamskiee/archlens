@@ -179,6 +179,41 @@ pub struct ProjectSummary {
     pub warning_count: usize,
 }
 
+/// Kind of node delta detected during a live Watch incremental rescan.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WatchNodeChangeKind {
+    Added,
+    Modified,
+    Removed,
+}
+
+/// Individual node change entry recorded for a live Watch rescan batch.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WatchNodeChange {
+    pub id: String,
+    pub label: String,
+    pub change: WatchNodeChangeKind,
+}
+
+/// Graph delta summary emitted alongside a live Watch workspace update.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WatchActivity {
+    pub timestamp_ms: u64,
+    pub changes: Vec<WatchNodeChange>,
+    pub impacted_count: usize,
+    pub impacted_node_ids: Vec<String>,
+}
+
+/// Payload emitted on `archseam://workspace-updated`, flattening `ProjectSummary` for compatibility.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WatchUpdatePayload {
+    #[serde(flatten)]
+    pub summary: ProjectSummary,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activity: Option<WatchActivity>,
+}
+
 /// Shared Tauri application state guarding the active workspace, allowlist, and disk scans.
 #[derive(Default)]
 pub struct AppState {

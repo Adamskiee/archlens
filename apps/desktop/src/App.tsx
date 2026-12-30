@@ -15,6 +15,7 @@ import {
   MENU_OPEN_RECENT_EVENT,
   openProject,
   pickProjectDirectory,
+  searchNodes,
   setRecentProjects as syncRecentProjectsMenu,
   startWatch,
   stopWatch,
@@ -22,12 +23,15 @@ import {
   WATCH_UPDATED_EVENT,
   type ClusteredGraphView,
   type ClusterSummary,
+  type DiffMode,
   type GitDiffOverlay,
   type MenuAction,
   type NodeDetails,
   type ProjectSummary,
   type ScanDiagnostic,
   type SearchNodeResult,
+  type WatchActivity,
+  type WatchUpdatePayload,
   type WorktreeInfo,
 } from './api/tauri';
 import { DiagnosticsDrawer } from './components/DiagnosticsDrawer';
@@ -36,6 +40,7 @@ import { NavigationBar } from './components/NavigationBar';
 import { RemovedFilesBar } from './components/RemovedFilesBar';
 import { SearchModal } from './components/SearchModal';
 import { SettingsModal } from './components/SettingsModal';
+import { WatchActivityStrip } from './components/WatchActivityStrip';
 import { WorktreeSwitcher } from './components/WorktreeSwitcher';
 import { Canvas, type FocusTarget, type ViewportAction, type ViewportActionType } from './graph/Canvas';
 import { collectEdgeKinds, type EdgeFilterState } from './graph/filters';
@@ -44,10 +49,12 @@ import {
   computeFocusWorkingSet,
   createEmptyFocusState,
   exitFocusCanvas,
+  filterViewByDiffIsolation,
   pruneNode,
   restoreAllPrunedNodes,
   toggleFocusCanvas,
   togglePinNode,
+  type DiffIsolationMode,
   type FocusCanvasState,
 } from './graph/focus';
 import { buildImpactHighlight, type ImpactHighlightMap } from './graph/impact';
@@ -96,6 +103,12 @@ import {
   type ColorScheme,
   type ThemePalette,
 } from './utils/preferences';
+import {
+  getActivePulsingNodeIds,
+  pruneExpiredPulses,
+  recordPulsingNodes,
+  recordWatchActivity,
+} from './utils/watchActivity';
 
 const MAX_EXPAND_ALL_NODES = 250;
 
@@ -187,6 +200,8 @@ export function App() {
 
   const [diffEnabled, setDiffEnabled] = useState(false);
   const [baseRef, setBaseRef] = useState('main');
+  const [diffMode, setDiffMode] = useState<DiffMode>('merge_base');
+  const [diffIsolationMode, setDiffIsolationMode] = useState<DiffIsolationMode>('all');
   const [diffOverlay, setDiffOverlay] = useState<GitDiffOverlay | null>(null);
   const [diffLoading, setDiffLoading] = useState(false);
 
@@ -206,6 +221,15 @@ export function App() {
 
   const [watchEnabled, setWatchEnabled] = useState(false);
   const [watchBusy, setWatchBusy] = useState(false);
+  const [watchActivities, setWatchActivities] = useState<WatchActivity[]>([]);
+  const [pulsingNodes, setPulsingNodes] = useState<Record<string, number>>({});
+  const [watchNowMs, setWatchNowMs] = useState<number>(() => Date.now());
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState<boolean>(() => {
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    }
+    return false;
+  });
 
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
@@ -254,6 +278,7 @@ export function App() {
   const filterInputRef = useRef<HTMLInputElement | null>(null);
   const diffEnabledRef = useRef(false);
   const baseRefRef = useRef('main');
+  const diffModeRef = useRef<DiffMode>('merge_base');
   const impactHighlightRef = useRef<ImpactHighlightMap | null>(null);
   const impactDepthRef = useRef(3);
   const focusedDomainRef = useRef<string | null>(null);
@@ -262,6 +287,7 @@ export function App() {
   const navHistoryRef = useRef<NavigationHistoryState>(navHistory);
   const restoringHistoryRef = useRef(false);
   const selectedNodeIdRef = useRef<string | null>(null);
+  const graphViewRef = useRef<ClusteredGraphView | null>(null);
   const searchOpenRef = useRef(false);
   const settingsOpenRef = useRef(false);
   const diagnosticsOpenRef = useRef(false);
@@ -281,6 +307,10 @@ export function App() {
   useEffect(() => {
     baseRefRef.current = baseRef;
   }, [baseRef]);
+
+  useEffect(() => {
+    diffModeRef.current = diffMode;
+  }, [diffMode]);
 
   useEffect(() => {
     impactHighlightRef.current = impactHighlight;
@@ -333,6 +363,42 @@ export function App() {
   useEffect(() => {
     selectedNodeIdRef.current = selectedNodeId;
   }, [selectedNodeId]);
+
+  useEffect(() => {
+    graphViewRef.current = graphView;
+  }, [graphView]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return;
+    }
+    const mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    setPrefersReducedMotion(mediaQuery.matches);
+    const handleChange = (event: MediaQueryListEvent) => {
+      setPrefersReducedMotion(event.matches);
+    };
+    mediaQuery.addEventListener('change', handleChange);
+    return () => mediaQuery.removeEventListener('change', handleChange);
+  }, []);
+
+  useEffect(() => {
+    const hasPulses = Object.keys(pulsingNodes).length > 0;
+    if (!watchEnabled && !hasPulses) {
+      return;
+    }
+    if (watchActivities.length === 0 && !hasPulses) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      setWatchNowMs(now);
+      setPulsingNodes((prev) => {
+        const next = pruneExpiredPulses(prev, now);
+        return Object.keys(next).length === Object.keys(prev).length ? prev : next;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [pulsingNodes, watchActivities.length, watchEnabled]);
 
   useEffect(() => {
     searchOpenRef.current = searchOpen;
@@ -388,12 +454,13 @@ export function App() {
     hasProjectRef.current = projectSummary !== null;
   }, [projectSummary]);
 
-  const fetchDiffOverlay = useCallback(async (requestedRef?: string) => {
+  const fetchDiffOverlay = useCallback(async (requestedRef?: string, requestedMode?: DiffMode) => {
     const requestId = ++diffRequestIdRef.current;
     setDiffLoading(true);
     try {
       const refToUse = (requestedRef ?? baseRefRef.current).trim();
-      const overlay = await getGitDiffOverlay(refToUse || undefined);
+      const modeToUse = requestedMode ?? diffModeRef.current;
+      const overlay = await getGitDiffOverlay(refToUse || undefined, undefined, modeToUse);
       if (requestId !== diffRequestIdRef.current) {
         return;
       }
@@ -767,6 +834,9 @@ export function App() {
     setDiffEnabled(false);
     baseRefRef.current = 'main';
     setBaseRef('main');
+    diffModeRef.current = 'merge_base';
+    setDiffMode('merge_base');
+    setDiffIsolationMode('all');
     setDiffOverlay(null);
     setDiffLoading(false);
     handleClearImpact();
@@ -780,6 +850,8 @@ export function App() {
     setNavHistory(resetHistory);
     restoringHistoryRef.current = false;
     setWatchEnabled(false);
+    setWatchActivities([]);
+    setPulsingNodes({});
     setDiagnosticsOpen(false);
     setDiagnostics([]);
     setDiagnosticsError(null);
@@ -958,8 +1030,20 @@ export function App() {
     diffEnabledRef.current = true;
     setDiffEnabled(true);
     setError(null);
-    void fetchDiffOverlay(baseRefRef.current);
+    void fetchDiffOverlay(baseRefRef.current, diffModeRef.current);
   }, [fetchDiffOverlay, projectSummary]);
+
+  const handleDiffModeChange = useCallback(
+    (nextMode: DiffMode) => {
+      diffModeRef.current = nextMode;
+      setDiffMode(nextMode);
+      if (diffEnabledRef.current && projectSummary) {
+        setError(null);
+        void fetchDiffOverlay(baseRefRef.current, nextMode);
+      }
+    },
+    [fetchDiffOverlay, projectSummary],
+  );
 
   const handleSelectEntity = useCallback((nodeId: string | null) => {
     setSelectedNodeId(nodeId);
@@ -1028,6 +1112,27 @@ export function App() {
   const handleSelectSearchResult = useCallback(
     (result: SearchNodeResult) => {
       focusAndSelectNode(result.id, result.parent_cluster_id);
+    },
+    [focusAndSelectNode],
+  );
+
+  const handleFocusWatchNode = useCallback(
+    (nodeId: string) => {
+      const visible = graphViewRef.current?.nodes.find((node) => node.id === nodeId);
+      if (visible) {
+        focusAndSelectNode(nodeId, visible.parent_cluster_id);
+        return;
+      }
+      void searchNodes(nodeId, 5)
+        .then((results) => {
+          const match = results.find((item) => item.id === nodeId);
+          if (match) {
+            focusAndSelectNode(match.id, match.parent_cluster_id);
+          }
+        })
+        .catch(() => {
+          // Ignore lookup failures if the node was subsequently removed.
+        });
     },
     [focusAndSelectNode],
   );
@@ -1364,10 +1469,16 @@ export function App() {
 
   const expandedNodeIdSet = useMemo(() => new Set(expandedNodes), [expandedNodes]);
 
-  const displayedGraphView = useMemo(
-    () => (graphView ? computeFocusWorkingSet(graphView, focusCanvasState) : null),
-    [focusCanvasState, graphView],
-  );
+  const displayedGraphView = useMemo(() => {
+    if (!graphView) {
+      return null;
+    }
+    const diffFiltered =
+      diffEnabled && diffOverlay
+        ? filterViewByDiffIsolation(graphView, diffOverlay, diffIsolationMode)
+        : graphView;
+    return computeFocusWorkingSet(diffFiltered, focusCanvasState);
+  }, [diffEnabled, diffIsolationMode, diffOverlay, focusCanvasState, graphView]);
 
   const availableEdgeKinds = useMemo(
     () => (displayedGraphView ? collectEdgeKinds(displayedGraphView.edges) : []),
@@ -1424,9 +1535,15 @@ export function App() {
     let unlisten: (() => void) | null = null;
     let disposed = false;
 
-    void listen<ProjectSummary>(WATCH_UPDATED_EVENT, (event) => {
-      const summary = event.payload;
+    void listen<WatchUpdatePayload>(WATCH_UPDATED_EVENT, (event) => {
+      const { activity, ...summary } = event.payload;
       setProjectSummary(summary);
+      if (activity && activity.changes.length > 0) {
+        const now = Date.now();
+        setWatchNowMs(now);
+        setWatchActivities((prev) => recordWatchActivity(prev, activity));
+        setPulsingNodes((prev) => recordPulsingNodes(prev, activity, now));
+      }
       void loadGraphForClusters(expandedClustersRef.current);
       if (diffEnabledRef.current) {
         void fetchDiffOverlay();
@@ -1457,6 +1574,11 @@ export function App() {
     };
   }, [fetchDiffOverlay, fetchImpactHighlight, loadGraphForClusters]);
 
+  const recentlyModifiedNodeIds = useMemo(
+    () => getActivePulsingNodeIds(pulsingNodes, watchNowMs, prefersReducedMotion),
+    [prefersReducedMotion, pulsingNodes, watchNowMs],
+  );
+
   const layoutElements = useMemo(
     () =>
       applyVisualDecorations(baseLayoutElements, {
@@ -1473,6 +1595,7 @@ export function App() {
         onToggleNodeExpand: handleToggleNodeExpand,
         onSelectMethod: handleSelectMethod,
         pinnedNodeIds: focusCanvasState.pinnedNodeIds,
+        recentlyModifiedNodeIds,
       }),
     [
       activeMethod,
@@ -1488,6 +1611,7 @@ export function App() {
       handleToggleCluster,
       handleToggleNodeExpand,
       impactHighlight,
+      recentlyModifiedNodeIds,
       selectedEdgeId,
       selectedNodeId,
     ],
@@ -1626,38 +1750,119 @@ export function App() {
           </button>
           {diffEnabled && (
             <>
-              <input
-                type="text"
-                className="arch-ref-input"
-                aria-label="Base Git ref for diff overlay"
-                placeholder="main"
-                spellCheck={false}
-                autoComplete="off"
-                title="Git base branch, tag, or commit for Diff Overlay"
-                value={baseRef}
-                onChange={(event) => setBaseRef(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') {
-                    handleApplyDiffRef();
+              <div className="arch-segmented" role="group" aria-label="Git diff comparison mode">
+                <button
+                  type="button"
+                  className={
+                    diffMode === 'merge_base'
+                      ? 'arch-segmented-btn arch-segmented-btn--active'
+                      : 'arch-segmented-btn'
                   }
-                }}
-                disabled={!hasProject || diffLoading}
-              />
-              <button
-                type="button"
-                className="arch-btn"
-                onClick={handleApplyDiffRef}
-                disabled={!hasProject || diffLoading}
-                title="Apply Git base ref to Diff Overlay"
-              >
-                Apply
-              </button>
+                  aria-pressed={diffMode === 'merge_base'}
+                  onClick={() => handleDiffModeChange('merge_base')}
+                  disabled={!hasProject || diffLoading}
+                  title="Compare committed branch changes and working tree against merge-base with base ref"
+                >
+                  Branch vs base
+                </button>
+                <button
+                  type="button"
+                  className={
+                    diffMode === 'uncommitted'
+                      ? 'arch-segmented-btn arch-segmented-btn--active'
+                      : 'arch-segmented-btn'
+                  }
+                  aria-pressed={diffMode === 'uncommitted'}
+                  onClick={() => handleDiffModeChange('uncommitted')}
+                  disabled={!hasProject || diffLoading}
+                  title="Compare only staged, unstaged, and untracked changes against HEAD"
+                >
+                  Uncommitted only
+                </button>
+              </div>
+              {diffMode === 'merge_base' && (
+                <>
+                  <input
+                    type="text"
+                    className="arch-ref-input"
+                    aria-label="Base Git ref for diff overlay"
+                    placeholder="main"
+                    spellCheck={false}
+                    autoComplete="off"
+                    title="Git base branch, tag, or commit for Diff Overlay"
+                    value={baseRef}
+                    onChange={(event) => setBaseRef(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        handleApplyDiffRef();
+                      }
+                    }}
+                    disabled={!hasProject || diffLoading}
+                  />
+                  <button
+                    type="button"
+                    className="arch-btn"
+                    onClick={handleApplyDiffRef}
+                    disabled={!hasProject || diffLoading}
+                    title="Apply Git base ref to Diff Overlay"
+                  >
+                    Apply
+                  </button>
+                </>
+              )}
+              <div className="arch-segmented" role="group" aria-label="Diff isolation filter">
+                <button
+                  type="button"
+                  className={
+                    diffIsolationMode === 'all'
+                      ? 'arch-segmented-btn arch-segmented-btn--active'
+                      : 'arch-segmented-btn'
+                  }
+                  aria-pressed={diffIsolationMode === 'all'}
+                  onClick={() => setDiffIsolationMode('all')}
+                  title="Show all nodes with diff highlights"
+                >
+                  All
+                </button>
+                <button
+                  type="button"
+                  className={
+                    diffIsolationMode === 'changed_only'
+                      ? 'arch-segmented-btn arch-segmented-btn--active'
+                      : 'arch-segmented-btn'
+                  }
+                  aria-pressed={diffIsolationMode === 'changed_only'}
+                  onClick={() => setDiffIsolationMode('changed_only')}
+                  title="Show only added and modified nodes"
+                >
+                  Changed Only
+                </button>
+                <button
+                  type="button"
+                  className={
+                    diffIsolationMode === 'changed_and_impacted'
+                      ? 'arch-segmented-btn arch-segmented-btn--active'
+                      : 'arch-segmented-btn'
+                  }
+                  aria-pressed={diffIsolationMode === 'changed_and_impacted'}
+                  onClick={() => setDiffIsolationMode('changed_and_impacted')}
+                  title="Show changed nodes and their reverse-impacted blast radius"
+                >
+                  Changed + Blast Radius
+                </button>
+              </div>
             </>
           )}
           {diffEnabled && diffOverlay && (
             <span
               className="arch-diff-summary"
-              title={`Diff against ${diffOverlay.base_ref}: ${diffOverlay.summary.changed_files} changed files`}
+              title={
+                diffOverlay.diff_mode === 'uncommitted'
+                  ? `Uncommitted changes vs HEAD: ${diffOverlay.summary.changed_files} changed files`
+                  : diffOverlay.merge_base
+                    ? `Merge-base ${diffOverlay.merge_base.slice(0, 7)} (${diffOverlay.base_ref}): ${diffOverlay.summary.changed_files} changed files`
+                    : `Diff against ${diffOverlay.base_ref}: ${diffOverlay.summary.changed_files} changed files`
+              }
             >
               <span className="arch-pill arch-pill--diff-added">
                 {`+${diffOverlay.summary.added_nodes}`}
@@ -1812,6 +2017,13 @@ export function App() {
           removedFiles={diffOverlay.removed_files}
         />
       )}
+
+      <WatchActivityStrip
+        active={watchEnabled}
+        entries={watchActivities}
+        nowMs={watchNowMs}
+        onFocusNode={handleFocusWatchNode}
+      />
 
       {focusCanvasState.active && (
         <div className="arch-banner arch-banner--focus" role="status" aria-live="polite">
@@ -2023,6 +2235,7 @@ export function App() {
             diffStatus={selectedDiffStatus}
             diffActive={diffEnabled}
             diffBaseRef={diffOverlay?.base_ref ?? baseRef}
+            diffMode={diffMode}
             editorCommand={editorCommand}
             impactActive={impactHighlight?.targetId === selectedNodeId}
             impactDepth={impactDepth}

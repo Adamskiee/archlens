@@ -33,6 +33,7 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
     neighborRole,
     selected,
     pinned,
+    isRecentlyModified,
     fanIn = 0,
     fanOut = 0,
     symbolsExpanded,
@@ -82,6 +83,7 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
     neighborTone ? `arch-entity--neighbor-${neighborTone}` : '',
     selected ? 'arch-entity--selected' : '',
     pinned ? 'arch-entity--pinned' : '',
+    isRecentlyModified ? 'arch-entity--recently-modified' : '',
     dimmed ? 'arch-node--dimmed' : '',
   ]
     .filter(Boolean)

@@ -5,9 +5,10 @@ use std::process::{Command, Stdio};
 
 use archseam_adapters::{scan_workspace, WorkspaceScanOptions};
 use archseam_core::{
-    cluster_assignment, collect_git_changed_files, normalize_posix_rel_path,
-    resolve_default_base_ref, ArchGraph, ClusteredGraphView, Confidence, ContextOptions,
-    GitDiffOverlay, ImpactHit, Node, ScanDiagnostic,
+    cluster_assignment, collect_git_changed_files, collect_git_changed_files_with_mode,
+    normalize_posix_rel_path, resolve_default_base_ref, resolve_merge_base, ArchGraph,
+    ClusteredGraphView, Confidence, ContextOptions, DiffMode, GitDiffOverlay, ImpactHit, Node,
+    ScanDiagnostic,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
@@ -398,6 +399,7 @@ fn get_git_diff_hunk_impl(
     approved: &ApprovedProjectsStore,
     rel_path: &str,
     base_ref: Option<&str>,
+    diff_mode: Option<DiffMode>,
 ) -> Result<GitDiffHunk, String> {
     ensure_project_approved(approved, project_root)?;
     let safe_rel = validate_diff_path_within_root(project_root, rel_path)?;
@@ -417,6 +419,14 @@ fn get_git_diff_hunk_impl(
         }
     };
 
+    let diff_target = match diff_mode {
+        Some(DiffMode::MergeBase) => {
+            resolve_merge_base(&canonical_root, &target_ref).map_err(|err| err.to_string())?
+        }
+        Some(DiffMode::Uncommitted) => "HEAD".to_string(),
+        None => target_ref.clone(),
+    };
+
     let output = Command::new("git")
         .args([
             "-C",
@@ -425,7 +435,7 @@ fn get_git_diff_hunk_impl(
             "--no-color",
             "--no-ext-diff",
             "-U3",
-            &target_ref,
+            &diff_target,
             "--",
             &safe_rel,
         ])
@@ -1039,6 +1049,7 @@ pub async fn get_context_markdown(
 pub async fn get_git_diff_overlay(
     base_ref: Option<String>,
     max_depth: Option<usize>,
+    diff_mode: Option<DiffMode>,
     state: State<'_, AppState>,
 ) -> Result<GitDiffOverlayResponse, String> {
     let project_root = {
@@ -1053,25 +1064,40 @@ pub async fn get_git_diff_overlay(
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
 
-    let (resolved_ref, changed_files) = tauri::async_runtime::spawn_blocking(move || {
-        let target_ref = match requested_ref {
-            Some(r) => r,
-            None => resolve_default_base_ref(&project_root).map_err(|err| err.to_string())?,
-        };
-        let files =
-            collect_git_changed_files(&project_root, &target_ref).map_err(|err| err.to_string())?;
-        Ok::<_, String>((target_ref, files))
-    })
-    .await
-    .map_err(|err| format!("git diff task failed: {err}"))??;
+    let (resolved_ref, effective_mode, merge_base, changed_files) =
+        tauri::async_runtime::spawn_blocking(move || {
+            let target_ref = match requested_ref {
+                Some(r) => r,
+                None => resolve_default_base_ref(&project_root).map_err(|err| err.to_string())?,
+            };
+            match diff_mode {
+                Some(mode) => {
+                    let (mb, files) =
+                        collect_git_changed_files_with_mode(&project_root, &target_ref, mode)
+                            .map_err(|err| err.to_string())?;
+                    Ok::<_, String>((target_ref, mode, mb, files))
+                }
+                None => {
+                    let files = collect_git_changed_files(&project_root, &target_ref)
+                        .map_err(|err| err.to_string())?;
+                    Ok::<_, String>((target_ref, DiffMode::MergeBase, None, files))
+                }
+            }
+        })
+        .await
+        .map_err(|err| format!("git diff task failed: {err}"))??;
 
     let workspace = state.workspace.read().await;
     let ws = workspace
         .as_ref()
         .ok_or_else(|| "no project is currently loaded".to_string())?;
-    let overlay =
-        ws.graph
-            .compute_git_diff_overlay(resolved_ref, &changed_files, clamp_depth(max_depth));
+    let overlay = ws.graph.compute_git_diff_overlay_with_mode(
+        resolved_ref,
+        effective_mode,
+        merge_base,
+        &changed_files,
+        clamp_depth(max_depth),
+    );
     let cluster_counts = build_cluster_diff_counts(&ws.graph, &overlay);
 
     Ok(GitDiffOverlayResponse {
@@ -1142,8 +1168,8 @@ pub async fn start_watch(app: AppHandle, state: State<'_, AppState>) -> Result<b
     let workspace = std::sync::Arc::clone(&state.workspace);
     let scan_lock = std::sync::Arc::clone(&state.scan_lock);
     let app_handle = app.clone();
-    let handle = start_watcher(project_root, workspace, scan_lock, move |summary| {
-        if let Err(err) = app_handle.emit(WATCH_UPDATED_EVENT, summary) {
+    let handle = start_watcher(project_root, workspace, scan_lock, move |payload| {
+        if let Err(err) = app_handle.emit(WATCH_UPDATED_EVENT, payload) {
             eprintln!("[watch] failed to emit workspace update: {err}");
         }
     })?;
@@ -1188,6 +1214,7 @@ pub async fn get_source_snippet(
 pub async fn get_git_diff_hunk(
     rel_path: String,
     base_ref: Option<String>,
+    diff_mode: Option<DiffMode>,
     state: State<'_, AppState>,
 ) -> Result<GitDiffHunk, String> {
     let project_root = {
@@ -1200,7 +1227,13 @@ pub async fn get_git_diff_hunk(
     let approved = state.approved_projects.lock().await.clone();
 
     tauri::async_runtime::spawn_blocking(move || {
-        get_git_diff_hunk_impl(&project_root, &approved, &rel_path, base_ref.as_deref())
+        get_git_diff_hunk_impl(
+            &project_root,
+            &approved,
+            &rel_path,
+            base_ref.as_deref(),
+            diff_mode,
+        )
     })
     .await
     .map_err(|err| format!("git diff hunk task failed: {err}"))?
@@ -1695,7 +1728,7 @@ mod tests {
         fs::write(&file, "line1\nline2-updated\n").expect("modify file");
         let store = approved_store(&project.0);
 
-        let hunk = get_git_diff_hunk_impl(&project.0, &store, "hello.txt", Some("HEAD"))
+        let hunk = get_git_diff_hunk_impl(&project.0, &store, "hello.txt", Some("HEAD"), None)
             .expect("git diff hunk");
         assert_eq!(hunk.rel_path, "hello.txt");
         assert_eq!(hunk.base_ref, "HEAD");
@@ -1703,7 +1736,13 @@ mod tests {
         assert!(hunk.diff.contains("+line2-updated"));
         assert!(!hunk.truncated);
 
-        assert!(get_git_diff_hunk_impl(&project.0, &store, "hello.txt", Some("--exec=id")).is_err());
-        assert!(get_git_diff_hunk_impl(&project.0, &store, "../escape.txt", Some("HEAD")).is_err());
+        assert!(
+            get_git_diff_hunk_impl(&project.0, &store, "hello.txt", Some("--exec=id"), None)
+                .is_err()
+        );
+        assert!(
+            get_git_diff_hunk_impl(&project.0, &store, "../escape.txt", Some("HEAD"), None)
+                .is_err()
+        );
     }
 }
