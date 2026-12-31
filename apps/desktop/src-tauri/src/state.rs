@@ -1,11 +1,11 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use archseam_core::{ArchGraph, DiagnosticSeverity, ScanDiagnostic};
+use archseam_core::{ArchGraph, DiagnosticSeverity, PrReviewResult, ScanDiagnostic};
 pub use archseam_core::{DEFAULT_MAX_DEPTH, DEFAULT_MAX_NODES};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Mutex, RwLock};
@@ -222,6 +222,7 @@ pub struct AppState {
     pub watch_handle: Mutex<Option<WatchHandle>>,
     pub approved_projects: Mutex<ApprovedProjectsStore>,
     pub allowlist_path: Option<PathBuf>,
+    pub pr_review_cache: Mutex<HashMap<(PathBuf, u64), PrReviewResult>>,
 }
 
 impl AppState {

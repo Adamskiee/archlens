@@ -1,3 +1,4 @@
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -6,8 +7,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use archseam_core::{
-    validate_git_ref, ArchGraph, DiffOptions, GitDiffError, GraphDiff, ScanDiagnostic,
-    StructuralAlert,
+    parse_git_name_status_z, validate_git_ref, ArchGraph, DeletedNodeInfo, DiffMode, DiffOptions,
+    FileChangeStatus, GitDiffError, GitDiffOverlay, GitDiffOverlaySummary, GraphDiff,
+    ScanDiagnostic, StructuralAlert, DEFAULT_MAX_DEPTH,
 };
 
 use crate::{scan_workspace, ScanError, WorkspaceScanOptions};
@@ -21,6 +23,20 @@ pub struct WorkspaceDiffResult {
     pub diff: GraphDiff,
     pub alerts: Vec<StructuralAlert>,
     pub base_diagnostics: Vec<ScanDiagnostic>,
+}
+
+/// Result of semantically comparing two Git refs without modifying the active workspace.
+#[derive(Debug, Clone)]
+pub struct RefToRefDiffResult {
+    pub base_ref: String,
+    pub head_ref: String,
+    pub merge_base: String,
+    pub head_graph: ArchGraph,
+    pub diff: GraphDiff,
+    pub alerts: Vec<StructuralAlert>,
+    pub overlay: GitDiffOverlay,
+    pub base_diagnostics: Vec<ScanDiagnostic>,
+    pub head_diagnostics: Vec<ScanDiagnostic>,
 }
 
 /// Errors produced when computing a semantic diff against a Git base ref.
@@ -164,12 +180,11 @@ impl Drop for WorktreeGuard {
     }
 }
 
-fn verify_commit_exists(repo_root: &Path, git_ref: &str) -> Result<(), GitDiffError> {
-    let target = format!("{git_ref}^{{commit}}");
+fn run_git(repo_root: &Path, args: &[&str]) -> Result<Vec<u8>, GitDiffError> {
     let output = Command::new("git")
         .arg("-C")
         .arg(repo_root)
-        .args(["rev-parse", "--verify", "--end-of-options", &target])
+        .args(args)
         .output()
         .map_err(|err| {
             if err.kind() == std::io::ErrorKind::NotFound {
@@ -191,7 +206,191 @@ fn verify_commit_exists(repo_root: &Path, git_ref: &str) -> Result<(), GitDiffEr
         }));
     }
 
+    Ok(output.stdout)
+}
+
+fn verify_commit_exists(repo_root: &Path, git_ref: &str) -> Result<(), GitDiffError> {
+    let target = format!("{git_ref}^{{commit}}");
+    run_git(
+        repo_root,
+        &["rev-parse", "--verify", "--end-of-options", &target],
+    )?;
     Ok(())
+}
+
+fn resolve_merge_base_between(
+    repo_root: &Path,
+    base_ref: &str,
+    head_ref: &str,
+) -> Result<String, GitDiffError> {
+    let stdout = run_git(
+        repo_root,
+        &["merge-base", "--end-of-options", base_ref, head_ref],
+    )?;
+    let hash = String::from_utf8_lossy(&stdout).trim().to_string();
+    if hash.is_empty() {
+        return Err(GitDiffError::CommandFailed(format!(
+            "git merge-base returned empty output for '{base_ref}' and '{head_ref}'"
+        )));
+    }
+    Ok(hash)
+}
+
+fn build_ref_to_ref_overlay(
+    base_ref: String,
+    merge_base: String,
+    changed_files: BTreeMap<String, FileChangeStatus>,
+    diff: &GraphDiff,
+    head_graph: &ArchGraph,
+) -> GitDiffOverlay {
+    let added_set: BTreeSet<String> = diff.nodes.added.iter().map(|n| n.id.clone()).collect();
+    let modified_set: BTreeSet<String> = diff.nodes.modified.iter().map(|n| n.id.clone()).collect();
+    let added_node_ids: Vec<String> = added_set.iter().cloned().collect();
+    let modified_node_ids: Vec<String> = modified_set.iter().cloned().collect();
+
+    let changed_node_ids: BTreeSet<&str> = added_node_ids
+        .iter()
+        .chain(modified_node_ids.iter())
+        .map(String::as_str)
+        .collect();
+    let target_refs: Vec<&str> = changed_node_ids.iter().copied().collect();
+    let impacted_node_ids: Vec<String> = if target_refs.is_empty() {
+        Vec::new()
+    } else {
+        head_graph
+            .impact(&target_refs, DEFAULT_MAX_DEPTH)
+            .into_values()
+            .flatten()
+            .map(|hit| hit.node_id)
+            .filter(|id| !changed_node_ids.contains(id.as_str()))
+            .collect::<BTreeSet<String>>()
+            .into_iter()
+            .collect()
+    };
+
+    let removed_files: Vec<String> = changed_files
+        .iter()
+        .filter_map(|(path, status)| {
+            if *status == FileChangeStatus::Removed {
+                Some(path.clone())
+            } else {
+                None
+            }
+        })
+        .collect();
+
+    let mut removed_nodes: Vec<_> = diff.nodes.removed.iter().collect();
+    removed_nodes.sort_by(|a, b| a.id.cmp(&b.id));
+    let deleted_node_ids: Vec<String> = removed_nodes.iter().map(|n| n.id.clone()).collect();
+    let deleted_nodes: Vec<DeletedNodeInfo> = removed_nodes
+        .iter()
+        .map(|n| DeletedNodeInfo {
+            id: n.id.clone(),
+            file: n.file.clone().unwrap_or_default(),
+            label: n.label.clone(),
+            domain: n.domain.clone(),
+        })
+        .collect();
+
+    let summary = GitDiffOverlaySummary {
+        added_nodes: added_node_ids.len(),
+        modified_nodes: modified_node_ids.len(),
+        impacted_nodes: impacted_node_ids.len(),
+        changed_files: changed_files.len(),
+        removed_files: removed_files.len(),
+        deleted_nodes: deleted_nodes.len(),
+    };
+
+    GitDiffOverlay {
+        base_ref,
+        diff_mode: DiffMode::MergeBase,
+        merge_base: Some(merge_base),
+        changed_files,
+        added_node_ids,
+        modified_node_ids,
+        impacted_node_ids,
+        removed_files,
+        deleted_node_ids,
+        deleted_nodes,
+        node_diff_spans: BTreeMap::new(),
+        summary,
+    }
+}
+
+/// Checks out `merge-base(base_ref, head_ref)` and `head_ref` into detached temporary Git
+/// worktrees, scans both into isolated SQLite caches, and computes their semantic [`GraphDiff`],
+/// structural alerts, and [`GitDiffOverlay`].
+///
+/// The active working tree, current branch, index, and uncommitted files are never modified.
+/// Both temporary worktrees and cache directories are always removed on return or error.
+pub fn diff_ref_against_ref(
+    repo_root: &Path,
+    base_ref: &str,
+    head_ref: &str,
+    options: DiffOptions,
+) -> Result<RefToRefDiffResult, WorkspaceDiffError> {
+    let valid_base_ref = validate_git_ref(base_ref)?;
+    let valid_head_ref = validate_git_ref(head_ref)?;
+    verify_commit_exists(repo_root, &valid_base_ref)?;
+    verify_commit_exists(repo_root, &valid_head_ref)?;
+
+    let merge_base = resolve_merge_base_between(repo_root, &valid_base_ref, &valid_head_ref)?;
+    let base_guard = WorktreeGuard::create(repo_root, &merge_base)?;
+    let head_guard = WorktreeGuard::create(repo_root, &valid_head_ref)?;
+
+    let base_result = scan_workspace(
+        base_guard.worktree_path(),
+        &WorkspaceScanOptions {
+            no_scan: false,
+            force_full: true,
+            cache_path: Some(base_guard.cache_path()),
+        },
+    )?;
+    let head_result = scan_workspace(
+        head_guard.worktree_path(),
+        &WorkspaceScanOptions {
+            no_scan: false,
+            force_full: true,
+            cache_path: Some(head_guard.cache_path()),
+        },
+    )?;
+
+    let diff = base_result.graph.diff(&head_result.graph, options);
+    let alerts = base_result
+        .graph
+        .structural_alerts(&head_result.graph, &diff);
+
+    let diff_bytes = run_git(
+        repo_root,
+        &[
+            "diff",
+            "--name-status",
+            "-z",
+            "--end-of-options",
+            &merge_base,
+            &valid_head_ref,
+        ],
+    )?;
+    let changed_files = parse_git_name_status_z(&diff_bytes);
+    let overlay = build_ref_to_ref_overlay(
+        valid_base_ref.clone(),
+        merge_base.clone(),
+        changed_files,
+        &diff,
+        &head_result.graph,
+    );
+
+    Ok(RefToRefDiffResult {
+        base_ref: valid_base_ref,
+        head_ref: valid_head_ref,
+        merge_base,
+        head_graph: head_result.graph,
+        diff,
+        alerts,
+        overlay,
+        base_diagnostics: base_result.diagnostics,
+        head_diagnostics: head_result.diagnostics,
+    })
 }
 
 /// Checks out `base_ref` in a detached temporary Git worktree, scans it into an isolated
@@ -344,6 +543,116 @@ mod tests {
             err,
             WorkspaceDiffError::Scan(ScanError::UnsupportedProject { .. })
         ));
+        assert_eq!(
+            repo.git(&["worktree", "list", "--porcelain"])
+                .matches("worktree ")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn diff_ref_against_ref_preserves_working_tree_and_detects_changes() {
+        let repo = TempRepo::new("ref-to-ref");
+        repo.write("artisan", "#!/usr/bin/env php\n");
+        repo.write("README.md", "# Demo\n");
+        repo.write(
+            "app/Services/OrderService.php",
+            r#"<?php
+namespace App\Services;
+
+use Illuminate\Support\Facades\DB;
+
+class OrderService
+{
+    public function place(): void
+    {
+        DB::transaction(function () {
+            return true;
+        });
+    }
+}
+"#,
+        );
+        repo.write(
+            "app/Services/LegacyHelper.php",
+            r#"<?php
+namespace App\Services;
+
+class LegacyHelper
+{
+    public function run(): void {}
+}
+"#,
+        );
+        repo.init_commit();
+
+        repo.git(&["checkout", "-b", "pr-branch"]);
+        repo.write(
+            "app/Services/OrderService.php",
+            r#"<?php
+namespace App\Services;
+
+class OrderService
+{
+    public function place(): void
+    {
+        return;
+    }
+}
+"#,
+        );
+        fs::remove_file(repo.0.join("app/Services/LegacyHelper.php"))
+            .expect("remove legacy helper");
+        repo.write(
+            "app/Services/NewService.php",
+            r#"<?php
+namespace App\Services;
+
+class NewService
+{
+    public function execute(): void {}
+}
+"#,
+        );
+        repo.git(&["add", "-A"]);
+        repo.git(&["commit", "-m", "pr changes"]);
+
+        repo.git(&["checkout", "main"]);
+        repo.write("README.md", "# Demo uncommitted edit\n");
+
+        let result = diff_ref_against_ref(&repo.0, "main", "pr-branch", DiffOptions::default())
+            .expect("diff_ref_against_ref succeeds");
+
+        assert_eq!(result.base_ref, "main");
+        assert_eq!(result.head_ref, "pr-branch");
+        assert!(!result.merge_base.is_empty());
+        assert!(result.diff.summary.added_nodes > 0);
+        assert!(result.diff.summary.removed_nodes > 0);
+        assert!(result.diff.summary.modified_nodes > 0);
+        assert!(
+            result
+                .alerts
+                .iter()
+                .any(|a| a.kind == archseam_core::StructuralAlertKind::LostSignal),
+            "expected a lost_signal alert, got: {:?}",
+            result.alerts
+        );
+        assert!(!result.overlay.deleted_nodes.is_empty());
+        assert!(!result.overlay.added_node_ids.is_empty());
+        assert_eq!(result.overlay.diff_mode, DiffMode::MergeBase);
+        assert_eq!(
+            result.overlay.merge_base.as_deref(),
+            Some(result.merge_base.as_str())
+        );
+        assert_eq!(
+            repo.git(&["rev-parse", "--abbrev-ref", "HEAD"]).trim(),
+            "main"
+        );
+        assert!(
+            repo.git(&["status", "--porcelain"]).contains("README.md"),
+            "uncommitted README.md change must be preserved"
+        );
         assert_eq!(
             repo.git(&["worktree", "list", "--porcelain"])
                 .matches("worktree ")

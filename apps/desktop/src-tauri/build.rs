@@ -20,6 +20,8 @@ const COMMANDS: &[&str] = &[
     "set_recent_projects",
     "list_worktrees",
     "switch_worktree",
+    "list_github_prs",
+    "load_github_pr_review",
 ];
 
 fn main() {
