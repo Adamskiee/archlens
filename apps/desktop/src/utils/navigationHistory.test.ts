@@ -3,11 +3,14 @@ import {
   MAX_HISTORY_LENGTH,
   buildBreadcrumbs,
   buildNavigationKey,
+  buildPinnedNavigationStops,
   canGoBack,
   canGoForward,
   clearBreadcrumbs,
   createHistory,
   deserializeFocusState,
+  findNextPinnedStop,
+  findPrevPinnedStop,
   formatNavigationLabel,
   goBack,
   goForward,
@@ -279,5 +282,41 @@ describe('navigationHistory', () => {
       { index: 1, key: b.key, label: 'Node B', isCurrent: false },
     ]);
     expect(toPinnedBreadcrumbItems([], a.key)).toEqual([]);
+  });
+
+  it('restricts Alt+Left / Alt+Right stops to Full Map plus pinned breadcrumbs', () => {
+    const fullMap = makeEntry(null, 'Full Map');
+    const a = makeEntry('a', 'Node A');
+    const b = makeEntry('b', 'Node B');
+    const unpinned = makeEntry('u', 'Unpinned');
+
+    // Empty pinned trail still includes Full Map as an exception.
+    expect(buildPinnedNavigationStops([]).map((e) => e.label)).toEqual(['Full Map']);
+    expect(findPrevPinnedStop([], fullMap.key)).toBeNull();
+    expect(findPrevPinnedStop([], unpinned.key)?.label).toBe('Full Map');
+    expect(findNextPinnedStop([], fullMap.key)).toBeNull();
+
+    // With pinned nodes A and B, stops are Full Map -> A -> B.
+    const trail = [a, b];
+    expect(buildPinnedNavigationStops(trail).map((e) => e.label)).toEqual([
+      'Full Map',
+      'Node A',
+      'Node B',
+    ]);
+    expect(findPrevPinnedStop(trail, b.key)?.label).toBe('Node A');
+    expect(findPrevPinnedStop(trail, a.key)?.label).toBe('Full Map');
+    expect(findPrevPinnedStop(trail, fullMap.key)).toBeNull();
+    expect(findPrevPinnedStop(trail, unpinned.key)?.label).toBe('Node B');
+
+    expect(findNextPinnedStop(trail, fullMap.key)?.label).toBe('Node A');
+    expect(findNextPinnedStop(trail, a.key)?.label).toBe('Node B');
+    expect(findNextPinnedStop(trail, b.key)).toBeNull();
+    expect(findNextPinnedStop(trail, unpinned.key)).toBeNull();
+
+    // Does not duplicate Full Map if already pinned.
+    expect(buildPinnedNavigationStops([fullMap, a]).map((e) => e.label)).toEqual([
+      'Full Map',
+      'Node A',
+    ]);
   });
 });

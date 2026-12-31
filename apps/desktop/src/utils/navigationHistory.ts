@@ -261,3 +261,61 @@ export function toPinnedBreadcrumbItems(
     isCurrent: currentKey !== null && entry.key === currentKey,
   }));
 }
+
+const FULL_MAP_FOCUS: SerializableFocusSnapshot = {
+  active: false,
+  anchorNodeId: null,
+  pinnedNodeIds: [],
+  prunedNodeIds: [],
+};
+
+/**
+ * Builds the ordered list of Alt+Left / Alt+Right navigation stops:
+ * Full Map is always included as the leading exception, followed by pinned breadcrumbs.
+ */
+export function buildPinnedNavigationStops(
+  trail: NavigationHistoryEntry[],
+): NavigationHistoryEntry[] {
+  const fullMapKey = buildNavigationKey(null, FULL_MAP_FOCUS);
+  if (trail.some((entry) => entry.key === fullMapKey)) {
+    return trail;
+  }
+  const fullMapEntry: NavigationHistoryEntry = {
+    key: fullMapKey,
+    label: 'Full Map',
+    selectedNodeId: null,
+    focus: FULL_MAP_FOCUS,
+  };
+  return [fullMapEntry, ...trail];
+}
+
+/**
+ * Returns the previous stop for Alt+Left across Full Map and pinned breadcrumbs.
+ * If the current view is unpinned, jumps back to the last stop (most recent pin or Full Map).
+ */
+export function findPrevPinnedStop(
+  trail: NavigationHistoryEntry[],
+  currentKey: string,
+): NavigationHistoryEntry | null {
+  const stops = buildPinnedNavigationStops(trail);
+  const idx = stops.findIndex((entry) => entry.key === currentKey);
+  if (idx === -1) {
+    return stops[stops.length - 1] ?? null;
+  }
+  return idx > 0 ? stops[idx - 1] : null;
+}
+
+/**
+ * Returns the next stop for Alt+Right across Full Map and pinned breadcrumbs.
+ */
+export function findNextPinnedStop(
+  trail: NavigationHistoryEntry[],
+  currentKey: string,
+): NavigationHistoryEntry | null {
+  const stops = buildPinnedNavigationStops(trail);
+  const idx = stops.findIndex((entry) => entry.key === currentKey);
+  if (idx === -1 || idx >= stops.length - 1) {
+    return null;
+  }
+  return stops[idx + 1];
+}

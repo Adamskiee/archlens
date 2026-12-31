@@ -85,14 +85,12 @@ import type { ActiveMethodSelection } from './graph/symbols';
 import { NodeInspector } from './inspector/NodeInspector';
 import {
   buildNavigationKey,
-  canGoBack,
-  canGoForward,
   clearBreadcrumbs,
   createHistory,
   deserializeFocusState,
+  findNextPinnedStop,
+  findPrevPinnedStop,
   formatNavigationLabel,
-  goBack,
-  goForward,
   pinBreadcrumb,
   removeBreadcrumb,
   removeHistoryEntry,
@@ -855,29 +853,27 @@ export function App() {
   );
 
   const handleNavBack = useCallback(() => {
-    const nextHistory = goBack(navHistoryRef.current);
-    if (nextHistory === navHistoryRef.current) {
+    const key = buildNavigationKey(
+      selectedNodeIdRef.current,
+      serializeFocusState(focusCanvasStateRef.current),
+    );
+    const target = findPrevPinnedStop(pinnedBreadcrumbsRef.current, key);
+    if (!target) {
       return;
     }
-    navHistoryRef.current = nextHistory;
-    setNavHistory(nextHistory);
-    const entry = nextHistory.entries[nextHistory.index];
-    if (entry) {
-      applyNavigationSnapshot(entry.selectedNodeId, entry.focus);
-    }
+    applyNavigationSnapshot(target.selectedNodeId, target.focus);
   }, [applyNavigationSnapshot]);
 
   const handleNavForward = useCallback(() => {
-    const nextHistory = goForward(navHistoryRef.current);
-    if (nextHistory === navHistoryRef.current) {
+    const key = buildNavigationKey(
+      selectedNodeIdRef.current,
+      serializeFocusState(focusCanvasStateRef.current),
+    );
+    const target = findNextPinnedStop(pinnedBreadcrumbsRef.current, key);
+    if (!target) {
       return;
     }
-    navHistoryRef.current = nextHistory;
-    setNavHistory(nextHistory);
-    const entry = nextHistory.entries[nextHistory.index];
-    if (entry) {
-      applyNavigationSnapshot(entry.selectedNodeId, entry.focus);
-    }
+    applyNavigationSnapshot(target.selectedNodeId, target.focus);
   }, [applyNavigationSnapshot]);
 
   const handlePinBreadcrumb = useCallback(() => {
@@ -1933,8 +1929,14 @@ export function App() {
     () => pinnedBreadcrumbs.some((entry) => entry.key === currentNavKey),
     [currentNavKey, pinnedBreadcrumbs],
   );
-  const canNavBack = canGoBack(navHistory);
-  const canNavForward = canGoForward(navHistory);
+  const canNavBack = useMemo(
+    () => findPrevPinnedStop(pinnedBreadcrumbs, currentNavKey) !== null,
+    [currentNavKey, pinnedBreadcrumbs],
+  );
+  const canNavForward = useMemo(
+    () => findNextPinnedStop(pinnedBreadcrumbs, currentNavKey) !== null,
+    [currentNavKey, pinnedBreadcrumbs],
+  );
 
   return (
     <div className="arch-app">
