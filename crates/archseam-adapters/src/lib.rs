@@ -27,7 +27,7 @@ pub use workspace::{
 ///
 /// Bump this whenever adapter extraction or cross-adapter linking semantics change
 /// so cached `file_facts` are invalidated and re-extracted on the next workspace scan.
-pub const EXTRACTOR_CACHE_VERSION: &str = "2";
+pub const EXTRACTOR_CACHE_VERSION: &str = "3";
 
 /// Fatal errors returned when an adapter scan cannot proceed.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -1400,6 +1400,43 @@ fn classify_layer(fqcn: &str, short: &str) -> Layer {
     let segments: Vec<&str> = fqcn.split('\\').collect();
     if segments.contains(&"Controllers") || short.ends_with("Controller") {
         Layer::Controller
+    } else if segments.contains(&"Requests") || short.ends_with("Request") {
+        Layer::Request
+    } else if segments.contains(&"Resources")
+        || short.ends_with("Resource")
+        || short.ends_with("Collection")
+    {
+        Layer::Resource
+    } else if segments.contains(&"Notifications") || short.ends_with("Notification") {
+        Layer::Notification
+    } else if segments.contains(&"Mail") || short.ends_with("Mail") || short.ends_with("Mailable") {
+        Layer::Mail
+    } else if segments.contains(&"Rules") || short.ends_with("Rule") {
+        Layer::Rule
+    } else if segments.contains(&"Casts") || short.ends_with("Cast") {
+        Layer::Cast
+    } else if segments.contains(&"Observers") || short.ends_with("Observer") {
+        Layer::Observer
+    } else if segments.contains(&"Providers") || short.ends_with("Provider") {
+        Layer::Provider
+    } else if segments.contains(&"Commands") || short.ends_with("Command") {
+        Layer::Command
+    } else if segments.contains(&"Repositories") || short.ends_with("Repository") {
+        Layer::Repository
+    } else if segments.contains(&"DTOs")
+        || segments.contains(&"Data")
+        || short.ends_with("Dto")
+        || short.ends_with("Data")
+    {
+        Layer::Dto
+    } else if segments.contains(&"Seeders") || short.ends_with("Seeder") {
+        Layer::Seeder
+    } else if segments.contains(&"Factories") || short.ends_with("Factory") {
+        Layer::Factory
+    } else if segments.contains(&"Enums") {
+        Layer::Enum
+    } else if segments.contains(&"Traits") || segments.contains(&"Concerns") {
+        Layer::Trait
     } else if segments.contains(&"Actions") || short.ends_with("Action") {
         Layer::Action
     } else if segments.contains(&"Services") || short.ends_with("Service") {

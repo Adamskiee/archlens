@@ -7,7 +7,13 @@ pub(crate) mod migrations;
 pub(crate) mod php;
 pub(crate) mod routes;
 
-const WATCH_PATHS: &[&str] = &["app", "routes", "database/migrations"];
+const WATCH_PATHS: &[&str] = &[
+    "app",
+    "routes",
+    "database/migrations",
+    "database/seeders",
+    "database/factories",
+];
 
 /// Static Tree-sitter adapter for PHP/Laravel applications.
 pub struct LaravelAdapter;

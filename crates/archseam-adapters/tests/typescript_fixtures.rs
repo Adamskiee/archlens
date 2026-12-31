@@ -470,3 +470,102 @@ export type { CardProps } from './types';
     assert!(barrel_targets.contains(&"module:app/components/utils.ts"));
     assert!(barrel_targets.contains(&"module:app/components/types.ts"));
 }
+
+#[test]
+fn classifies_extended_typescript_layers_and_preserves_id_prefixes() {
+    let project = TempProject::new("extended-ts-layers");
+    project.write("package.json", r#"{ "name": "fixture" }"#);
+
+    let fixtures = [
+        (
+            "src/hooks/useOrders.ts",
+            "export function useOrders() { return []; }\n",
+            "module:src/hooks/useOrders.ts",
+            Layer::Hook,
+        ),
+        (
+            "src/stores/cart.store.ts",
+            "export const cartStore = {};\n",
+            "module:src/stores/cart.store.ts",
+            Layer::Store,
+        ),
+        (
+            "src/services/orderService.ts",
+            "export const fetchOrders = async () => [];\n",
+            "module:src/services/orderService.ts",
+            Layer::Service,
+        ),
+        (
+            "src/api/orders.ts",
+            "export const getOrders = async () => [];\n",
+            "module:src/api/orders.ts",
+            Layer::Api,
+        ),
+        (
+            "src/utils/format.ts",
+            "export const formatPrice = (n: number) => String(n);\n",
+            "module:src/utils/format.ts",
+            Layer::Util,
+        ),
+        (
+            "src/types/order.ts",
+            "export interface Order { id: string; }\n",
+            "module:src/types/order.ts",
+            Layer::Type,
+        ),
+        (
+            "src/schemas/order.schema.ts",
+            "export const orderSchema = {};\n",
+            "module:src/schemas/order.schema.ts",
+            Layer::Schema,
+        ),
+        (
+            "src/contexts/ThemeContext.tsx",
+            "export const ThemeContext = () => null;\n",
+            "component:src/contexts/ThemeContext.tsx",
+            Layer::Context,
+        ),
+        (
+            "src/layouts/AppLayout.tsx",
+            "export const AppLayout = () => null;\n",
+            "component:src/layouts/AppLayout.tsx",
+            Layer::Layout,
+        ),
+        (
+            "src/middleware.ts",
+            "export function middleware() {}\n",
+            "module:src/middleware.ts",
+            Layer::Middleware,
+        ),
+        (
+            "src/vite.config.ts",
+            "export default {};\n",
+            "module:src/vite.config.ts",
+            Layer::Config,
+        ),
+        (
+            "src/utils/format.test.ts",
+            "export const testCase = true;\n",
+            "module:src/utils/format.test.ts",
+            Layer::Test,
+        ),
+    ];
+
+    for (path, body, _, _) in &fixtures {
+        project.write(path, body);
+    }
+
+    let output = run_pipeline(&project.path, &[&TypeScriptAdapter], &[]).expect("pipeline");
+    assert!(output.diagnostics.is_empty(), "{:?}", output.diagnostics);
+
+    for (path, _, node_id, expected_layer) in &fixtures {
+        let node = output
+            .graph
+            .node(node_id)
+            .unwrap_or_else(|| panic!("missing node {node_id} for {path}"));
+        assert_eq!(
+            &node.layer, expected_layer,
+            "unexpected layer for {node_id} ({path})"
+        );
+    }
+}
