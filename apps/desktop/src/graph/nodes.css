@@ -196,8 +196,21 @@
 .arch-cluster-header {
   display: flex;
   flex-direction: column;
+  align-items: stretch;
   gap: 4px;
   min-width: 0;
+}
+
+.arch-cluster--expanded .arch-cluster-header {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 3px;
+  height: auto;
+  min-height: 58px;
+  padding: 8px 12px;
+  box-sizing: border-box;
 }
 
 .arch-cluster--collapsed .arch-cluster-header {
