@@ -18,10 +18,10 @@ describe('EdgeFilterBar', () => {
     expect(html).toBe('');
   });
 
-  it('renders edge-kind chips, inferred toggle, and hides Reset when no filter is active', () => {
+  it('renders human-readable edge-kind labels with accessible tooltips and hides Reset when no filter is active', () => {
     const html = renderToStaticMarkup(
       <EdgeFilterBar
-        kinds={['calls', 'imports', 'writes']}
+        kinds={['route_action', 'calls', 'imports', 'writes']}
         hiddenKinds={new Set()}
         showInferred={true}
         onToggleKind={vi.fn()}
@@ -32,10 +32,16 @@ describe('EdgeFilterBar', () => {
 
     expect(html).toContain('role="toolbar"');
     expect(html).toContain('aria-label="Edge filters"');
-    expect(html).toContain('calls');
-    expect(html).toContain('imports');
-    expect(html).toContain('writes');
+    expect(html).toContain('Route Action');
+    expect(html).not.toContain('>route_action<');
+    expect(html).toContain('Calls');
+    expect(html).toContain('Imports');
+    expect(html).toContain('Writes');
     expect(html).toContain('Inferred');
+    expect(html).toContain('role="tooltip"');
+    expect(html).toContain('aria-describedby=');
+    expect(html).toMatch(/heuristic or indirect/i);
+    expect(html).toContain('HTTP route mapping');
     expect(html).not.toContain('arch-edge-filter-reset');
   });
 
@@ -53,8 +59,8 @@ describe('EdgeFilterBar', () => {
 
     expect(html).toContain('aria-pressed="true"');
     expect(html).toContain('aria-pressed="false"');
-    expect(html).toContain('Show imports edges');
-    expect(html).toContain('Show inferred edges');
+    expect(html).toContain('aria-label="Show Imports edges"');
+    expect(html).toContain('aria-label="Show inferred edges"');
     expect(html).toContain('arch-edge-filter-reset');
     expect(html).toContain('Reset');
   });
