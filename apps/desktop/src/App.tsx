@@ -31,6 +31,7 @@ import {
   type MenuAction,
   type NodeDetails,
   type ProjectSummary,
+  type PrReviewResult,
   type ScanDiagnostic,
   type SearchNodeResult,
   type StructuralDiffResponse,
@@ -62,6 +63,7 @@ import {
 } from './components/Icons';
 import { LargeGraphPrompt } from './components/LargeGraphPrompt';
 import { NavigationBar } from './components/NavigationBar';
+import { PrReviewPanel } from './components/PrReviewPanel';
 import { RemovedFilesBar } from './components/RemovedFilesBar';
 import { SearchModal } from './components/SearchModal';
 import { SettingsModal } from './components/SettingsModal';
@@ -267,6 +269,8 @@ export function App() {
   const [structuralDiff, setStructuralDiff] = useState<StructuralDiffResponse | null>(null);
   const [structuralDiffLoading, setStructuralDiffLoading] = useState(false);
   const [structuralDiffError, setStructuralDiffError] = useState<string | null>(null);
+  const [activePrReview, setActivePrReview] = useState<PrReviewResult | null>(null);
+  const [showPrReview, setShowPrReview] = useState(false);
 
   const [impactHighlight, setImpactHighlight] = useState<ImpactHighlightMap | null>(null);
   const [impactDepth, setImpactDepth] = useState(3);
@@ -360,6 +364,12 @@ export function App() {
   const diffEnabledRef = useRef(false);
   const baseRefRef = useRef('main');
   const diffModeRef = useRef<DiffMode>('merge_base');
+  const activePrReviewRef = useRef<PrReviewResult | null>(null);
+  const savedLocalDiffRef = useRef<{
+    diffEnabled: boolean;
+    diffOverlay: GitDiffOverlay | null;
+    structuralDiff: StructuralDiffResponse | null;
+  } | null>(null);
   const impactHighlightRef = useRef<ImpactHighlightMap | null>(null);
   const impactDepthRef = useRef(3);
   const focusedDomainRef = useRef<string | null>(null);
@@ -396,6 +406,10 @@ export function App() {
   useEffect(() => {
     diffModeRef.current = diffMode;
   }, [diffMode]);
+
+  useEffect(() => {
+    activePrReviewRef.current = activePrReview;
+  }, [activePrReview]);
 
   useEffect(() => {
     impactHighlightRef.current = impactHighlight;
@@ -1135,6 +1149,10 @@ export function App() {
     setStructuralDiff(null);
     setStructuralDiffLoading(false);
     setStructuralDiffError(null);
+    activePrReviewRef.current = null;
+    savedLocalDiffRef.current = null;
+    setActivePrReview(null);
+    setShowPrReview(false);
     handleClearImpact();
     focusedDomainRef.current = null;
     setFocusedDomain(null);
@@ -1370,6 +1388,63 @@ export function App() {
     },
     [fetchDiffOverlay, projectSummary],
   );
+
+  const handleLoadPrReview = useCallback(
+    (result: PrReviewResult) => {
+      if (!activePrReviewRef.current) {
+        savedLocalDiffRef.current = {
+          diffEnabled: diffEnabledRef.current,
+          diffOverlay,
+          structuralDiff,
+        };
+      }
+      diffRequestIdRef.current += 1;
+      activePrReviewRef.current = result;
+      setActivePrReview(result);
+      setShowPrReview(true);
+      diffEnabledRef.current = true;
+      setDiffEnabled(true);
+      setDiffOverlay({
+        ...result.overlay,
+        cluster_counts: result.cluster_counts,
+      });
+      setDiffLoading(false);
+      setStructuralDiff({
+        base_ref: result.pr.base_ref,
+        diff_mode: 'merge_base',
+        merge_base: result.merge_base,
+        diff: result.diff,
+        alerts: result.alerts,
+        alert_counts: result.alert_counts,
+        base_diagnostics: result.base_diagnostics,
+      });
+      setStructuralDiffLoading(false);
+      setStructuralDiffError(null);
+    },
+    [diffOverlay, structuralDiff],
+  );
+
+  const handleExitPrReview = useCallback(() => {
+    const saved = savedLocalDiffRef.current;
+    savedLocalDiffRef.current = null;
+    activePrReviewRef.current = null;
+    setActivePrReview(null);
+    diffRequestIdRef.current += 1;
+    if (saved) {
+      diffEnabledRef.current = saved.diffEnabled;
+      setDiffEnabled(saved.diffEnabled);
+      setDiffOverlay(saved.diffOverlay);
+      setStructuralDiff(saved.structuralDiff);
+    } else {
+      diffEnabledRef.current = false;
+      setDiffEnabled(false);
+      setDiffOverlay(null);
+      setStructuralDiff(null);
+    }
+    setDiffLoading(false);
+    setStructuralDiffLoading(false);
+    setStructuralDiffError(null);
+  }, []);
 
   const handleSelectEntity = useCallback(
     (nodeId: string | null, options?: { additive?: boolean }) => {
@@ -2479,6 +2554,24 @@ export function App() {
           >
             <IconGitDiff />
           </button>
+          <button
+            type="button"
+            className={showPrReview || activePrReview ? 'arch-btn arch-btn--active' : 'arch-btn'}
+            aria-label="PR Review"
+            aria-pressed={showPrReview || activePrReview !== null}
+            onClick={() => {
+              const nextOpen = !(showPrReview && sidebarOpen && activeSidebarView === 'diff');
+              setShowPrReview(nextOpen);
+              if (nextOpen) {
+                setActiveSidebarView('diff');
+                setSidebarOpen(true);
+              }
+            }}
+            disabled={!hasProject}
+            title="Review an open GitHub pull request"
+          >
+            {activePrReview ? `PR #${activePrReview.pr.number}` : 'PR Review'}
+          </button>
           {diffEnabled && diffOverlay && (
             <span
               className="arch-diff-summary"
@@ -2774,6 +2867,45 @@ export function App() {
               {activeSidebarView === 'diff' && (
                 <>
                   <div className="arch-sidebar-section">
+                    <h3 className="arch-sidebar-section-title">Mode</h3>
+                    <div className="arch-segmented" role="group" aria-label="Diff panel mode">
+                      <button
+                        type="button"
+                        className={
+                          !showPrReview
+                            ? 'arch-segmented-btn arch-segmented-btn--active'
+                            : 'arch-segmented-btn'
+                        }
+                        aria-pressed={!showPrReview}
+                        onClick={() => setShowPrReview(false)}
+                      >
+                        Local Diff
+                      </button>
+                      <button
+                        type="button"
+                        className={
+                          showPrReview
+                            ? 'arch-segmented-btn arch-segmented-btn--active'
+                            : 'arch-segmented-btn'
+                        }
+                        aria-pressed={showPrReview}
+                        onClick={() => setShowPrReview(true)}
+                      >
+                        PR Review
+                      </button>
+                    </div>
+                  </div>
+                  {showPrReview ? (
+                    <PrReviewPanel
+                      projectLoaded={hasProject}
+                      activePrReview={activePrReview}
+                      onLoadPrReview={handleLoadPrReview}
+                      onExitPrReview={handleExitPrReview}
+                      onSelectNode={handleFocusWatchNode}
+                    />
+                  ) : (
+                    <>
+                  <div className="arch-sidebar-section">
                     <h3 className="arch-sidebar-section-title">Overlay</h3>
                     <button
                       type="button"
@@ -2890,6 +3022,8 @@ export function App() {
                           </button>
                         </div>
                       </div>
+                    </>
+                  )}
                     </>
                   )}
                 </>

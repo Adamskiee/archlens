@@ -381,6 +381,31 @@ export interface WorktreeInfo {
   is_detached: boolean;
 }
 
+export interface PullRequestSummary {
+  number: number;
+  title: string;
+  author: string;
+  state: string;
+  base_ref: string;
+  head_ref: string;
+  base_sha: string;
+  head_sha: string;
+  url: string;
+  is_draft: boolean;
+}
+
+export interface PrReviewResult {
+  pr: PullRequestSummary;
+  merge_base: string;
+  overlay: GitDiffOverlay;
+  cluster_counts: Record<string, DiffBadgeCounts>;
+  diff: GraphDiff;
+  alerts: StructuralAlert[];
+  alert_counts: StructuralAlertCounts;
+  base_diagnostics: ScanDiagnostic[];
+  head_diagnostics: ScanDiagnostic[];
+}
+
 export interface NodeDetails {
   node: {
     id: string;
@@ -615,5 +640,34 @@ export function switchWorktree(path: string, noScan?: boolean): Promise<ProjectS
   return invoke<ProjectSummary>('switch_worktree', {
     path,
     noScan,
+  });
+}
+
+/** Lists open GitHub pull requests for the approved active workspace via the `gh` CLI. */
+export function listGitHubPrs(limit?: number): Promise<PullRequestSummary[]> {
+  return invoke<PullRequestSummary[]>('list_github_prs', {
+    limit,
+  });
+}
+
+/** Fetches, scans, and caches the architecture diff review for a GitHub pull request. */
+export function loadGitHubPrReview(prNumber: number): Promise<PrReviewResult> {
+  return invoke<PrReviewResult>('load_github_pr_review', {
+    prNumber,
+  });
+}
+
+/** Renders the cached pull request architecture review as Markdown. */
+export function getPrReviewMarkdown(prNumber: number): Promise<string> {
+  return invoke<string>('get_pr_review_markdown', {
+    prNumber,
+  });
+}
+
+/** Posts a Markdown comment body to a GitHub pull request via the `gh` CLI. */
+export function postGitHubPrComment(prNumber: number, body: string): Promise<string> {
+  return invoke<string>('post_github_pr_comment', {
+    prNumber,
+    body,
   });
 }
