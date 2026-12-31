@@ -60,6 +60,7 @@ import {
   IconSettings,
   IconSidebar,
 } from './components/Icons';
+import { LargeGraphPrompt } from './components/LargeGraphPrompt';
 import { NavigationBar } from './components/NavigationBar';
 import { RemovedFilesBar } from './components/RemovedFilesBar';
 import { SearchModal } from './components/SearchModal';
@@ -87,6 +88,11 @@ import {
   type FocusCanvasState,
 } from './graph/focus';
 import { buildImpactHighlight, type ImpactHighlightMap } from './graph/impact';
+import {
+  computeNextRevealBatch,
+  PROGRESSIVE_REVEAL_BATCH_SIZE,
+  shouldWarnOnExpandAll,
+} from './graph/largeGraph';
 import {
   applyVisualDecorations,
   layoutClusteredGraph,
@@ -158,8 +164,6 @@ import {
   recordPulsingNodes,
   recordWatchActivity,
 } from './utils/watchActivity';
-
-const MAX_EXPAND_ALL_NODES = 250;
 
 function formatError(err: unknown): string {
   if (err instanceof Error) {
@@ -321,6 +325,7 @@ export function App() {
   const [diagnostics, setDiagnostics] = useState<ScanDiagnostic[]>([]);
   const [diagnosticsLoading, setDiagnosticsLoading] = useState(false);
   const [diagnosticsError, setDiagnosticsError] = useState<string | null>(null);
+  const [largeGraphPromptOpen, setLargeGraphPromptOpen] = useState(false);
 
   const [recentProjects, setRecentProjects] = useState<string[]>(() => loadRecentProjects());
   const [recentMenuOpen, setRecentMenuOpen] = useState(false);
@@ -1286,17 +1291,41 @@ export function App() {
     if (!graphView) {
       return;
     }
-    if (graphView.total_node_count > MAX_EXPAND_ALL_NODES) {
-      setError(
-        `This repository has ${graphView.total_node_count} nodes (above the ${MAX_EXPAND_ALL_NODES}-node Expand All safety limit). Expand individual clusters instead.`,
-      );
+    if (shouldWarnOnExpandAll(graphView.total_node_count)) {
+      setLargeGraphPromptOpen(true);
       return;
     }
+    setLargeGraphPromptOpen(false);
+    const allClusterIds = graphView.clusters.map((cluster) => cluster.id);
+    void loadGraphForClusters(allClusterIds);
+  }, [graphView, loadGraphForClusters]);
+
+  const handleRevealNextBatch = useCallback(() => {
+    if (!graphView) {
+      return;
+    }
+    const nextExpanded = computeNextRevealBatch(
+      graphView.clusters,
+      new Set(expandedClustersRef.current),
+      PROGRESSIVE_REVEAL_BATCH_SIZE,
+    );
+    if (nextExpanded.length >= graphView.clusters.length) {
+      setLargeGraphPromptOpen(false);
+    }
+    void loadGraphForClusters(nextExpanded);
+  }, [graphView, loadGraphForClusters]);
+
+  const handleExpandAllAnyway = useCallback(() => {
+    if (!graphView) {
+      return;
+    }
+    setLargeGraphPromptOpen(false);
     const allClusterIds = graphView.clusters.map((cluster) => cluster.id);
     void loadGraphForClusters(allClusterIds);
   }, [graphView, loadGraphForClusters]);
 
   const handleCollapseAll = useCallback(() => {
+    setLargeGraphPromptOpen(false);
     void loadGraphForClusters([]);
   }, [loadGraphForClusters]);
 
@@ -2918,6 +2947,22 @@ export function App() {
                 Dismiss
               </button>
             </div>
+          )}
+
+          {graphView && (
+            <LargeGraphPrompt
+              open={largeGraphPromptOpen}
+              totalNodeCount={graphView.total_node_count}
+              revealedNodeCount={graphView.nodes.length}
+              remainingClusterCount={graphView.clusters.filter(
+                (cluster) => !expandedClusters.includes(cluster.id),
+              ).length}
+              batchSize={PROGRESSIVE_REVEAL_BATCH_SIZE}
+              busy={loading}
+              onRevealBatch={handleRevealNextBatch}
+              onExpandAll={handleExpandAllAnyway}
+              onDismiss={() => setLargeGraphPromptOpen(false)}
+            />
           )}
 
           {diffEnabled && (
