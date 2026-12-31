@@ -188,8 +188,10 @@ describe('NavigationBar', () => {
       />,
     );
 
-    expect(htmlPinned).toContain('aria-label="Pin current view to breadcrumbs"');
+    expect(htmlPinned).toContain('aria-label="Unpin current view from breadcrumbs"');
+    expect(htmlPinned).toContain('title="Unpin from trail (Alt+P)"');
     expect(htmlPinned).toContain('aria-pressed="true"');
+    expect(htmlPinned).toContain('>Unpin<');
     expect(htmlPinned).toContain('aria-label="Clear breadcrumbs"');
     expect(htmlPinned).toContain('title="Clear breadcrumbs (Alt+Shift+C)"');
   });

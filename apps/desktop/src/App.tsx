@@ -94,6 +94,7 @@ import {
   goBack,
   goForward,
   pinBreadcrumb,
+  removeBreadcrumb,
   pushHistory,
   serializeFocusState,
   toPinnedBreadcrumbItems,
@@ -888,7 +889,9 @@ export function App() {
       graphViewRef.current,
     );
     setPinnedBreadcrumbs((prev) => {
-      const next = pinBreadcrumb(prev, entry);
+      const next = prev.some((item) => item.key === entry.key)
+        ? removeBreadcrumb(prev, entry.key)
+        : pinBreadcrumb(prev, entry);
       pinnedBreadcrumbsRef.current = next;
       return next;
     });

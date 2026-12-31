@@ -177,13 +177,17 @@ export function NavigationBar({
               ? 'arch-breadcrumb-action arch-breadcrumb-action--active'
               : 'arch-breadcrumb-action'
           }
-          aria-label="Pin current view to breadcrumbs"
+          aria-label={
+            isCurrentPinned
+              ? 'Unpin current view from breadcrumbs'
+              : 'Pin current view to breadcrumbs'
+          }
           aria-pressed={isCurrentPinned}
-          title="Pin to trail (Alt+P)"
+          title={isCurrentPinned ? 'Unpin from trail (Alt+P)' : 'Pin to trail (Alt+P)'}
           onClick={onPinBreadcrumb}
           disabled={!canPinBreadcrumb || !onPinBreadcrumb}
         >
-          {isCurrentPinned ? 'Pinned' : 'Pin'}
+          {isCurrentPinned ? 'Unpin' : 'Pin'}
         </button>
         {breadcrumbs.length > 0 && (
           <button
