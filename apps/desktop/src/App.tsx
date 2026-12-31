@@ -38,8 +38,28 @@ import {
   type WatchUpdatePayload,
   type WorktreeInfo,
 } from './api/tauri';
+import { ActivityBar, type BottomPanelTab, type SidebarView } from './components/ActivityBar';
+import { CommandPalette, type CommandPaletteItem } from './components/CommandPalette';
 import { DiagnosticsDrawer } from './components/DiagnosticsDrawer';
 import { EdgeFilterBar } from './components/EdgeFilterBar';
+import {
+  IconActivity,
+  IconClose,
+  IconCollapseAll,
+  IconCommand,
+  IconCopy,
+  IconExpandAll,
+  IconFitView,
+  IconFolderOpen,
+  IconGitDiff,
+  IconPanel,
+  IconPath,
+  IconPin,
+  IconRefresh,
+  IconSearch,
+  IconSettings,
+  IconSidebar,
+} from './components/Icons';
 import { NavigationBar } from './components/NavigationBar';
 import { RemovedFilesBar } from './components/RemovedFilesBar';
 import { SearchModal } from './components/SearchModal';
@@ -47,6 +67,7 @@ import { SettingsModal } from './components/SettingsModal';
 import { StructuralDiffAlerts } from './components/StructuralDiffAlerts';
 import { WatchActivityStrip } from './components/WatchActivityStrip';
 import { WorktreeSwitcher } from './components/WorktreeSwitcher';
+import './components/shell.css';
 import { Canvas, type FocusTarget, type ViewportAction, type ViewportActionType } from './graph/Canvas';
 import { collectEdgeKinds, type EdgeFilterState } from './graph/filters';
 import {
@@ -101,7 +122,7 @@ import {
   type NavigationHistoryState,
   type SerializableFocusSnapshot,
 } from './utils/navigationHistory';
-import { formatModShortcut } from './utils/platform';
+import { formatShortcut, matchesShortcut, SHORTCUTS } from './utils/shortcuts';
 import {
   deleteView,
   loadSavedViews,
@@ -281,6 +302,11 @@ export function App() {
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [activeSidebarView, setActiveSidebarView] = useState<SidebarView>('explorer');
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [activePanelTab, setActivePanelTab] = useState<BottomPanelTab>('diagnostics');
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
   const [diagnostics, setDiagnostics] = useState<ScanDiagnostic[]>([]);
   const [diagnosticsLoading, setDiagnosticsLoading] = useState(false);
@@ -330,6 +356,7 @@ export function App() {
   const graphViewRef = useRef<ClusteredGraphView | null>(null);
   const searchOpenRef = useRef(false);
   const settingsOpenRef = useRef(false);
+  const commandPaletteOpenRef = useRef(false);
   const diagnosticsOpenRef = useRef(false);
   const hasProjectRef = useRef(false);
   const searchTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -463,6 +490,10 @@ export function App() {
   useEffect(() => {
     settingsOpenRef.current = settingsOpen;
   }, [settingsOpen]);
+
+  useEffect(() => {
+    commandPaletteOpenRef.current = commandPaletteOpen;
+  }, [commandPaletteOpen]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = themePalette;
@@ -1388,16 +1419,7 @@ export function App() {
     }
   }, [contextTargetIds]);
 
-  const handleOpenDiagnostics = useCallback(async () => {
-    if (!projectSummary) {
-      return;
-    }
-    if (diagnosticsOpenRef.current) {
-      setDiagnosticsOpen(false);
-      return;
-    }
-    setInspectorHidden(true);
-    setDiagnosticsOpen(true);
+  const fetchDiagnosticsList = useCallback(async () => {
     const requestId = ++diagnosticsRequestIdRef.current;
     setDiagnosticsLoading(true);
     setDiagnosticsError(null);
@@ -1416,15 +1438,121 @@ export function App() {
         setDiagnosticsLoading(false);
       }
     }
-  }, [projectSummary]);
+  }, []);
+
+  const handleOpenDiagnostics = useCallback(async () => {
+    if (!projectSummary) {
+      return;
+    }
+    if (panelOpen && activePanelTab === 'diagnostics' && diagnosticsOpenRef.current) {
+      setDiagnosticsOpen(false);
+      setPanelOpen(false);
+      return;
+    }
+    setActivePanelTab('diagnostics');
+    setPanelOpen(true);
+    setDiagnosticsOpen(true);
+    await fetchDiagnosticsList();
+  }, [activePanelTab, fetchDiagnosticsList, panelOpen, projectSummary]);
+
+  const handleSelectSidebarView = useCallback((view: SidebarView) => {
+    setActiveSidebarView((prevView) => {
+      if (prevView === view) {
+        setSidebarOpen((prevOpen) => !prevOpen);
+        return prevView;
+      }
+      setSidebarOpen(true);
+      return view;
+    });
+  }, []);
+
+  const handleTogglePanelTab = useCallback(
+    (tab: BottomPanelTab) => {
+      if (panelOpen && activePanelTab === tab) {
+        setPanelOpen(false);
+        if (tab === 'diagnostics') {
+          setDiagnosticsOpen(false);
+        }
+        return;
+      }
+      setActivePanelTab(tab);
+      setPanelOpen(true);
+      if (tab === 'diagnostics') {
+        setDiagnosticsOpen(true);
+        if (projectSummary) {
+          void fetchDiagnosticsList();
+        }
+      }
+    },
+    [activePanelTab, fetchDiagnosticsList, panelOpen, projectSummary],
+  );
 
   // Global cross-platform keyboard shortcuts.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      const mod = event.metaKey || event.ctrlKey;
       const key = event.key.toLowerCase();
+      const mod = event.metaKey || event.ctrlKey;
 
-      if (mod && key === 'k') {
+      if (matchesShortcut(event, SHORTCUTS.commandPalette)) {
+        event.preventDefault();
+        setCommandPaletteOpen((prev) => !prev);
+        return;
+      }
+
+      if (matchesShortcut(event, SHORTCUTS.toggleSidebar)) {
+        event.preventDefault();
+        setSidebarOpen((prev) => !prev);
+        return;
+      }
+
+      if (matchesShortcut(event, SHORTCUTS.togglePanel)) {
+        event.preventDefault();
+        setPanelOpen((prev) => {
+          const next = !prev;
+          if (!next) {
+            setDiagnosticsOpen(false);
+          }
+          return next;
+        });
+        return;
+      }
+
+      if (matchesShortcut(event, SHORTCUTS.viewExplorer)) {
+        event.preventDefault();
+        setActiveSidebarView('explorer');
+        setSidebarOpen(true);
+        return;
+      }
+
+      if (matchesShortcut(event, SHORTCUTS.viewDiff)) {
+        event.preventDefault();
+        setActiveSidebarView('diff');
+        setSidebarOpen(true);
+        return;
+      }
+
+      if (matchesShortcut(event, SHORTCUTS.viewDiagnostics)) {
+        if (!hasProjectRef.current) {
+          return;
+        }
+        event.preventDefault();
+        setActivePanelTab('diagnostics');
+        setPanelOpen(true);
+        setDiagnosticsOpen(true);
+        void fetchDiagnosticsList();
+        return;
+      }
+
+      if (matchesShortcut(event, SHORTCUTS.findPath)) {
+        if (multiSelectedNodeIdsRef.current.size !== 2) {
+          return;
+        }
+        event.preventDefault();
+        void handleFindPathBetweenSelected();
+        return;
+      }
+
+      if (matchesShortcut(event, SHORTCUTS.search)) {
         if (!hasProjectRef.current) {
           return;
         }
@@ -1433,19 +1561,19 @@ export function App() {
         return;
       }
 
-      if (mod && event.key === ',') {
+      if (matchesShortcut(event, SHORTCUTS.settings)) {
         event.preventDefault();
         setSettingsOpen((prev) => !prev);
         return;
       }
 
-      if (mod && key === 'o') {
+      if (matchesShortcut(event, SHORTCUTS.openProject)) {
         event.preventDefault();
         void handleOpenFolder();
         return;
       }
 
-      if ((mod && key === 'r') || event.key === 'F5') {
+      if (matchesShortcut(event, SHORTCUTS.rescan) || event.key === 'F5') {
         if (!hasProjectRef.current) {
           return;
         }
@@ -1454,7 +1582,7 @@ export function App() {
         return;
       }
 
-      if (mod && key === 'f') {
+      if (matchesShortcut(event, SHORTCUTS.fitView)) {
         const input = filterInputRef.current;
         if (!input || input.disabled) {
           return;
@@ -1465,43 +1593,49 @@ export function App() {
         return;
       }
 
-      if (event.key === 'F9') {
+      if (matchesShortcut(event, SHORTCUTS.toggleDiff)) {
         event.preventDefault();
         setInspectorHidden((prev) => !prev);
         return;
       }
 
       if (
-        event.altKey &&
-        !mod &&
         !isEditableTarget(event.target) &&
         !searchOpenRef.current &&
         !settingsOpenRef.current &&
+        !commandPaletteOpenRef.current &&
         hasProjectRef.current
       ) {
-        if (event.key === 'ArrowLeft') {
+        if (matchesShortcut(event, SHORTCUTS.navBack)) {
           event.preventDefault();
           handleNavBack();
           return;
         }
-        if (event.key === 'ArrowRight') {
+        if (matchesShortcut(event, SHORTCUTS.navForward)) {
           event.preventDefault();
           handleNavForward();
           return;
         }
-        if (key === 'p' && !event.shiftKey) {
+        if (matchesShortcut(event, SHORTCUTS.togglePin)) {
           event.preventDefault();
           handlePinBreadcrumb();
           return;
         }
-        if (key === 'c' && event.shiftKey) {
+        if (event.altKey && !mod && key === 'c' && event.shiftKey) {
           event.preventDefault();
           handleClearBreadcrumbs();
           return;
         }
       }
 
-      if (!mod && !event.altKey && !isEditableTarget(event.target) && !searchOpenRef.current && !settingsOpenRef.current) {
+      if (
+        !mod &&
+        !event.altKey &&
+        !isEditableTarget(event.target) &&
+        !searchOpenRef.current &&
+        !settingsOpenRef.current &&
+        !commandPaletteOpenRef.current
+      ) {
         if (key === 'f' && hasProjectRef.current && (selectedNodeIdRef.current || focusCanvasStateRef.current.active)) {
           event.preventDefault();
           handleToggleIsolateFocus();
@@ -1546,6 +1680,11 @@ export function App() {
       }
 
       if (event.key === 'Escape') {
+        if (commandPaletteOpenRef.current) {
+          event.preventDefault();
+          setCommandPaletteOpen(false);
+          return;
+        }
         if (settingsOpenRef.current) {
           event.preventDefault();
           setSettingsOpen(false);
@@ -1559,6 +1698,7 @@ export function App() {
         if (diagnosticsOpenRef.current) {
           event.preventDefault();
           setDiagnosticsOpen(false);
+          setPanelOpen(false);
           return;
         }
         const active = document.activeElement;
@@ -1580,7 +1720,9 @@ export function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    fetchDiagnosticsList,
     handleClearBreadcrumbs,
+    handleFindPathBetweenSelected,
     handleNavBack,
     handleNavForward,
     handleOpenFolder,
@@ -1938,6 +2080,178 @@ export function App() {
     [currentNavKey, pinnedBreadcrumbs],
   );
 
+  const commandPaletteItems = useMemo<CommandPaletteItem[]>(
+    () => [
+      {
+        id: SHORTCUTS.openProject.id,
+        label: SHORTCUTS.openProject.label,
+        category: SHORTCUTS.openProject.category,
+        shortcut: formatShortcut(SHORTCUTS.openProject),
+        disabled: loading,
+        disabledReason: loading ? 'Scan in progress' : undefined,
+        onSelect: () => void handleOpenFolder(),
+      },
+      {
+        id: SHORTCUTS.rescan.id,
+        label: SHORTCUTS.rescan.label,
+        category: SHORTCUTS.rescan.category,
+        shortcut: formatShortcut(SHORTCUTS.rescan),
+        disabled: !hasProject || loading,
+        disabledReason: !hasProject ? 'Open a project first' : loading ? 'Scan in progress' : undefined,
+        onSelect: handleRefresh,
+      },
+      {
+        id: 'project.forceRescan',
+        label: 'Force Full Rescan',
+        category: 'Project',
+        disabled: !hasProject || loading,
+        disabledReason: !hasProject ? 'Open a project first' : loading ? 'Scan in progress' : undefined,
+        onSelect: handleForceRescan,
+      },
+      {
+        id: 'project.toggleWatch',
+        label: watchEnabled ? 'Stop Watching Files' : 'Watch Files for Changes',
+        category: 'Project',
+        disabled: !hasProject || watchBusy,
+        disabledReason: !hasProject ? 'Open a project first' : undefined,
+        onSelect: () => void handleToggleWatch(),
+      },
+      {
+        id: SHORTCUTS.search.id,
+        label: SHORTCUTS.search.label,
+        category: SHORTCUTS.search.category,
+        shortcut: formatShortcut(SHORTCUTS.search),
+        disabled: !hasProject,
+        disabledReason: !hasProject ? 'Open a project first' : undefined,
+        onSelect: () => setSearchOpen(true),
+      },
+      {
+        id: 'graph.expandAll',
+        label: 'Expand All Clusters',
+        category: 'Graph',
+        disabled: !hasClusters || loading,
+        disabledReason: !hasClusters ? 'No clusters loaded' : undefined,
+        onSelect: handleExpandAll,
+      },
+      {
+        id: 'graph.collapseAll',
+        label: 'Collapse All Clusters',
+        category: 'Graph',
+        disabled: !hasClusters || expandedClusters.length === 0 || loading,
+        disabledReason: expandedClusters.length === 0 ? 'All clusters collapsed' : undefined,
+        onSelect: handleCollapseAll,
+      },
+      {
+        id: 'graph.isolateFocus',
+        label: focusCanvasState.active ? 'Exit Focus Canvas' : 'Isolate Selected Node in Focus Canvas',
+        category: 'Graph',
+        shortcut: 'F',
+        disabled: !hasProject || (!selectedNodeId && !focusCanvasState.active),
+        disabledReason: !hasProject ? 'Open a project first' : 'Select a node first',
+        onSelect: handleToggleIsolateFocus,
+      },
+      {
+        id: 'graph.togglePinNode',
+        label: isSelectedPinned ? 'Unpin Selected Node' : 'Pin Selected Node',
+        category: 'Graph',
+        disabled: !hasProject || !selectedNodeId,
+        disabledReason: !hasProject ? 'Open a project first' : 'Select a node first',
+        onSelect: handleTogglePinSelected,
+      },
+      {
+        id: SHORTCUTS.findPath.id,
+        label: SHORTCUTS.findPath.label,
+        category: SHORTCUTS.findPath.category,
+        shortcut: formatShortcut(SHORTCUTS.findPath),
+        disabled: multiSelectedNodeIds.size !== 2 || flowLoading,
+        disabledReason: multiSelectedNodeIds.size !== 2 ? 'Select exactly 2 nodes' : 'Searching…',
+        onSelect: () => void handleFindPathBetweenSelected(),
+      },
+      {
+        id: SHORTCUTS.viewDiff.id,
+        label: diffEnabled ? 'Disable Git Diff Overlay' : 'Enable Git Diff Overlay',
+        category: SHORTCUTS.viewDiff.category,
+        shortcut: formatShortcut(SHORTCUTS.viewDiff),
+        disabled: !hasProject || loading || diffLoading,
+        disabledReason: !hasProject ? 'Open a project first' : undefined,
+        onSelect: handleToggleDiff,
+      },
+      {
+        id: SHORTCUTS.toggleSidebar.id,
+        label: SHORTCUTS.toggleSidebar.label,
+        category: SHORTCUTS.toggleSidebar.category,
+        shortcut: formatShortcut(SHORTCUTS.toggleSidebar),
+        onSelect: () => setSidebarOpen((prev) => !prev),
+      },
+      {
+        id: SHORTCUTS.togglePanel.id,
+        label: SHORTCUTS.togglePanel.label,
+        category: SHORTCUTS.togglePanel.category,
+        shortcut: formatShortcut(SHORTCUTS.togglePanel),
+        onSelect: () => setPanelOpen((prev) => !prev),
+      },
+      {
+        id: SHORTCUTS.viewExplorer.id,
+        label: SHORTCUTS.viewExplorer.label,
+        category: SHORTCUTS.viewExplorer.category,
+        shortcut: formatShortcut(SHORTCUTS.viewExplorer),
+        onSelect: () => {
+          setActiveSidebarView('explorer');
+          setSidebarOpen(true);
+        },
+      },
+      {
+        id: SHORTCUTS.viewDiagnostics.id,
+        label: SHORTCUTS.viewDiagnostics.label,
+        category: SHORTCUTS.viewDiagnostics.category,
+        shortcut: formatShortcut(SHORTCUTS.viewDiagnostics),
+        disabled: !hasProject,
+        disabledReason: !hasProject ? 'Open a project first' : undefined,
+        onSelect: () => void handleTogglePanelTab('diagnostics'),
+      },
+      {
+        id: SHORTCUTS.toggleDiff.id,
+        label: SHORTCUTS.toggleDiff.label,
+        category: SHORTCUTS.toggleDiff.category,
+        shortcut: formatShortcut(SHORTCUTS.toggleDiff),
+        onSelect: () => setInspectorHidden((prev) => !prev),
+      },
+      {
+        id: SHORTCUTS.settings.id,
+        label: SHORTCUTS.settings.label,
+        category: SHORTCUTS.settings.category,
+        shortcut: formatShortcut(SHORTCUTS.settings),
+        onSelect: () => setSettingsOpen(true),
+      },
+    ],
+    [
+      diffEnabled,
+      diffLoading,
+      expandedClusters.length,
+      flowLoading,
+      focusCanvasState.active,
+      handleCollapseAll,
+      handleExpandAll,
+      handleFindPathBetweenSelected,
+      handleForceRescan,
+      handleOpenFolder,
+      handleRefresh,
+      handleToggleDiff,
+      handleToggleIsolateFocus,
+      handleTogglePanelTab,
+      handleTogglePinSelected,
+      handleToggleWatch,
+      hasClusters,
+      hasProject,
+      isSelectedPinned,
+      loading,
+      multiSelectedNodeIds.size,
+      selectedNodeId,
+      watchBusy,
+      watchEnabled,
+    ],
+  );
+
   return (
     <div className="arch-app">
       <header className="arch-toolbar">
@@ -1947,12 +2261,13 @@ export function App() {
         <div className="arch-toolbar-group">
           <button
             type="button"
-            className="arch-btn arch-btn--primary"
+            className="arch-icon-btn arch-icon-btn--primary"
+            aria-label="Open Folder"
             onClick={() => void handleOpenFolder()}
             disabled={loading}
-            title={`Open a local repository folder (${formatModShortcut('O')})`}
+            title={`Open Folder (${formatShortcut(SHORTCUTS.openProject)})`}
           >
-            Open Folder
+            <IconFolderOpen />
           </button>
           {recentProjects.length > 0 && (
             <div className="arch-recent-anchor" ref={recentAnchorRef}>
@@ -2000,150 +2315,36 @@ export function App() {
           />
           <button
             type="button"
-            className="arch-btn"
+            className="arch-icon-btn"
+            aria-label="Refresh project graph"
             onClick={handleRefresh}
             disabled={!hasProject || loading}
-            title={`Refresh project graph using cache (${formatModShortcut('R')})`}
+            title={`Refresh project graph (${formatShortcut(SHORTCUTS.rescan)})`}
           >
-            Refresh
+            <IconRefresh />
           </button>
           <button
             type="button"
-            className="arch-btn"
-            onClick={handleForceRescan}
-            disabled={!hasProject || loading}
-            title="Bypass cache and run a full project rescan"
-          >
-            Force Rescan
-          </button>
-          <button
-            type="button"
-            className={watchEnabled ? 'arch-btn arch-btn--active' : 'arch-btn'}
+            className={watchEnabled ? 'arch-icon-btn arch-icon-btn--active' : 'arch-icon-btn'}
+            aria-label={watchEnabled ? 'Stop watching files' : 'Watch files'}
             aria-pressed={watchEnabled}
             onClick={() => void handleToggleWatch()}
             disabled={!hasProject || watchBusy}
-            title="Watch source files and incrementally rescan on edits"
+            title={watchEnabled ? 'Watching source files for edits' : 'Watch source files and incrementally rescan'}
           >
-            {watchEnabled ? 'Watching' : 'Watch'}
+            <IconActivity />
           </button>
-        </div>
-
-        <div className="arch-toolbar-group">
           <button
             type="button"
-            className={diffEnabled ? 'arch-btn arch-btn--active' : 'arch-btn'}
+            className={diffEnabled ? 'arch-icon-btn arch-icon-btn--active' : 'arch-icon-btn'}
+            aria-label="Toggle Git diff overlay"
             aria-pressed={diffEnabled}
             onClick={handleToggleDiff}
             disabled={!hasProject || loading || diffLoading}
-            title="Toggle Git diff overlay highlighting added, modified, and impacted nodes"
+            title={`Toggle Git diff overlay (${formatShortcut(SHORTCUTS.viewDiff)})`}
           >
-            Diff Overlay
+            <IconGitDiff />
           </button>
-          {diffEnabled && (
-            <>
-              <div className="arch-segmented" role="group" aria-label="Git diff comparison mode">
-                <button
-                  type="button"
-                  className={
-                    diffMode === 'merge_base'
-                      ? 'arch-segmented-btn arch-segmented-btn--active'
-                      : 'arch-segmented-btn'
-                  }
-                  aria-pressed={diffMode === 'merge_base'}
-                  onClick={() => handleDiffModeChange('merge_base')}
-                  disabled={!hasProject || diffLoading}
-                  title="Compare committed branch changes and working tree against merge-base with base ref"
-                >
-                  Branch vs base
-                </button>
-                <button
-                  type="button"
-                  className={
-                    diffMode === 'uncommitted'
-                      ? 'arch-segmented-btn arch-segmented-btn--active'
-                      : 'arch-segmented-btn'
-                  }
-                  aria-pressed={diffMode === 'uncommitted'}
-                  onClick={() => handleDiffModeChange('uncommitted')}
-                  disabled={!hasProject || diffLoading}
-                  title="Compare only staged, unstaged, and untracked changes against HEAD"
-                >
-                  Uncommitted only
-                </button>
-              </div>
-              {diffMode === 'merge_base' && (
-                <>
-                  <input
-                    type="text"
-                    className="arch-ref-input"
-                    aria-label="Base Git ref for diff overlay"
-                    placeholder="main"
-                    spellCheck={false}
-                    autoComplete="off"
-                    title="Git base branch, tag, or commit for Diff Overlay"
-                    value={baseRef}
-                    onChange={(event) => setBaseRef(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter') {
-                        handleApplyDiffRef();
-                      }
-                    }}
-                    disabled={!hasProject || diffLoading}
-                  />
-                  <button
-                    type="button"
-                    className="arch-btn"
-                    onClick={handleApplyDiffRef}
-                    disabled={!hasProject || diffLoading}
-                    title="Apply Git base ref to Diff Overlay"
-                  >
-                    Apply
-                  </button>
-                </>
-              )}
-              <div className="arch-segmented" role="group" aria-label="Diff isolation filter">
-                <button
-                  type="button"
-                  className={
-                    diffIsolationMode === 'all'
-                      ? 'arch-segmented-btn arch-segmented-btn--active'
-                      : 'arch-segmented-btn'
-                  }
-                  aria-pressed={diffIsolationMode === 'all'}
-                  onClick={() => setDiffIsolationMode('all')}
-                  title="Show all nodes with diff highlights"
-                >
-                  All
-                </button>
-                <button
-                  type="button"
-                  className={
-                    diffIsolationMode === 'changed_only'
-                      ? 'arch-segmented-btn arch-segmented-btn--active'
-                      : 'arch-segmented-btn'
-                  }
-                  aria-pressed={diffIsolationMode === 'changed_only'}
-                  onClick={() => setDiffIsolationMode('changed_only')}
-                  title="Show only added and modified nodes"
-                >
-                  Changed Only
-                </button>
-                <button
-                  type="button"
-                  className={
-                    diffIsolationMode === 'changed_and_impacted'
-                      ? 'arch-segmented-btn arch-segmented-btn--active'
-                      : 'arch-segmented-btn'
-                  }
-                  aria-pressed={diffIsolationMode === 'changed_and_impacted'}
-                  onClick={() => setDiffIsolationMode('changed_and_impacted')}
-                  title="Show changed nodes and their reverse-impacted blast radius"
-                >
-                  Changed + Blast Radius
-                </button>
-              </div>
-            </>
-          )}
           {diffEnabled && diffOverlay && (
             <span
               className="arch-diff-summary"
@@ -2175,49 +2376,53 @@ export function App() {
           <button
             ref={searchTriggerRef}
             type="button"
-            className="arch-btn arch-search-trigger"
+            className="arch-icon-btn"
+            aria-label="Search nodes"
             onClick={() => setSearchOpen(true)}
             disabled={!hasProject}
-            title={`Search all nodes including collapsed clusters (${formatModShortcut('K')})`}
+            title={`Search all nodes (${formatShortcut(SHORTCUTS.search)})`}
           >
-            <span>Search</span>
-            <kbd className="arch-kbd">{formatModShortcut('K')}</kbd>
+            <IconSearch />
           </button>
           <button
             type="button"
-            className="arch-btn"
+            className="arch-icon-btn"
+            aria-label="Expand all clusters"
             onClick={handleExpandAll}
             disabled={!hasClusters || loading}
             title="Expand all clusters (up to safety limit)"
           >
-            Expand All
+            <IconExpandAll />
           </button>
           <button
             type="button"
-            className="arch-btn"
+            className="arch-icon-btn"
+            aria-label="Collapse all clusters"
             onClick={handleCollapseAll}
             disabled={!hasClusters || expandedClusters.length === 0 || loading}
             title="Collapse all expanded clusters"
           >
-            Collapse All
+            <IconCollapseAll />
           </button>
           <button
             type="button"
             className={
               focusCanvasState.active && focusCanvasState.anchorNodeId === selectedNodeId
-                ? 'arch-btn arch-btn--active'
-                : 'arch-btn'
+                ? 'arch-icon-btn arch-icon-btn--active'
+                : 'arch-icon-btn'
             }
+            aria-label="Isolate selected node in Focus Canvas"
             aria-pressed={focusCanvasState.active && focusCanvasState.anchorNodeId === selectedNodeId}
             onClick={handleToggleIsolateFocus}
             disabled={!hasProject || (!selectedNodeId && !focusCanvasState.active)}
             title="Toggle Isolate Focus Canvas on the selected node (F)"
           >
-            Isolate
+            <IconFitView />
           </button>
           <button
             type="button"
-            className={isSelectedPinned ? 'arch-btn arch-btn--active' : 'arch-btn'}
+            className={isSelectedPinned ? 'arch-icon-btn arch-icon-btn--active' : 'arch-icon-btn'}
+            aria-label={isSelectedPinned ? 'Unpin selected node' : 'Pin selected node'}
             aria-pressed={isSelectedPinned}
             onClick={handleTogglePinSelected}
             disabled={!hasProject || !selectedNodeId}
@@ -2227,12 +2432,13 @@ export function App() {
                 : 'Pin the selected node so it stays visible in Focus Canvas'
             }
           >
-            {isSelectedPinned ? 'Unpin' : 'Pin'}
+            <IconPin />
           </button>
           {focusCanvasState.active && (
             <button
               type="button"
-              className="arch-btn"
+              className="arch-icon-btn"
+              aria-label="Prune selected node from Focus Canvas"
               onClick={handlePruneSelected}
               disabled={!canPruneSelected}
               title={
@@ -2245,33 +2451,35 @@ export function App() {
                       : 'Hide selected node from Focus Canvas (Del or X)'
               }
             >
-              Prune
+              <IconClose />
             </button>
           )}
           {multiSelectedNodeIds.size === 2 && (
             <button
               type="button"
-              className="arch-btn arch-btn--active"
+              className="arch-icon-btn arch-icon-btn--active"
+              aria-label="Find Path"
               onClick={() => void handleFindPathBetweenSelected()}
               disabled={flowLoading}
-              title="Find shortest and simple directed paths between the two selected nodes"
+              title={`Find Path (${formatShortcut(SHORTCUTS.findPath)})`}
             >
-              {flowLoading ? 'Finding…' : 'Find Path'}
+              <IconPath />
             </button>
           )}
           {!focusCanvasState.active && multiSelectedNodeIds.size > 1 && (
             <button
               type="button"
-              className="arch-btn arch-btn--active"
-              onClick={() => void handleCopyFocusedContext()}
-              disabled={contextExportFeedback.status === 'copying'}
-              title="Copy Markdown AI context packet for all selected nodes (Shift/Ctrl/Cmd+Click to multi-select)"
-            >
-              {formatContextCopyLabel(
+              className="arch-icon-btn arch-icon-btn--active"
+              aria-label={formatContextCopyLabel(
                 contextExportFeedback,
                 contextTargetIds.length,
                 'selection',
               )}
+              onClick={() => void handleCopyFocusedContext()}
+              disabled={contextExportFeedback.status === 'copying'}
+              title="Copy Markdown AI context packet for all selected nodes"
+            >
+              <IconCopy />
             </button>
           )}
           <input
@@ -2280,80 +2488,338 @@ export function App() {
             className="arch-filter-input"
             aria-label="Filter visible clusters and entities"
             placeholder="Filter visible nodes…"
-            title="Dim already-visible and expanded nodes (use Search to query collapsed clusters)"
+            title={`Filter visible nodes (${formatShortcut(SHORTCUTS.fitView)})`}
             spellCheck={false}
             autoComplete="off"
             value={filterQuery}
             onChange={(event) => setFilterQuery(event.target.value)}
             disabled={!hasClusters}
           />
+          <span className="arch-toolbar-sep" aria-hidden="true" />
+          <button
+            type="button"
+            className={sidebarOpen ? 'arch-icon-btn arch-icon-btn--active' : 'arch-icon-btn'}
+            aria-label="Toggle sidebar"
+            aria-pressed={sidebarOpen}
+            onClick={() => setSidebarOpen((prev) => !prev)}
+            title={`Toggle Sidebar (${formatShortcut(SHORTCUTS.toggleSidebar)})`}
+          >
+            <IconSidebar />
+          </button>
+          <button
+            type="button"
+            className={panelOpen ? 'arch-icon-btn arch-icon-btn--active' : 'arch-icon-btn'}
+            aria-label="Toggle bottom panel"
+            aria-pressed={panelOpen}
+            onClick={() => setPanelOpen((prev) => !prev)}
+            title={`Toggle Bottom Panel (${formatShortcut(SHORTCUTS.togglePanel)})`}
+          >
+            <IconPanel />
+          </button>
+          <button
+            type="button"
+            className="arch-icon-btn"
+            aria-label="Command Palette"
+            onClick={() => setCommandPaletteOpen(true)}
+            title={`Command Palette (${formatShortcut(SHORTCUTS.commandPalette)})`}
+          >
+            <IconCommand />
+          </button>
           <button
             ref={settingsTriggerRef}
             type="button"
-            className="arch-btn"
+            className="arch-icon-btn"
+            aria-label="Settings"
             onClick={() => setSettingsOpen(true)}
-            title={`Settings (${formatModShortcut(',')})`}
+            title={`Settings (${formatShortcut(SHORTCUTS.settings)})`}
           >
-            Settings
+            <IconSettings />
           </button>
         </div>
       </header>
 
-      <NavigationBar
-        breadcrumbs={breadcrumbs}
-        canBack={canNavBack}
-        canForward={canNavForward}
-        savedViews={savedViews}
-        hasProject={hasProject}
-        canPinBreadcrumb={hasProject}
-        isCurrentPinned={isCurrentPinned}
-        onBack={handleNavBack}
-        onForward={handleNavForward}
-        onJumpBreadcrumb={handleJumpBreadcrumb}
-        onPinBreadcrumb={handlePinBreadcrumb}
-        onClearBreadcrumbs={handleClearBreadcrumbs}
-        onSaveView={handleSaveView}
-        onOpenSavedView={handleOpenSavedView}
-        onRenameSavedView={handleRenameSavedView}
-        onDeleteSavedView={handleDeleteSavedView}
-      />
-
-      {error && (
-        <div className="arch-banner arch-banner--error" role="alert">
-          <span className="arch-banner-text">{error}</span>
-          <button
-            type="button"
-            className="arch-banner-close"
-            aria-label="Dismiss error"
-            onClick={() => setError(null)}
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
-
-      {diffEnabled && diffOverlay && (
-        <RemovedFilesBar
-          baseRef={diffOverlay.base_ref}
-          removedFiles={diffOverlay.removed_files}
+      <div className="arch-shell">
+        <ActivityBar
+          activeView={activeSidebarView}
+          sidebarOpen={sidebarOpen}
+          panelOpen={panelOpen}
+          activePanelTab={activePanelTab}
+          diagnosticCount={projectSummary?.diagnostic_count ?? 0}
+          hasProject={hasProject}
+          onSelectView={handleSelectSidebarView}
+          onTogglePanelTab={handleTogglePanelTab}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenCommandPalette={() => setCommandPaletteOpen(true)}
         />
-      )}
 
-      {diffEnabled && (
-        <StructuralDiffAlerts
-          data={structuralDiff}
-          loading={structuralDiffLoading}
-          error={structuralDiffError}
-          onFocusNode={handleFocusWatchNode}
-        />
-      )}
+        {sidebarOpen && (
+          <aside className="arch-sidebar" aria-label="Sidebar">
+            <div className="arch-sidebar-header">
+              <span>
+                {activeSidebarView === 'explorer'
+                  ? 'Explorer'
+                  : activeSidebarView === 'diff'
+                    ? 'Git Diff'
+                    : 'Saved Views'}
+              </span>
+              <button
+                type="button"
+                className="arch-icon-btn arch-icon-btn--subtle"
+                aria-label="Close sidebar"
+                title={`Close Sidebar (${formatShortcut(SHORTCUTS.toggleSidebar)})`}
+                onClick={() => setSidebarOpen(false)}
+              >
+                <IconClose size={14} />
+              </button>
+            </div>
+            <div className="arch-sidebar-body">
+              {activeSidebarView === 'explorer' && (
+                <>
+                  <div className="arch-sidebar-section">
+                    <h3 className="arch-sidebar-section-title">Project</h3>
+                    <div className="arch-sidebar-row">
+                      <button
+                        type="button"
+                        className="arch-btn"
+                        onClick={handleForceRescan}
+                        disabled={!hasProject || loading}
+                        title="Bypass cache and run a full project rescan"
+                      >
+                        Force Rescan
+                      </button>
+                      <button
+                        type="button"
+                        className="arch-btn"
+                        onClick={() => triggerViewportAction('fit')}
+                        disabled={!hasClusters}
+                      >
+                        Fit View
+                      </button>
+                    </div>
+                  </div>
+                  <div className="arch-sidebar-section">
+                    <h3 className="arch-sidebar-section-title">Clusters</h3>
+                    {graphView && graphView.clusters.length > 0 ? (
+                      <ul className="arch-sidebar-list">
+                        {graphView.clusters.map((cluster) => {
+                          const isExpanded = expandedClusters.includes(cluster.id);
+                          return (
+                            <li key={cluster.id}>
+                              <button
+                                type="button"
+                                className={
+                                  isExpanded
+                                    ? 'arch-sidebar-item-btn arch-sidebar-item-btn--active'
+                                    : 'arch-sidebar-item-btn'
+                                }
+                                onClick={() => handleToggleCluster(cluster.id)}
+                              >
+                                <span>{cluster.label}</span>
+                                <span>{cluster.node_count}</span>
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    ) : (
+                      <p className="arch-sidebar-empty">No clusters loaded.</p>
+                    )}
+                  </div>
+                </>
+              )}
 
-      <WatchActivityStrip
-        active={watchEnabled}
-        entries={watchActivities}
-        nowMs={watchNowMs}
-        onFocusNode={handleFocusWatchNode}
-      />
+              {activeSidebarView === 'diff' && (
+                <>
+                  <div className="arch-sidebar-section">
+                    <h3 className="arch-sidebar-section-title">Overlay</h3>
+                    <button
+                      type="button"
+                      className={diffEnabled ? 'arch-btn arch-btn--active' : 'arch-btn'}
+                      aria-pressed={diffEnabled}
+                      onClick={handleToggleDiff}
+                      disabled={!hasProject || loading || diffLoading}
+                    >
+                      {diffEnabled ? 'Diff Overlay Active' : 'Enable Diff Overlay'}
+                    </button>
+                  </div>
+                  {diffEnabled && (
+                    <>
+                      <div className="arch-sidebar-section">
+                        <h3 className="arch-sidebar-section-title">Comparison Mode</h3>
+                        <div className="arch-segmented" role="group" aria-label="Git diff comparison mode">
+                          <button
+                            type="button"
+                            className={
+                              diffMode === 'merge_base'
+                                ? 'arch-segmented-btn arch-segmented-btn--active'
+                                : 'arch-segmented-btn'
+                            }
+                            aria-pressed={diffMode === 'merge_base'}
+                            onClick={() => handleDiffModeChange('merge_base')}
+                            disabled={!hasProject || diffLoading}
+                          >
+                            Branch vs base
+                          </button>
+                          <button
+                            type="button"
+                            className={
+                              diffMode === 'uncommitted'
+                                ? 'arch-segmented-btn arch-segmented-btn--active'
+                                : 'arch-segmented-btn'
+                            }
+                            aria-pressed={diffMode === 'uncommitted'}
+                            onClick={() => handleDiffModeChange('uncommitted')}
+                            disabled={!hasProject || diffLoading}
+                          >
+                            Uncommitted only
+                          </button>
+                        </div>
+                      </div>
+                      {diffMode === 'merge_base' && (
+                        <div className="arch-sidebar-section">
+                          <h3 className="arch-sidebar-section-title">Base Ref</h3>
+                          <div className="arch-sidebar-row">
+                            <input
+                              type="text"
+                              className="arch-ref-input"
+                              aria-label="Base Git ref for diff overlay"
+                              placeholder="main"
+                              spellCheck={false}
+                              autoComplete="off"
+                              value={baseRef}
+                              onChange={(event) => setBaseRef(event.target.value)}
+                              onKeyDown={(event) => {
+                                if (event.key === 'Enter') {
+                                  handleApplyDiffRef();
+                                }
+                              }}
+                              disabled={!hasProject || diffLoading}
+                            />
+                            <button
+                              type="button"
+                              className="arch-btn"
+                              onClick={handleApplyDiffRef}
+                              disabled={!hasProject || diffLoading}
+                            >
+                              Apply
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                      <div className="arch-sidebar-section">
+                        <h3 className="arch-sidebar-section-title">Isolation</h3>
+                        <div className="arch-segmented" role="group" aria-label="Diff isolation filter">
+                          <button
+                            type="button"
+                            className={
+                              diffIsolationMode === 'all'
+                                ? 'arch-segmented-btn arch-segmented-btn--active'
+                                : 'arch-segmented-btn'
+                            }
+                            aria-pressed={diffIsolationMode === 'all'}
+                            onClick={() => setDiffIsolationMode('all')}
+                          >
+                            All
+                          </button>
+                          <button
+                            type="button"
+                            className={
+                              diffIsolationMode === 'changed_only'
+                                ? 'arch-segmented-btn arch-segmented-btn--active'
+                                : 'arch-segmented-btn'
+                            }
+                            aria-pressed={diffIsolationMode === 'changed_only'}
+                            onClick={() => setDiffIsolationMode('changed_only')}
+                          >
+                            Changed Only
+                          </button>
+                          <button
+                            type="button"
+                            className={
+                              diffIsolationMode === 'changed_and_impacted'
+                                ? 'arch-segmented-btn arch-segmented-btn--active'
+                                : 'arch-segmented-btn'
+                            }
+                            aria-pressed={diffIsolationMode === 'changed_and_impacted'}
+                            onClick={() => setDiffIsolationMode('changed_and_impacted')}
+                          >
+                            Changed + Blast Radius
+                          </button>
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </>
+              )}
+
+              {activeSidebarView === 'views' && (
+                <div className="arch-sidebar-section">
+                  <h3 className="arch-sidebar-section-title">Saved Views</h3>
+                  {savedViews.length > 0 ? (
+                    <ul className="arch-sidebar-list">
+                      {savedViews.map((view) => (
+                        <li key={view.id}>
+                          <button
+                            type="button"
+                            className="arch-sidebar-item-btn"
+                            onClick={() => handleOpenSavedView(view)}
+                          >
+                            <span>{view.name}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="arch-sidebar-empty">No saved views yet.</p>
+                  )}
+                </div>
+              )}
+            </div>
+          </aside>
+        )}
+
+        <div className="arch-main-column">
+          <NavigationBar
+            breadcrumbs={breadcrumbs}
+            canBack={canNavBack}
+            canForward={canNavForward}
+            savedViews={savedViews}
+            hasProject={hasProject}
+            canPinBreadcrumb={hasProject}
+            isCurrentPinned={isCurrentPinned}
+            onBack={handleNavBack}
+            onForward={handleNavForward}
+            onJumpBreadcrumb={handleJumpBreadcrumb}
+            onPinBreadcrumb={handlePinBreadcrumb}
+            onClearBreadcrumbs={handleClearBreadcrumbs}
+            onSaveView={handleSaveView}
+            onOpenSavedView={handleOpenSavedView}
+            onRenameSavedView={handleRenameSavedView}
+            onDeleteSavedView={handleDeleteSavedView}
+          />
+
+          {error && (
+            <div className="arch-banner arch-banner--error" role="alert">
+              <span className="arch-banner-text">{error}</span>
+              <button
+                type="button"
+                className="arch-banner-close"
+                aria-label="Dismiss error"
+                onClick={() => setError(null)}
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
+          {diffEnabled && (
+            <StructuralDiffAlerts
+              data={structuralDiff}
+              loading={structuralDiffLoading}
+              error={structuralDiffError}
+              onFocusNode={handleFocusWatchNode}
+            />
+          )}
 
       {flowBanner && (
         <div
@@ -2639,15 +3105,115 @@ export function App() {
             onCopyContext={handleCopyContext}
           />
         )}
-
-        <DiagnosticsDrawer
-          open={diagnosticsOpen}
-          diagnostics={diagnostics}
-          loading={diagnosticsLoading}
-          error={diagnosticsError}
-          onClose={() => setDiagnosticsOpen(false)}
-        />
       </main>
+
+          {panelOpen && (
+            <section className="arch-bottom-panel" aria-label="Bottom panel">
+              <div className="arch-bottom-panel-header">
+                <div className="arch-bottom-panel-tabs" role="tablist" aria-label="Panel tabs">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activePanelTab === 'diagnostics'}
+                    className={
+                      activePanelTab === 'diagnostics'
+                        ? 'arch-bottom-panel-tab arch-bottom-panel-tab--active'
+                        : 'arch-bottom-panel-tab'
+                    }
+                    onClick={() => {
+                      setActivePanelTab('diagnostics');
+                      setDiagnosticsOpen(true);
+                      if (projectSummary) {
+                        void fetchDiagnosticsList();
+                      }
+                    }}
+                  >
+                    {`Diagnostics (${projectSummary?.diagnostic_count ?? 0})`}
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activePanelTab === 'removed'}
+                    className={
+                      activePanelTab === 'removed'
+                        ? 'arch-bottom-panel-tab arch-bottom-panel-tab--active'
+                        : 'arch-bottom-panel-tab'
+                    }
+                    onClick={() => setActivePanelTab('removed')}
+                  >
+                    {`Removed (${diffEnabled && diffOverlay ? diffOverlay.removed_files.length : 0})`}
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activePanelTab === 'watch'}
+                    className={
+                      activePanelTab === 'watch'
+                        ? 'arch-bottom-panel-tab arch-bottom-panel-tab--active'
+                        : 'arch-bottom-panel-tab'
+                    }
+                    onClick={() => setActivePanelTab('watch')}
+                  >
+                    {`Watch (${watchActivities.length})`}
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  className="arch-icon-btn arch-icon-btn--subtle"
+                  aria-label="Close bottom panel"
+                  title={`Close Bottom Panel (${formatShortcut(SHORTCUTS.togglePanel)})`}
+                  onClick={() => {
+                    setPanelOpen(false);
+                    setDiagnosticsOpen(false);
+                  }}
+                >
+                  <IconClose size={14} />
+                </button>
+              </div>
+              <div className="arch-bottom-panel-body">
+                {activePanelTab === 'diagnostics' && (
+                  <DiagnosticsDrawer
+                    open
+                    diagnostics={diagnostics}
+                    loading={diagnosticsLoading}
+                    error={diagnosticsError}
+                    onClose={() => {
+                      setDiagnosticsOpen(false);
+                      setPanelOpen(false);
+                    }}
+                  />
+                )}
+                {activePanelTab === 'removed' && (
+                  diffEnabled && diffOverlay && diffOverlay.removed_files.length > 0 ? (
+                    <RemovedFilesBar
+                      baseRef={diffOverlay.base_ref}
+                      removedFiles={diffOverlay.removed_files}
+                    />
+                  ) : (
+                    <p className="arch-sidebar-empty" style={{ padding: '12px' }}>
+                      No removed files in active Git diff.
+                    </p>
+                  )
+                )}
+                {activePanelTab === 'watch' && (
+                  watchEnabled && watchActivities.length > 0 ? (
+                    <WatchActivityStrip
+                      active={watchEnabled}
+                      entries={watchActivities}
+                      nowMs={watchNowMs}
+                      onFocusNode={handleFocusWatchNode}
+                    />
+                  ) : (
+                    <p className="arch-sidebar-empty" style={{ padding: '12px' }}>
+                      {watchEnabled ? 'Watching for file changes…' : 'Enable Watch mode to stream activity.'}
+                    </p>
+                  )
+                )}
+              </div>
+            </section>
+          )}
+        </div>
+      </div>
 
       <SearchModal
         open={searchOpen}
@@ -2666,6 +3232,12 @@ export function App() {
         onColorSchemeChange={handleColorSchemeChange}
         onClose={() => setSettingsOpen(false)}
         triggerRef={settingsTriggerRef}
+      />
+
+      <CommandPalette
+        open={commandPaletteOpen}
+        commands={commandPaletteItems}
+        onClose={() => setCommandPaletteOpen(false)}
       />
 
       <footer className="arch-statusbar">
