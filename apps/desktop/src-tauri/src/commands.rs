@@ -3,18 +3,25 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use archseam_adapters::{diff_workspace_against_ref, scan_workspace, WorkspaceScanOptions};
+use archseam_adapters::{
+    diff_ref_against_ref, diff_workspace_against_ref, scan_workspace, WorkspaceScanOptions,
+};
 use archseam_core::{
-    cluster_assignment, collect_git_changed_files, collect_git_changed_files_with_mode,
-    normalize_posix_rel_path, resolve_default_base_ref, resolve_merge_base, AlertSeverity,
-    ArchGraph, ClusteredGraphView, Confidence, ContextOptions, DiffMode, DiffOptions, FlowOptions,
-    FlowTrace, GitDiffOverlay, GraphDiff, ImpactHit, Node, PathOptions, PathSearchResult,
+    build_pr_alert_counts, cluster_assignment, collect_git_changed_files,
+    collect_git_changed_files_with_mode, normalize_posix_rel_path, render_pr_review_markdown,
+    resolve_default_base_ref, resolve_merge_base, AlertSeverity, ArchGraph, ClusteredGraphView,
+    Confidence, ContextOptions, DiffMode, DiffOptions, FlowOptions, FlowTrace, GitDiffOverlay,
+    GraphDiff, ImpactHit, Node, PathOptions, PathSearchResult, PrReviewResult, PullRequestSummary,
     ScanDiagnostic, StructuralAlert, StructuralAlertKind, DEFAULT_MAX_PATHS,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_dialog::DialogExt;
 
+use crate::github_pr::{
+    fetch_pr_refs_with_runner, get_pr_view_with_runner, list_prs_with_runner,
+    post_pr_comment_with_runner, SystemCommandRunner, DEFAULT_PR_LIST_LIMIT,
+};
 use crate::state::{
     clamp_depth, clamp_max_nodes, ensure_project_approved, project_summary, validate_project_path,
     AppState, ApprovedProjectsStore, LoadedWorkspace, ProjectSummary,
@@ -1342,6 +1349,150 @@ pub async fn get_structural_diff(
     })
     .await
     .map_err(|err| format!("structural diff task failed: {err}"))?
+}
+
+async fn active_approved_project_root(state: &AppState) -> Result<PathBuf, String> {
+    let project_root = {
+        let workspace = state.workspace.read().await;
+        let ws = workspace
+            .as_ref()
+            .ok_or_else(|| "no project is currently loaded".to_string())?;
+        ws.project_root.clone()
+    };
+    let approved = state.approved_projects.lock().await;
+    ensure_project_approved(&approved, &project_root)?;
+    Ok(project_root)
+}
+
+/// Lists open GitHub pull requests for the approved active workspace via the `gh` CLI.
+#[tauri::command]
+pub async fn list_github_prs(
+    limit: Option<usize>,
+    state: State<'_, AppState>,
+) -> Result<Vec<PullRequestSummary>, String> {
+    let project_root = active_approved_project_root(&state).await?;
+    let effective_limit = limit.unwrap_or(DEFAULT_PR_LIST_LIMIT);
+
+    tauri::async_runtime::spawn_blocking(move || {
+        list_prs_with_runner(&SystemCommandRunner, &project_root, effective_limit)
+            .map_err(|err| err.to_string())
+    })
+    .await
+    .map_err(|err| format!("github pr list task failed: {err}"))?
+}
+
+/// Fetches a GitHub PR's isolated refs, runs a ref-to-ref semantic diff, and caches the review.
+#[tauri::command]
+pub async fn load_github_pr_review(
+    pr_number: u64,
+    state: State<'_, AppState>,
+) -> Result<PrReviewResult, String> {
+    let project_root = active_approved_project_root(&state).await?;
+
+    let meta_root = project_root.clone();
+    let pr = tauri::async_runtime::spawn_blocking(move || {
+        get_pr_view_with_runner(&SystemCommandRunner, &meta_root, pr_number)
+            .map_err(|err| err.to_string())
+    })
+    .await
+    .map_err(|err| format!("github pr view task failed: {err}"))??;
+
+    {
+        let cache = state.pr_review_cache.lock().await;
+        if let Some(cached) = cache.get(&(project_root.clone(), pr_number)) {
+            if cached.pr.head_sha == pr.head_sha {
+                return Ok(cached.clone());
+            }
+        }
+    }
+
+    let scan_root = project_root.clone();
+    let pr_for_task = pr.clone();
+    let review = tauri::async_runtime::spawn_blocking(move || {
+        let (base_local_ref, head_local_ref) = fetch_pr_refs_with_runner(
+            &SystemCommandRunner,
+            &scan_root,
+            pr_number,
+            &pr_for_task.base_ref,
+        )
+        .map_err(|err| err.to_string())?;
+
+        let diff_result = diff_ref_against_ref(
+            &scan_root,
+            &base_local_ref,
+            &head_local_ref,
+            DiffOptions::default(),
+        )
+        .map_err(|err| err.to_string())?;
+
+        let cluster_counts =
+            build_cluster_diff_counts(&diff_result.head_graph, &diff_result.overlay)
+                .into_iter()
+                .map(|(cluster_id, counts)| {
+                    (
+                        cluster_id,
+                        archseam_core::DiffBadgeCounts {
+                            added: counts.added,
+                            modified: counts.modified,
+                            impacted: counts.impacted,
+                        },
+                    )
+                })
+                .collect();
+        let alert_counts = build_pr_alert_counts(&diff_result.alerts);
+
+        Ok::<PrReviewResult, String>(PrReviewResult {
+            pr: pr_for_task,
+            merge_base: diff_result.merge_base,
+            overlay: diff_result.overlay,
+            cluster_counts,
+            diff: diff_result.diff,
+            alerts: diff_result.alerts,
+            alert_counts,
+            base_diagnostics: diff_result.base_diagnostics,
+            head_diagnostics: diff_result.head_diagnostics,
+        })
+    })
+    .await
+    .map_err(|err| format!("github pr review task failed: {err}"))??;
+
+    {
+        let mut cache = state.pr_review_cache.lock().await;
+        cache.insert((project_root, pr_number), review.clone());
+    }
+
+    Ok(review)
+}
+
+/// Renders the cached GitHub PR architecture review as Markdown.
+#[tauri::command]
+pub async fn get_pr_review_markdown(
+    pr_number: u64,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    let project_root = active_approved_project_root(&state).await?;
+    let cache = state.pr_review_cache.lock().await;
+    let cached = cache
+        .get(&(project_root, pr_number))
+        .ok_or_else(|| format!("PR #{pr_number} review is not loaded yet"))?;
+    Ok(render_pr_review_markdown(cached))
+}
+
+/// Posts a Markdown comment body to a GitHub pull request via `gh pr comment --body-file -`.
+#[tauri::command]
+pub async fn post_github_pr_comment(
+    pr_number: u64,
+    body: String,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    let project_root = active_approved_project_root(&state).await?;
+
+    tauri::async_runtime::spawn_blocking(move || {
+        post_pr_comment_with_runner(&SystemCommandRunner, &project_root, pr_number, &body)
+            .map_err(|err| err.to_string())
+    })
+    .await
+    .map_err(|err| format!("github pr comment task failed: {err}"))?
 }
 
 /// Returns node metadata, resolved absolute file path, and sorted incoming/outgoing edge details.

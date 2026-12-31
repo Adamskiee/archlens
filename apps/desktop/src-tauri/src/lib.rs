@@ -1,4 +1,5 @@
 pub mod commands;
+pub mod github_pr;
 pub mod menu;
 pub mod state;
 pub mod watcher;
@@ -49,6 +50,10 @@ pub fn run() {
             commands::set_recent_projects,
             commands::list_worktrees,
             commands::switch_worktree,
+            commands::list_github_prs,
+            commands::load_github_pr_review,
+            commands::get_pr_review_markdown,
+            commands::post_github_pr_comment,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
