@@ -7,6 +7,10 @@ on:
       - ".github/workflows/desktop-screenshots.yml"
   workflow_dispatch:
 
+permissions:
+  contents: write
+  pull-requests: write
+
 jobs:
   smoke-screenshots:
     name: Playwright Smoke Screenshots
@@ -44,3 +48,77 @@ jobs:
           path: /tmp/archseam-screenshots/sample.png
           if-no-files-found: error
           retention-days: 14
+      - name: Publish screenshot to pr-screenshots branch
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          WORK_DIR=/tmp/pr-screenshots-repo
+          rm -rf "$WORK_DIR"
+          mkdir -p "$WORK_DIR"
+          git init "$WORK_DIR"
+          cd "$WORK_DIR"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
+          if git ls-remote --exit-code --heads origin pr-screenshots >/dev/null 2>&1; then
+            git fetch --depth=1 origin pr-screenshots
+            git checkout -B pr-screenshots FETCH_HEAD
+          else
+            git checkout --orphan pr-screenshots
+          fi
+          mkdir -p "pr-${PR_NUMBER}"
+          cp /tmp/archseam-screenshots/sample.png "pr-${PR_NUMBER}/sample.png"
+          git add "pr-${PR_NUMBER}/sample.png"
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(screenshots): update PR #${PR_NUMBER} sample (${HEAD_SHA:0:7})"
+            git push origin pr-screenshots
+          fi
+      - name: Post or update PR screenshot comment
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const marker = '<!-- archseam-smoke-screenshot -->';
+            const prNumber = context.payload.pull_request.number;
+            const headSha = context.payload.pull_request.head.sha;
+            const shortSha = headSha.slice(0, 7);
+            const repo = `${context.repo.owner}/${context.repo.repo}`;
+            const imageUrl = `https://raw.githubusercontent.com/${repo}/pr-screenshots/pr-${prNumber}/sample.png?v=${headSha}`;
+            const runUrl = `${context.serverUrl}/${repo}/actions/runs/${context.runId}`;
+            const body = [
+              marker,
+              '### Desktop UI Smoke Screenshot',
+              '',
+              `Captured \`sample\` state for \`${shortSha}\`.`,
+              '',
+              `![Sample UI Screenshot](${imageUrl})`,
+              '',
+              `[Download workflow artifact](${runUrl})`,
+            ].join('\n');
+
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: prNumber,
+              per_page: 100,
+            });
+            const existing = comments.find((c) => c.body && c.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: prNumber,
+                body,
+              });
+            }
