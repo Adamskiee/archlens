@@ -10,7 +10,7 @@ import { createSampleMockData } from './mock-sample-state.mjs';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DESKTOP_ROOT = path.resolve(__dirname, '..');
 const DEFAULT_OUT = '/tmp/archseam-screenshot-web.png';
-const VALID_STATES = new Set(['empty', 'sample']);
+const VALID_STATES = new Set(['empty', 'sample', 'expanded', 'inspector', 'diff']);
 
 function parseArgs(argv) {
   const options = {
@@ -41,7 +41,7 @@ function parseArgs(argv) {
       options.out = path.resolve(argv[++i]);
     } else if (arg === '--help' || arg === '-h') {
       console.log(
-        'Usage: screenshot-web.mjs [--state <empty|sample>] [--url <url>] [--width <px>] [--height <px>] [--wait-for <selector>] [--wait-ms <ms>] [--out <path>]',
+        'Usage: screenshot-web.mjs [--state <empty|sample|expanded|inspector|diff>] [--url <url>] [--width <px>] [--height <px>] [--wait-for <selector>] [--wait-ms <ms>] [--out <path>]',
       );
       process.exit(0);
     } else {
@@ -51,7 +51,7 @@ function parseArgs(argv) {
 
   if (!VALID_STATES.has(options.state)) {
     throw new Error(
-      `Invalid --state: ${options.state}. Expected one of: empty, sample.`,
+      `Invalid --state: ${options.state}. Expected one of: empty, sample, expanded, inspector, diff.`,
     );
   }
   if (!Number.isFinite(options.width) || options.width <= 0) {
@@ -152,7 +152,7 @@ function buildTauriStubScript({ state, sampleData }) {
   let nextCallbackId = 1;
   let nextEventId = 1;
 
-  const isSample = state === 'sample' && Boolean(sampleData);
+  const isSample = state !== 'empty' && Boolean(sampleData);
 
   const transformCallback = (callback, once = false) => {
     const id = nextCallbackId++;
@@ -597,12 +597,13 @@ async function main() {
       pageErrors.push(err instanceof Error ? err.stack || err.message : String(err));
     });
 
-    const sampleData = opts.state === 'sample' ? createSampleMockData() : null;
+    const usesSample = opts.state !== 'empty';
+    const sampleData = usesSample ? createSampleMockData() : null;
     await page.route('**/favicon.ico', (route) => route.fulfill({ status: 204, body: '' }));
     await page.addInitScript(buildTauriStubScript, { state: opts.state, sampleData });
     await page.goto(url, { waitUntil: 'networkidle' });
 
-    if (opts.state === 'sample' && sampleData) {
+    if (usesSample && sampleData) {
       await page.waitForFunction(
         () => window.__ARCHSEAM_MOCK_HAS_LISTENER__?.('archseam://menu-open-recent') === true,
         { timeout: 10000 },
@@ -612,6 +613,49 @@ async function main() {
       }, sampleData.projectSummary.project_root);
       await page.waitForSelector('.react-flow__node', { state: 'visible', timeout: 15000 });
       await page.waitForTimeout(400);
+
+      if (opts.state === 'expanded' || opts.state === 'inspector') {
+        await page.locator('button[aria-label="Expand Orders cluster"]').click();
+        await page.waitForSelector('.arch-entity', { state: 'visible', timeout: 15000 });
+        await page.waitForTimeout(600);
+      }
+
+      if (opts.state === 'inspector') {
+        await page.locator('.arch-entity', { hasText: 'OrderCheckoutService' }).click();
+        await page.waitForSelector('aside.arch-inspector', { state: 'visible', timeout: 15000 });
+        await page.waitForSelector('.arch-peek-toggle', { state: 'visible', timeout: 15000 });
+        await page.locator('.arch-peek-toggle').click();
+        await page.waitForSelector('.arch-peek-code', { state: 'visible', timeout: 15000 });
+        for (const sectionTitle of ['Incoming Edges', 'Outgoing Edges']) {
+          const btn = page.locator('aside.arch-inspector button.arch-inspector-collapse-btn', {
+            hasText: sectionTitle,
+          });
+          if ((await btn.count()) > 0 && (await btn.getAttribute('aria-expanded')) === 'false') {
+            await btn.click();
+          }
+        }
+        await page.waitForTimeout(400);
+      }
+
+      if (opts.state === 'diff') {
+        await page.locator('button[aria-label="Toggle Git diff overlay"]').click();
+        await page.waitForSelector('.arch-diff-summary, .arch-structural-bar', {
+          state: 'visible',
+          timeout: 15000,
+        });
+        const structuralToggle = page.locator('.arch-structural-toggle');
+        if (
+          (await structuralToggle.count()) > 0 &&
+          (await structuralToggle.getAttribute('aria-expanded')) === 'false'
+        ) {
+          await structuralToggle.click();
+          await page.waitForSelector('.arch-structural-body', {
+            state: 'visible',
+            timeout: 10000,
+          });
+        }
+        await page.waitForTimeout(500);
+      }
     }
 
     if (opts.waitFor) {
