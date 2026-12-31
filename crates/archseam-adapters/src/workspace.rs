@@ -11,7 +11,8 @@ use crate::config::{apply_domain_rules, evaluate_boundaries, is_excluded, load_c
 use crate::walk::walk_files;
 use crate::{
     compute_content_hash, normalize_posix_path, Adapter, CrossAdapterLinker, FileInput,
-    InertiaPageLinker, LaravelAdapter, ScanError, TypeScriptAdapter, EXTRACTOR_CACHE_VERSION,
+    InertiaPageLinker, KotlinAdapter, LaravelAdapter, ScanError, TypeScriptAdapter,
+    EXTRACTOR_CACHE_VERSION,
 };
 
 /// Options controlling how [`scan_workspace`] resolves and updates the cached graph.
@@ -36,7 +37,11 @@ pub struct WorkspaceScanResult {
 
 /// Returns the default set of language and framework adapters.
 pub fn default_adapters() -> Vec<Box<dyn Adapter>> {
-    vec![Box::new(LaravelAdapter), Box::new(TypeScriptAdapter)]
+    vec![
+        Box::new(LaravelAdapter),
+        Box::new(TypeScriptAdapter),
+        Box::new(KotlinAdapter),
+    ]
 }
 
 /// Returns the default set of cross-adapter linkers.
@@ -84,6 +89,7 @@ fn discover_extra_include_files(
     let (extensions, excluded_suffixes): (&[&str], &[&str]) = match adapter_name {
         "laravel" => (&["php"], &[]),
         "typescript" => (&["ts", "tsx", "js", "jsx", "vue"], &[".d.ts"]),
+        "kotlin" => (&["kt", "kts"], &[]),
         _ => return Ok(Vec::new()),
     };
     let subdirs: Vec<&str> = includes.iter().map(String::as_str).collect();
