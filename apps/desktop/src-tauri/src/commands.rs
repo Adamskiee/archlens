@@ -8,7 +8,7 @@ use archseam_adapters::{
 };
 use archseam_core::{
     build_pr_alert_counts, cluster_assignment, collect_git_changed_files,
-    collect_git_changed_files_with_mode, normalize_posix_rel_path, render_pr_review_markdown,
+    collect_git_changed_files_with_mode, normalize_posix_rel_path,
     resolve_default_base_ref, resolve_merge_base, AlertSeverity, ArchGraph, ClusteredGraphView,
     Confidence, ContextOptions, DiffMode, DiffOptions, FlowOptions, FlowTrace, GitDiffOverlay,
     GraphDiff, ImpactHit, Node, PathOptions, PathSearchResult, PrReviewResult, PullRequestSummary,
@@ -20,7 +20,7 @@ use tauri_plugin_dialog::DialogExt;
 
 use crate::github_pr::{
     fetch_pr_refs_with_runner, get_pr_view_with_runner, list_prs_with_runner,
-    post_pr_comment_with_runner, SystemCommandRunner, DEFAULT_PR_LIST_LIMIT,
+    SystemCommandRunner, DEFAULT_PR_LIST_LIMIT,
 };
 use crate::state::{
     clamp_depth, clamp_max_nodes, ensure_project_approved, project_summary, validate_project_path,
@@ -1462,37 +1462,6 @@ pub async fn load_github_pr_review(
     }
 
     Ok(review)
-}
-
-/// Renders the cached GitHub PR architecture review as Markdown.
-#[tauri::command]
-pub async fn get_pr_review_markdown(
-    pr_number: u64,
-    state: State<'_, AppState>,
-) -> Result<String, String> {
-    let project_root = active_approved_project_root(&state).await?;
-    let cache = state.pr_review_cache.lock().await;
-    let cached = cache
-        .get(&(project_root, pr_number))
-        .ok_or_else(|| format!("PR #{pr_number} review is not loaded yet"))?;
-    Ok(render_pr_review_markdown(cached))
-}
-
-/// Posts a Markdown comment body to a GitHub pull request via `gh pr comment --body-file -`.
-#[tauri::command]
-pub async fn post_github_pr_comment(
-    pr_number: u64,
-    body: String,
-    state: State<'_, AppState>,
-) -> Result<String, String> {
-    let project_root = active_approved_project_root(&state).await?;
-
-    tauri::async_runtime::spawn_blocking(move || {
-        post_pr_comment_with_runner(&SystemCommandRunner, &project_root, pr_number, &body)
-            .map_err(|err| err.to_string())
-    })
-    .await
-    .map_err(|err| format!("github pr comment task failed: {err}"))?
 }
 
 /// Returns node metadata, resolved absolute file path, and sorted incoming/outgoing edge details.

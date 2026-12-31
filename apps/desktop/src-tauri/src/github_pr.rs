@@ -11,7 +11,7 @@ pub const DEFAULT_PR_LIST_LIMIT: usize = 30;
 const MIN_PR_LIST_LIMIT: usize = 1;
 const MAX_PR_LIST_LIMIT: usize = 100;
 const PR_JSON_FIELDS: &str =
-    "number,title,author,state,baseRefName,headRefName,headRefOid,url,isDraft";
+    "number,title,author,state,baseRefName,headRefName,headRefOid,url,isDraft,body";
 
 /// Raw output captured from an external subprocess execution.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -198,37 +198,6 @@ pub fn fetch_pr_refs_with_runner(
     Ok((base_local_ref, head_local_ref))
 }
 
-/// Posts a Markdown comment body to a GitHub pull request via stdin (`--body-file -`).
-pub fn post_pr_comment_with_runner(
-    runner: &dyn CommandRunner,
-    repo_root: &Path,
-    pr_number: u64,
-    body: &str,
-) -> Result<String, PrReviewError> {
-    validate_pr_number(pr_number)?;
-    if body.trim().is_empty() {
-        return Err(PrReviewError::NetworkOrRemote(
-            "comment body must not be empty".to_string(),
-        ));
-    }
-
-    let args = vec![
-        "pr".to_string(),
-        "comment".to_string(),
-        pr_number.to_string(),
-        "--body-file".to_string(),
-        "-".to_string(),
-    ];
-    let output = runner
-        .run("gh", &args, repo_root, Some(body.as_bytes()))
-        .map_err(map_gh_io_error)?;
-    if !output.success {
-        return Err(classify_gh_error(&output.stderr));
-    }
-
-    Ok(output.stdout.trim().to_string())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -311,7 +280,8 @@ mod tests {
                 "headRefName": "feat/pr-review",
                 "headRefOid": "bbb222",
                 "url": "https://github.com/org/repo/pull/112",
-                "isDraft": false
+                "isDraft": false,
+                "body": "Visual PR review"
             }
         ]"#;
         let runner = MockCommandRunner::new(vec![ok_output(json)]);
@@ -321,6 +291,7 @@ mod tests {
         assert_eq!(prs.len(), 1);
         assert_eq!(prs[0].number, 112);
         assert_eq!(prs[0].head_sha, "bbb222");
+        assert_eq!(prs[0].body, "Visual PR review");
 
         let calls = runner.calls();
         assert_eq!(calls.len(), 1);
@@ -432,41 +403,5 @@ mod tests {
                 "refs/heads/main:refs/archseam/pr/42/base",
             ]
         );
-    }
-
-    #[test]
-    fn post_pr_comment_sends_body_on_stdin_and_returns_url() {
-        let url = "https://github.com/org/repo/pull/42#issuecomment-12345";
-        let runner = MockCommandRunner::new(vec![ok_output(&format!("{url}\n"))]);
-        let repo_root = Path::new("/tmp/repo");
-        let body = "## ArchSeam PR Review\nLooks good.";
-
-        let result =
-            post_pr_comment_with_runner(&runner, repo_root, 42, body).expect("should post comment");
-        assert_eq!(result, url);
-
-        let calls = runner.calls();
-        assert_eq!(calls.len(), 1);
-        assert_eq!(calls[0].program, "gh");
-        assert_eq!(
-            calls[0].args,
-            vec!["pr", "comment", "42", "--body-file", "-"]
-        );
-        assert_eq!(calls[0].cwd, repo_root);
-        assert_eq!(calls[0].stdin.as_deref(), Some(body.as_bytes()));
-    }
-
-    #[test]
-    fn post_pr_comment_rejects_empty_body_and_zero_pr_without_calling_runner() {
-        let runner = MockCommandRunner::new(vec![]);
-
-        let empty_err = post_pr_comment_with_runner(&runner, Path::new("/tmp/repo"), 42, "  \n\t ")
-            .expect_err("empty body should fail");
-        assert!(matches!(empty_err, PrReviewError::NetworkOrRemote(_)));
-
-        let zero_err = post_pr_comment_with_runner(&runner, Path::new("/tmp/repo"), 0, "hello")
-            .expect_err("pr 0 should fail");
-        assert_eq!(zero_err, PrReviewError::InvalidPrNumber(0));
-        assert!(runner.calls().is_empty());
     }
 }

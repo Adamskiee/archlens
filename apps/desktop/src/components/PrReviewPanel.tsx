@@ -1,10 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { writeText } from '@tauri-apps/plugin-clipboard-manager';
+import { useCallback, useEffect, useState } from 'react';
 import {
-  getPrReviewMarkdown,
   listGitHubPrs,
   loadGitHubPrReview,
-  postGitHubPrComment,
   type PrReviewResult,
   type PullRequestSummary,
   type StructuralDiffResponse,
@@ -44,8 +41,7 @@ function toStructuralDiffResponse(result: PrReviewResult): StructuralDiffRespons
 
 /**
  * Sidebar/drawer panel for browsing open GitHub pull requests, loading an
- * architecture diff review onto the canvas, copying Markdown summaries, and
- * posting confirmed review comments via the `gh` CLI.
+ * architecture diff review onto the canvas, and viewing the PR description.
  */
 export function PrReviewPanel({
   projectLoaded,
@@ -59,25 +55,6 @@ export function PrReviewPanel({
   const [listError, setListError] = useState<string | null>(null);
   const [loadingPrNumber, setLoadingPrNumber] = useState<number | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-
-  const [copyStatus, setCopyStatus] = useState<'idle' | 'copying' | 'copied' | 'error'>('idle');
-  const [actionError, setActionError] = useState<string | null>(null);
-
-  const [previewOpen, setPreviewOpen] = useState(false);
-  const [previewBody, setPreviewBody] = useState('');
-  const [previewLoading, setPreviewLoading] = useState(false);
-  const [posting, setPosting] = useState(false);
-  const [commentUrl, setCommentUrl] = useState<string | null>(null);
-
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== null) {
-        clearTimeout(copyTimerRef.current);
-      }
-    };
-  }, []);
 
   const fetchPrList = useCallback(async () => {
     setLoadingList(true);
@@ -100,11 +77,6 @@ export function PrReviewPanel({
   }, [projectLoaded, activePrReview, fetchPrList]);
 
   useEffect(() => {
-    setCopyStatus('idle');
-    setActionError(null);
-    setPreviewOpen(false);
-    setPreviewBody('');
-    setCommentUrl(null);
     setLoadError(null);
   }, [activePrReview?.pr.number]);
 
@@ -123,68 +95,6 @@ export function PrReviewPanel({
     },
     [onLoadPrReview],
   );
-
-  const handleCopyMarkdown = useCallback(async () => {
-    if (!activePrReview) {
-      return;
-    }
-    setCopyStatus('copying');
-    setActionError(null);
-    try {
-      const markdown = await getPrReviewMarkdown(activePrReview.pr.number);
-      await writeText(markdown);
-      setCopyStatus('copied');
-      if (copyTimerRef.current !== null) {
-        clearTimeout(copyTimerRef.current);
-      }
-      copyTimerRef.current = setTimeout(() => {
-        setCopyStatus('idle');
-      }, 2500);
-    } catch (err) {
-      setCopyStatus('error');
-      setActionError(formatError(err));
-    }
-  }, [activePrReview]);
-
-  const handleOpenPostPreview = useCallback(async () => {
-    if (!activePrReview) {
-      return;
-    }
-    setPreviewLoading(true);
-    setActionError(null);
-    setCommentUrl(null);
-    try {
-      const markdown = await getPrReviewMarkdown(activePrReview.pr.number);
-      setPreviewBody(markdown);
-      setPreviewOpen(true);
-    } catch (err) {
-      setActionError(formatError(err));
-    } finally {
-      setPreviewLoading(false);
-    }
-  }, [activePrReview]);
-
-  const handleCancelPreview = useCallback(() => {
-    setPreviewOpen(false);
-    setActionError(null);
-  }, []);
-
-  const handleConfirmPost = useCallback(async () => {
-    if (!activePrReview || posting) {
-      return;
-    }
-    setPosting(true);
-    setActionError(null);
-    try {
-      const url = await postGitHubPrComment(activePrReview.pr.number, previewBody);
-      setCommentUrl(url);
-      setPreviewOpen(false);
-    } catch (err) {
-      setActionError(formatError(err));
-    } finally {
-      setPosting(false);
-    }
-  }, [activePrReview, posting, previewBody]);
 
   if (!projectLoaded) {
     return (
@@ -254,100 +164,39 @@ export function PrReviewPanel({
           onFocusNode={onSelectNode}
         />
 
-        <div className="arch-sidebar-row">
-          <button
-            type="button"
-            className={copyStatus === 'copied' ? 'arch-btn arch-btn--active' : 'arch-btn'}
-            onClick={() => void handleCopyMarkdown()}
-            disabled={copyStatus === 'copying'}
-          >
-            {copyStatus === 'copied'
-              ? 'Copied!'
-              : copyStatus === 'copying'
-                ? 'Copying…'
-                : 'Copy Markdown'}
-          </button>
-          <button
-            type="button"
-            className="arch-btn"
-            onClick={() => void handleOpenPostPreview()}
-            disabled={previewLoading || posting}
-          >
-            {previewLoading ? 'Loading preview…' : 'Post Comment to PR…'}
-          </button>
-        </div>
-
-        {actionError && (
-          <div className="arch-banner arch-banner--error" role="alert">
-            <span className="arch-banner-text">{actionError}</span>
-          </div>
-        )}
-
-        {commentUrl && (
-          <div className="arch-banner arch-banner--mode" role="status" aria-live="polite">
-            <span className="arch-banner-text">
-              {'Comment posted: '}
-              <a href={commentUrl} target="_blank" rel="noreferrer">
-                {commentUrl}
-              </a>
-            </span>
-          </div>
-        )}
-
-        {previewOpen && (
-          <div
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '6px',
-              padding: '8px',
-              border: '1px solid var(--border-subtle)',
-              borderRadius: '6px',
-              background: 'var(--bg-elevated)',
-            }}
-            aria-label="PR comment preview"
-          >
-            <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-secondary)' }}>
-              {`Preview comment for PR #${pr.number}`}
-            </div>
-            <textarea
-              aria-label="PR comment Markdown body"
-              value={previewBody}
-              onChange={(event) => setPreviewBody(event.target.value)}
-              rows={8}
+        <div
+          aria-label="PR description"
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '6px',
+            paddingTop: '8px',
+            borderTop: '1px solid var(--border-subtle)',
+          }}
+        >
+          <h3 className="arch-sidebar-section-title">PR Description</h3>
+          {pr.body.trim() ? (
+            <div
               style={{
-                width: '100%',
-                resize: 'vertical',
-                fontFamily: 'var(--font-mono, monospace)',
-                fontSize: '11px',
-                padding: '6px',
-                borderRadius: '4px',
-                border: '1px solid var(--border-subtle)',
-                background: 'var(--bg-surface)',
+                whiteSpace: 'pre-wrap',
+                wordBreak: 'break-word',
+                fontSize: '12px',
+                lineHeight: 1.5,
                 color: 'var(--text-primary)',
-                boxSizing: 'border-box',
+                padding: '8px',
+                borderRadius: '6px',
+                border: '1px solid var(--border-subtle)',
+                background: 'var(--bg-elevated)',
+                maxHeight: '260px',
+                overflowY: 'auto',
               }}
-            />
-            <div className="arch-sidebar-row" style={{ justifyContent: 'flex-end' }}>
-              <button
-                type="button"
-                className="arch-btn"
-                onClick={handleCancelPreview}
-                disabled={posting}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="arch-btn arch-btn--primary"
-                onClick={() => void handleConfirmPost()}
-                disabled={posting || !previewBody.trim()}
-              >
-                {posting ? 'Posting…' : 'Confirm Post'}
-              </button>
+            >
+              {pr.body}
             </div>
-          </div>
-        )}
+          ) : (
+            <p className="arch-sidebar-empty">No description provided.</p>
+          )}
+        </div>
       </section>
     );
   }

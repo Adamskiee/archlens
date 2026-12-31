@@ -22,8 +22,6 @@ const COMMANDS: &[&str] = &[
     "switch_worktree",
     "list_github_prs",
     "load_github_pr_review",
-    "get_pr_review_markdown",
-    "post_github_pr_comment",
 ];
 
 fn main() {

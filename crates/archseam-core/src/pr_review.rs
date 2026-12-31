@@ -28,6 +28,8 @@ pub struct PullRequestSummary {
     pub head_sha: String,
     pub url: String,
     pub is_draft: bool,
+    #[serde(default)]
+    pub body: String,
 }
 
 /// Summary counts of structural review alerts by severity and category.
@@ -115,6 +117,8 @@ struct RawPullRequest {
     url: String,
     #[serde(default)]
     is_draft: bool,
+    #[serde(default)]
+    body: Option<String>,
 }
 
 impl From<RawPullRequest> for PullRequestSummary {
@@ -130,6 +134,7 @@ impl From<RawPullRequest> for PullRequestSummary {
             head_sha: raw.head_ref_oid,
             url: raw.url,
             is_draft: raw.is_draft,
+            body: raw.body.unwrap_or_default(),
         }
     }
 }
@@ -312,6 +317,7 @@ mod tests {
                 head_sha: "33333334444444".to_string(),
                 url: "https://github.com/org/repo/pull/42".to_string(),
                 is_draft: false,
+                body: "Checkout locking refactor description.".to_string(),
             },
             merge_base: merge_base.to_string(),
             overlay: sample_overlay(deleted_nodes),
@@ -348,7 +354,8 @@ mod tests {
                 "baseRefOid": "aaa111",
                 "headRefOid": "bbb222",
                 "url": "https://github.com/org/repo/pull/12",
-                "isDraft": false
+                "isDraft": false,
+                "body": "Adds billing guard checks."
             },
             {
                 "number": 13,
@@ -359,7 +366,8 @@ mod tests {
                 "headRefName": "chore/deps",
                 "headRefOid": "ccc333",
                 "url": "https://github.com/org/repo/pull/13",
-                "isDraft": true
+                "isDraft": true,
+                "body": null
             }
         ]"#;
 
@@ -378,10 +386,12 @@ mod tests {
                 head_sha: "bbb222".to_string(),
                 url: "https://github.com/org/repo/pull/12".to_string(),
                 is_draft: false,
+                body: "Adds billing guard checks.".to_string(),
             }
         );
         assert_eq!(prs[1].author, "");
         assert_eq!(prs[1].base_sha, "");
+        assert_eq!(prs[1].body, "");
         assert!(prs[1].is_draft);
     }
 
@@ -397,11 +407,13 @@ mod tests {
             "baseRefOid": "deadbeef",
             "headRefOid": "cafebabe",
             "url": "https://github.com/org/repo/pull/7",
-            "isDraft": false
+            "isDraft": false,
+            "body": "PR description body"
         }"#;
         let parsed = parse_pr_view_json(with_base).expect("valid view json with baseRefOid");
         assert_eq!(parsed.base_sha, "deadbeef");
         assert_eq!(parsed.head_sha, "cafebabe");
+        assert_eq!(parsed.body, "PR description body");
 
         let without_base = r#"{
             "number": 8,
@@ -418,6 +430,7 @@ mod tests {
         assert_eq!(parsed.author, "");
         assert_eq!(parsed.base_sha, "");
         assert_eq!(parsed.head_sha, "1234567");
+        assert_eq!(parsed.body, "");
     }
 
     #[test]

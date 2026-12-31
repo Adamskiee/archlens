@@ -5,19 +5,10 @@ import type { PrReviewResult, PullRequestSummary } from '../api/tauri';
 
 const mockListGitHubPrs = vi.fn<() => Promise<PullRequestSummary[]>>();
 const mockLoadGitHubPrReview = vi.fn<(prNumber: number) => Promise<PrReviewResult>>();
-const mockGetPrReviewMarkdown = vi.fn<(prNumber: number) => Promise<string>>();
-const mockPostGitHubPrComment = vi.fn<(prNumber: number, body: string) => Promise<string>>();
-const mockWriteText = vi.fn<(text: string) => Promise<void>>();
 
 vi.mock('../api/tauri', () => ({
   listGitHubPrs: () => mockListGitHubPrs(),
   loadGitHubPrReview: (prNumber: number) => mockLoadGitHubPrReview(prNumber),
-  getPrReviewMarkdown: (prNumber: number) => mockGetPrReviewMarkdown(prNumber),
-  postGitHubPrComment: (prNumber: number, body: string) => mockPostGitHubPrComment(prNumber, body),
-}));
-
-vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({
-  writeText: (text: string) => mockWriteText(text),
 }));
 
 function makePr(overrides?: Partial<PullRequestSummary>): PullRequestSummary {
@@ -32,6 +23,7 @@ function makePr(overrides?: Partial<PullRequestSummary>): PullRequestSummary {
     head_sha: '2222222',
     url: 'https://github.com/org/repo/pull/42',
     is_draft: false,
+    body: 'Refactors checkout locking to prevent race conditions.\n\nIncludes regression tests.',
     ...overrides,
   };
 }
@@ -160,9 +152,7 @@ function findButtonByText(node: ReactNode, text: string): ReactElement<Record<st
  * handlers directly inside Vitest's node environment.
  *
  * useState order in PrReviewPanel:
- * 0: prs, 1: loadingList, 2: listError, 3: loadingPrNumber, 4: loadError,
- * 5: copyStatus, 6: actionError,
- * 7: previewOpen, 8: previewBody, 9: previewLoading, 10: posting, 11: commentUrl
+ * 0: prs, 1: loadingList, 2: listError, 3: loadingPrNumber, 4: loadError
  */
 async function loadPanelWithState(overrides: Record<number, unknown> = {}) {
   vi.resetModules();
@@ -337,87 +327,42 @@ describe('PrReviewPanel', () => {
     expect(html).toContain('1 removed file vs main');
   });
 
-  it('Copy Markdown fetches markdown and writes it to the clipboard', async () => {
-    const review = makeReview();
-    mockGetPrReviewMarkdown.mockResolvedValue('## ArchSeam PR Review — #42');
-    mockWriteText.mockResolvedValue();
-
-    const { PrReviewPanel, getState } = await loadPanelWithState();
-    const tree = PrReviewPanel({
-      projectLoaded: true,
-      activePrReview: review,
-      onLoadPrReview: vi.fn(),
-      onExitPrReview: vi.fn(),
+  it('renders the PR description when non-empty and omits removed comment actions', async () => {
+    const review = makeReview({
+      pr: makePr({ body: 'First line\nSecond line' }),
     });
-    const copyBtn = findButtonByText(tree, 'Copy Markdown');
-    await (copyBtn.props.onClick as () => Promise<void>)();
-    await Promise.resolve();
-
-    expect(mockGetPrReviewMarkdown).toHaveBeenCalledWith(42);
-    expect(mockWriteText).toHaveBeenCalledWith('## ArchSeam PR Review — #42');
-    expect(getState(5)).toBe('copied');
-  });
-
-  it('Post Comment to PR opens inline preview and posts only on Confirm Post', async () => {
-    const review = makeReview();
-    const markdown = '## Review Body\n\nLooks good.';
-    const postedUrl = 'https://github.com/org/repo/pull/42#issuecomment-123';
-    mockGetPrReviewMarkdown.mockResolvedValue(markdown);
-    mockPostGitHubPrComment.mockResolvedValue(postedUrl);
-
-    // First click opens inline preview without calling postGitHubPrComment.
-    const first = await loadPanelWithState();
-    const tree1 = first.PrReviewPanel({
-      projectLoaded: true,
-      activePrReview: review,
-      onLoadPrReview: vi.fn(),
-      onExitPrReview: vi.fn(),
-    });
-    const openPreviewBtn = findButtonByText(tree1, 'Post Comment to PR…');
-    await (openPreviewBtn.props.onClick as () => Promise<void>)();
-    await Promise.resolve();
-
-    expect(mockGetPrReviewMarkdown).toHaveBeenCalledWith(42);
-    expect(mockPostGitHubPrComment).not.toHaveBeenCalled();
-    expect(first.getState(7)).toBe(true);
-    expect(first.getState(8)).toBe(markdown);
-
-    // Render with preview open and click Confirm Post.
-    const second = await loadPanelWithState({
-      7: true,
-      8: markdown,
-    });
-    const tree2 = second.PrReviewPanel({
-      projectLoaded: true,
-      activePrReview: review,
-      onLoadPrReview: vi.fn(),
-      onExitPrReview: vi.fn(),
-    });
-    const previewHtml = renderToStaticMarkup(tree2);
-    expect(previewHtml).toContain('Preview comment for PR #42');
-    expect(previewHtml).toContain('Cancel');
-    expect(previewHtml).toContain('Confirm Post');
-
-    const confirmBtn = findButtonByText(tree2, 'Confirm Post');
-    await (confirmBtn.props.onClick as () => Promise<void>)();
-    await Promise.resolve();
-
-    expect(mockPostGitHubPrComment).toHaveBeenCalledWith(42, markdown);
-    expect(second.getState(11)).toBe(postedUrl);
-
-    // Render with posted URL present.
-    const third = await loadPanelWithState({
-      11: postedUrl,
-    });
-    const urlHtml = renderToStaticMarkup(
-      <third.PrReviewPanel
+    const { PrReviewPanel } = await loadPanelWithState();
+    const html = renderToStaticMarkup(
+      <PrReviewPanel
         projectLoaded
         activePrReview={review}
         onLoadPrReview={vi.fn()}
         onExitPrReview={vi.fn()}
       />,
     );
-    expect(urlHtml).toContain(postedUrl);
+
+    expect(html).toContain('PR Description');
+    expect(html).toContain('First line\nSecond line');
+    expect(html).not.toContain('Copy Markdown');
+    expect(html).not.toContain('Post Comment to PR');
+  });
+
+  it('renders fallback text when the PR description is empty', async () => {
+    const review = makeReview({
+      pr: makePr({ body: '   \n  ' }),
+    });
+    const { PrReviewPanel } = await loadPanelWithState();
+    const html = renderToStaticMarkup(
+      <PrReviewPanel
+        projectLoaded
+        activePrReview={review}
+        onLoadPrReview={vi.fn()}
+        onExitPrReview={vi.fn()}
+      />,
+    );
+
+    expect(html).toContain('PR Description');
+    expect(html).toContain('No description provided.');
   });
 
   it('Exit PR Review calls onExitPrReview', async () => {

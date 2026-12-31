@@ -29,8 +29,6 @@
     "allow-list-worktrees",
     "allow-switch-worktree",
     "allow-list-github-prs",
-    "allow-load-github-pr-review",
-    "allow-get-pr-review-markdown",
-    "allow-post-github-pr-comment"
+    "allow-load-github-pr-review"
   ]
 }

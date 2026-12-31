@@ -392,6 +392,7 @@ export interface PullRequestSummary {
   head_sha: string;
   url: string;
   is_draft: boolean;
+  body: string;
 }
 
 export interface PrReviewResult {
@@ -654,20 +655,5 @@ export function listGitHubPrs(limit?: number): Promise<PullRequestSummary[]> {
 export function loadGitHubPrReview(prNumber: number): Promise<PrReviewResult> {
   return invoke<PrReviewResult>('load_github_pr_review', {
     prNumber,
-  });
-}
-
-/** Renders the cached pull request architecture review as Markdown. */
-export function getPrReviewMarkdown(prNumber: number): Promise<string> {
-  return invoke<string>('get_pr_review_markdown', {
-    prNumber,
-  });
-}
-
-/** Posts a Markdown comment body to a GitHub pull request via the `gh` CLI. */
-export function postGitHubPrComment(prNumber: number, body: string): Promise<string> {
-  return invoke<string>('post_github_pr_comment', {
-    prNumber,
-    body,
   });
 }
