@@ -21,6 +21,7 @@ export interface CommandPaletteProps {
 export function CommandPalette({ open, commands, onClose }: CommandPaletteProps) {
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
+  const [keyboardNav, setKeyboardNav] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const optionRefs = useRef<Array<HTMLLIElement | null>>([]);
   const navViaKeyboardRef = useRef(false);
@@ -32,6 +33,7 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
     }
     setQuery('');
     setActiveIndex(0);
+    setKeyboardNav(false);
     navViaKeyboardRef.current = false;
     lastPointerPosRef.current = null;
     inputRef.current?.focus();
@@ -85,6 +87,7 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
       event.stopPropagation();
       if (filtered.length > 0) {
         navViaKeyboardRef.current = true;
+        setKeyboardNav(true);
         setActiveIndex((prev) => (prev + 1) % filtered.length);
       }
       return;
@@ -94,6 +97,7 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
       event.stopPropagation();
       if (filtered.length > 0) {
         navViaKeyboardRef.current = true;
+        setKeyboardNav(true);
         setActiveIndex((prev) => (prev - 1 + filtered.length) % filtered.length);
       }
       return;
@@ -103,6 +107,7 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
       event.stopPropagation();
       if (filtered.length > 0) {
         navViaKeyboardRef.current = true;
+        setKeyboardNav(true);
         setActiveIndex(0);
       }
       return;
@@ -112,6 +117,7 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
       event.stopPropagation();
       if (filtered.length > 0) {
         navViaKeyboardRef.current = true;
+        setKeyboardNav(true);
         setActiveIndex(filtered.length - 1);
       }
       return;
@@ -120,6 +126,23 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
       event.preventDefault();
       event.stopPropagation();
       executeItem(filtered[activeIndex]);
+    }
+  };
+
+  const handlePointerMove = (event: React.MouseEvent<HTMLDivElement>) => {
+    const prev = lastPointerPosRef.current;
+    if (!prev) {
+      lastPointerPosRef.current = { x: event.clientX, y: event.clientY };
+      return;
+    }
+    const movedEnough =
+      Math.abs(event.clientX - prev.x) > 2 || Math.abs(event.clientY - prev.y) > 2;
+    if (!movedEnough) {
+      return;
+    }
+    lastPointerPosRef.current = { x: event.clientX, y: event.clientY };
+    if (keyboardNav) {
+      setKeyboardNav(false);
     }
   };
 
@@ -141,6 +164,7 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
         aria-modal="true"
         aria-label="Command Palette"
         onKeyDown={handleKeyDown}
+        onMouseMove={handlePointerMove}
       >
         <div className="arch-command-input-wrap">
           <IconSearch size={15} className="arch-command-search-icon" />
@@ -157,6 +181,7 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
             value={query}
             onChange={(event) => {
               navViaKeyboardRef.current = true;
+              setKeyboardNav(true);
               setQuery(event.target.value);
               setActiveIndex(0);
             }}
@@ -165,7 +190,11 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
 
         <ul
           id="arch-command-listbox"
-          className="arch-command-list"
+          className={
+            keyboardNav
+              ? 'arch-command-list arch-command-list--keyboard-nav'
+              : 'arch-command-list'
+          }
           role="listbox"
           aria-label="Commands"
         >
@@ -192,19 +221,8 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
                   ]
                     .filter(Boolean)
                     .join(' ')}
-                  onMouseMove={(event) => {
-                    const prev = lastPointerPosRef.current;
-                    if (!prev) {
-                      lastPointerPosRef.current = { x: event.clientX, y: event.clientY };
-                      return;
-                    }
-                    const movedEnough =
-                      Math.abs(event.clientX - prev.x) > 2 || Math.abs(event.clientY - prev.y) > 2;
-                    if (!movedEnough) {
-                      return;
-                    }
-                    lastPointerPosRef.current = { x: event.clientX, y: event.clientY };
-                    if (activeIndex !== index) {
+                  onMouseMove={() => {
+                    if (!keyboardNav && activeIndex !== index) {
                       navViaKeyboardRef.current = false;
                       setActiveIndex(index);
                     }

@@ -316,8 +316,8 @@ describe('CommandPalette', () => {
     expect(stateValues[1]).toBe(sampleCommands.length - 1);
   });
 
-  it('ignores stationary pointer events and updates active option only on real mouse movement', async () => {
-    const stateValues: unknown[] = ['', 0];
+  it('disables pointer hover during keyboard nav and re-enables only on real mouse movement', async () => {
+    const stateValues: unknown[] = ['', 0, false];
     const refValues: Array<{ current: unknown }> = [];
     let stateCursor = 0;
     let refCursor = 0;
@@ -331,7 +331,15 @@ describe('CommandPalette', () => {
           if (!(idx in stateValues)) {
             stateValues[idx] = initial;
           }
-          return [stateValues[idx] as T, (next: T) => { stateValues[idx] = next; }] as const;
+          return [
+            stateValues[idx] as T,
+            (next: T | ((prev: T) => T)) => {
+              stateValues[idx] =
+                typeof next === 'function'
+                  ? (next as (prev: T) => T)(stateValues[idx] as T)
+                  : next;
+            },
+          ] as const;
         },
         useRef: <T,>(initial: T) => {
           const idx = refCursor++;
@@ -346,23 +354,48 @@ describe('CommandPalette', () => {
     });
 
     const { CommandPalette: HookedPalette } = await import('./CommandPalette');
-    stateCursor = 0;
-    refCursor = 0;
-    const tree = HookedPalette({ open: true, commands: sampleCommands, onClose: vi.fn() });
-    const options = findAllElements(tree, (el) => el.props.role === 'option');
-    const moveOnSecond = options[1].props.onMouseMove as (event: { clientX: number; clientY: number }) => void;
+    const renderPalette = () => {
+      stateCursor = 0;
+      refCursor = 0;
+      return HookedPalette({ open: true, commands: sampleCommands, onClose: vi.fn() });
+    };
 
-    // Initial synthetic hover under cursor records position without stealing focus.
-    moveOnSecond({ clientX: 120, clientY: 200 });
-    expect(stateValues[1]).toBe(0);
+    const tree = renderPalette();
+    const dialog = findElement(tree, (el) => el.props.role === 'dialog');
+    const preventDefault = vi.fn();
+    const stopPropagation = vi.fn();
 
-    // Same / tiny jitter event does not hijack active selection.
-    moveOnSecond({ clientX: 121, clientY: 201 });
-    expect(stateValues[1]).toBe(0);
-
-    // Real intentional pointer movement updates active selection.
-    moveOnSecond({ clientX: 140, clientY: 220 });
+    // Pressing ArrowDown enables keyboard-nav mode (CSS pointer-events: none on items).
+    (dialog!.props.onKeyDown as (event: unknown) => void)({
+      key: 'ArrowDown',
+      preventDefault,
+      stopPropagation,
+    });
     expect(stateValues[1]).toBe(1);
+    expect(stateValues[2]).toBe(true);
+
+    const treeKb = renderPalette();
+    const listbox = findElement(treeKb, (el) => el.props.role === 'listbox');
+    expect(String(listbox!.props.className)).toContain('arch-command-list--keyboard-nav');
+
+    const dialogKb = findElement(treeKb, (el) => el.props.role === 'dialog');
+    const moveDialog = dialogKb!.props.onMouseMove as (event: { clientX: number; clientY: number }) => void;
+
+    // Initial synthetic hover and <=2px jitter keep keyboard-nav mode active.
+    moveDialog({ clientX: 120, clientY: 200 });
+    expect(stateValues[2]).toBe(true);
+    moveDialog({ clientX: 121, clientY: 201 });
+    expect(stateValues[2]).toBe(true);
+
+    // Intentional pointer movement exits keyboard-nav mode.
+    moveDialog({ clientX: 150, clientY: 230 });
+    expect(stateValues[2]).toBe(false);
+
+    // Now moving over an option updates activeIndex.
+    const treeMouse = renderPalette();
+    const options = findAllElements(treeMouse, (el) => el.props.role === 'option');
+    (options[2].props.onMouseMove as () => void)();
+    expect(stateValues[1]).toBe(2);
   });
 
   it('calls onSelect and onClose on clicking enabled option', async () => {

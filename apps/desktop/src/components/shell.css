@@ -406,6 +406,10 @@
   gap: 2px;
 }
 
+.arch-command-list--keyboard-nav .arch-command-item {
+  pointer-events: none;
+}
+
 .arch-command-item {
   display: flex;
   align-items: center;
