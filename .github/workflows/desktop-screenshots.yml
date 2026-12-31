@@ -1,0 +1,46 @@
+name: Desktop Screenshots
+
+on:
+  pull_request:
+    paths:
+      - "apps/desktop/**"
+      - ".github/workflows/desktop-screenshots.yml"
+  workflow_dispatch:
+
+jobs:
+  smoke-screenshots:
+    name: Playwright Smoke Screenshots
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('apps/desktop/package-lock.json') }}
+      - name: Install Playwright Chromium and OS dependencies
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: npx playwright-core install --with-deps chromium
+      - name: Install Playwright Chromium OS dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: npx playwright-core install-deps chromium
+      - name: Capture sample state screenshot
+        run: npm run screenshot:web -- --state sample --out /tmp/archseam-screenshots/sample.png
+      - name: Upload sample smoke screenshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-smoke-screenshot-sample
+          path: /tmp/archseam-screenshots/sample.png
+          if-no-files-found: error
+          retention-days: 14
