@@ -316,6 +316,55 @@ describe('CommandPalette', () => {
     expect(stateValues[1]).toBe(sampleCommands.length - 1);
   });
 
+  it('ignores stationary pointer events and updates active option only on real mouse movement', async () => {
+    const stateValues: unknown[] = ['', 0];
+    const refValues: Array<{ current: unknown }> = [];
+    let stateCursor = 0;
+    let refCursor = 0;
+
+    vi.doMock('react', async () => {
+      const actual = await vi.importActual<typeof import('react')>('react');
+      return {
+        ...actual,
+        useState: <T,>(initial: T) => {
+          const idx = stateCursor++;
+          if (!(idx in stateValues)) {
+            stateValues[idx] = initial;
+          }
+          return [stateValues[idx] as T, (next: T) => { stateValues[idx] = next; }] as const;
+        },
+        useRef: <T,>(initial: T) => {
+          const idx = refCursor++;
+          if (!refValues[idx]) {
+            refValues[idx] = { current: initial };
+          }
+          return refValues[idx];
+        },
+        useEffect: () => {},
+        useMemo: <T,>(factory: () => T) => factory(),
+      };
+    });
+
+    const { CommandPalette: HookedPalette } = await import('./CommandPalette');
+    stateCursor = 0;
+    refCursor = 0;
+    const tree = HookedPalette({ open: true, commands: sampleCommands, onClose: vi.fn() });
+    const options = findAllElements(tree, (el) => el.props.role === 'option');
+    const moveOnSecond = options[1].props.onMouseMove as (event: { clientX: number; clientY: number }) => void;
+
+    // Initial synthetic hover under cursor records position without stealing focus.
+    moveOnSecond({ clientX: 120, clientY: 200 });
+    expect(stateValues[1]).toBe(0);
+
+    // Same / tiny jitter event does not hijack active selection.
+    moveOnSecond({ clientX: 121, clientY: 201 });
+    expect(stateValues[1]).toBe(0);
+
+    // Real intentional pointer movement updates active selection.
+    moveOnSecond({ clientX: 140, clientY: 220 });
+    expect(stateValues[1]).toBe(1);
+  });
+
   it('calls onSelect and onClose on clicking enabled option', async () => {
     const onSelect = vi.fn();
     const onClose = vi.fn();

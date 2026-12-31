@@ -24,6 +24,7 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
   const inputRef = useRef<HTMLInputElement | null>(null);
   const optionRefs = useRef<Array<HTMLLIElement | null>>([]);
   const navViaKeyboardRef = useRef(false);
+  const lastPointerPosRef = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
     if (!open) {
@@ -32,6 +33,7 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
     setQuery('');
     setActiveIndex(0);
     navViaKeyboardRef.current = false;
+    lastPointerPosRef.current = null;
     inputRef.current?.focus();
   }, [open]);
 
@@ -190,7 +192,18 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
                   ]
                     .filter(Boolean)
                     .join(' ')}
-                  onMouseMove={() => {
+                  onMouseMove={(event) => {
+                    const prev = lastPointerPosRef.current;
+                    if (!prev) {
+                      lastPointerPosRef.current = { x: event.clientX, y: event.clientY };
+                      return;
+                    }
+                    const movedEnough =
+                      Math.abs(event.clientX - prev.x) > 2 || Math.abs(event.clientY - prev.y) > 2;
+                    if (!movedEnough) {
+                      return;
+                    }
+                    lastPointerPosRef.current = { x: event.clientX, y: event.clientY };
                     if (activeIndex !== index) {
                       navViaKeyboardRef.current = false;
                       setActiveIndex(index);
