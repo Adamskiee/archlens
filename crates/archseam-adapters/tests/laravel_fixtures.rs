@@ -534,3 +534,123 @@ class Healthy {}
         output.diagnostics
     );
 }
+
+#[test]
+fn classifies_extended_laravel_layers() {
+    let project = TempProject::new("extended-layers");
+
+    let fixtures = [
+        (
+            "app/Http/Requests/StoreOrderRequest.php",
+            "namespace App\\Http\\Requests;\nclass StoreOrderRequest {}",
+            "class:App\\Http\\Requests\\StoreOrderRequest",
+            Layer::Request,
+        ),
+        (
+            "app/Http/Resources/OrderResource.php",
+            "namespace App\\Http\\Resources;\nclass OrderResource {}",
+            "class:App\\Http\\Resources\\OrderResource",
+            Layer::Resource,
+        ),
+        (
+            "app/Notifications/OrderShippedNotification.php",
+            "namespace App\\Notifications;\nclass OrderShippedNotification {}",
+            "class:App\\Notifications\\OrderShippedNotification",
+            Layer::Notification,
+        ),
+        (
+            "app/Mail/InvoiceMail.php",
+            "namespace App\\Mail;\nclass InvoiceMail {}",
+            "class:App\\Mail\\InvoiceMail",
+            Layer::Mail,
+        ),
+        (
+            "app/Rules/PositiveAmountRule.php",
+            "namespace App\\Rules;\nclass PositiveAmountRule {}",
+            "class:App\\Rules\\PositiveAmountRule",
+            Layer::Rule,
+        ),
+        (
+            "app/Casts/MoneyCast.php",
+            "namespace App\\Casts;\nclass MoneyCast {}",
+            "class:App\\Casts\\MoneyCast",
+            Layer::Cast,
+        ),
+        (
+            "app/Observers/OrderObserver.php",
+            "namespace App\\Observers;\nclass OrderObserver {}",
+            "class:App\\Observers\\OrderObserver",
+            Layer::Observer,
+        ),
+        (
+            "app/Providers/AppServiceProvider.php",
+            "namespace App\\Providers;\nclass AppServiceProvider {}",
+            "class:App\\Providers\\AppServiceProvider",
+            Layer::Provider,
+        ),
+        (
+            "app/Console/Commands/PruneOrdersCommand.php",
+            "namespace App\\Console\\Commands;\nclass PruneOrdersCommand {}",
+            "class:App\\Console\\Commands\\PruneOrdersCommand",
+            Layer::Command,
+        ),
+        (
+            "app/Repositories/OrderRepository.php",
+            "namespace App\\Repositories;\nclass OrderRepository {}",
+            "class:App\\Repositories\\OrderRepository",
+            Layer::Repository,
+        ),
+        (
+            "app/DTOs/OrderData.php",
+            "namespace App\\DTOs;\nclass OrderData {}",
+            "class:App\\DTOs\\OrderData",
+            Layer::Dto,
+        ),
+        (
+            "app/Enums/OrderStatus.php",
+            "namespace App\\Enums;\nenum OrderStatus: string { case Pending = 'pending'; }",
+            "class:App\\Enums\\OrderStatus",
+            Layer::Enum,
+        ),
+        (
+            "app/Traits/HasSlug.php",
+            "namespace App\\Traits;\ntrait HasSlug {}",
+            "class:App\\Traits\\HasSlug",
+            Layer::Trait,
+        ),
+        (
+            "database/seeders/OrderSeeder.php",
+            "namespace Database\\Seeders;\nclass OrderSeeder {}",
+            "class:Database\\Seeders\\OrderSeeder",
+            Layer::Seeder,
+        ),
+        (
+            "database/factories/OrderFactory.php",
+            "namespace Database\\Factories;\nclass OrderFactory {}",
+            "class:Database\\Factories\\OrderFactory",
+            Layer::Factory,
+        ),
+    ];
+
+    for (path, body, _, _) in &fixtures {
+        project.write(path, &format!("<?php\n{body}\n"));
+    }
+
+    let output = run_pipeline(&project.path, &[&LaravelAdapter], &[]).expect("pipeline succeeds");
+    assert!(
+        output.diagnostics.is_empty(),
+        "unexpected diagnostics: {:?}",
+        output.diagnostics
+    );
+
+    for (path, _, node_id, expected_layer) in &fixtures {
+        let node = output
+            .graph
+            .node(node_id)
+            .unwrap_or_else(|| panic!("missing node {node_id} for {path}"));
+        assert_eq!(
+            &node.layer, expected_layer,
+            "unexpected layer for {node_id} ({path})"
+        );
+    }
+}

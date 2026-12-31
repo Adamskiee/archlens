@@ -336,6 +336,75 @@ fn file_extension(rel_posix: &str) -> String {
         .to_ascii_lowercase()
 }
 
+fn classify_ts_layer(rel_posix: &str, file_name: &str, stem: &str, ext: &str) -> Layer {
+    let lower_path = format!("/{}", rel_posix.to_ascii_lowercase());
+    let lower_file = file_name.to_ascii_lowercase();
+    let lower_stem = stem.to_ascii_lowercase();
+    let test_suffix = format!(".test.{ext}");
+    let spec_suffix = format!(".spec.{ext}");
+
+    if lower_path.contains("/__tests__/")
+        || lower_file.ends_with(&test_suffix)
+        || lower_file.ends_with(&spec_suffix)
+    {
+        Layer::Test
+    } else if lower_path.contains("/config/") || lower_file.contains(".config.") {
+        Layer::Config
+    } else if lower_path.contains("/layouts/") || stem.ends_with("Layout") {
+        Layer::Layout
+    } else if lower_path.contains("/hooks/")
+        || stem
+            .strip_prefix("use")
+            .and_then(|rest| rest.chars().next())
+            .is_some_and(|ch| ch.is_ascii_uppercase())
+    {
+        Layer::Hook
+    } else if lower_path.contains("/stores/")
+        || lower_file.contains(".store.")
+        || stem.ends_with("Store")
+    {
+        Layer::Store
+    } else if lower_path.contains("/contexts/")
+        || lower_file.contains(".context.")
+        || stem.ends_with("Context")
+    {
+        Layer::Context
+    } else if lower_path.contains("/middleware/") || lower_stem == "middleware" {
+        Layer::Middleware
+    } else if lower_path.contains("/api/")
+        || lower_file.contains(".api.")
+        || stem.ends_with("Client")
+    {
+        Layer::Api
+    } else if lower_path.contains("/services/")
+        || lower_file.contains(".service.")
+        || stem.ends_with("Service")
+    {
+        Layer::Service
+    } else if lower_path.contains("/schemas/")
+        || lower_file.contains(".schema.")
+        || stem.ends_with("Schema")
+    {
+        Layer::Schema
+    } else if lower_path.contains("/types/")
+        || lower_file.contains(".types.")
+        || lower_stem == "types"
+    {
+        Layer::Type
+    } else if lower_path.contains("/utils/")
+        || lower_path.contains("/lib/")
+        || lower_path.contains("/helpers/")
+        || lower_file.contains(".util.")
+        || lower_file.contains(".utils.")
+    {
+        Layer::Util
+    } else if matches!(ext, "tsx" | "jsx" | "vue") {
+        Layer::Component
+    } else {
+        Layer::Other
+    }
+}
+
 fn classify_file(rel_posix: &str, ext: &str) -> (String, Layer, String, Option<String>) {
     if is_page_path(rel_posix) {
         let stem = normalize_page_stem(rel_posix);
@@ -345,22 +414,25 @@ fn classify_file(rel_posix: &str, ext: &str) -> (String, Layer, String, Option<S
         return (format!("page:{rel_posix}"), Layer::Page, stem, domain);
     }
 
-    let label = Path::new(rel_posix)
+    let path = Path::new(rel_posix);
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(rel_posix);
+    let label = path
         .file_stem()
         .and_then(|stem| stem.to_str())
         .unwrap_or(rel_posix)
         .to_string();
 
-    if matches!(ext, "tsx" | "jsx" | "vue") {
-        (
-            format!("component:{rel_posix}"),
-            Layer::Component,
-            label,
-            None,
-        )
+    let layer = classify_ts_layer(rel_posix, file_name, &label, ext);
+    let prefix = if matches!(ext, "tsx" | "jsx" | "vue") {
+        "component"
     } else {
-        (format!("module:{rel_posix}"), Layer::Other, label, None)
-    }
+        "module"
+    };
+
+    (format!("{prefix}:{rel_posix}"), layer, label, None)
 }
 
 #[derive(Debug, Default)]
