@@ -70,7 +70,7 @@ const ROOT_LAYOUT_OPTIONS: Record<string, string> = {
 };
 
 const EXPANDED_CLUSTER_LAYOUT_OPTIONS: Record<string, string> = {
-  'elk.padding': '[top=56,left=24,bottom=24,right=24]',
+  'elk.padding': '[top=74,left=24,bottom=24,right=24]',
 };
 
 const EMPTY_DIFF_COUNTS: DiffBadgeCounts = {

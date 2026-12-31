@@ -63,53 +63,58 @@ function ClusterNodeComponent({ data }: NodeProps<ClusterFlowNode>) {
       <Handle type="target" position={Position.Left} isConnectable={false} className="arch-handle" />
 
       <div className="arch-cluster-header nodrag">
-        <div className="arch-cluster-title-row">
-          <button
-            type="button"
-            className="arch-cluster-header-btn nodrag nopan"
-            aria-expanded={summary.expanded}
-            onClick={(event) => {
-              event.stopPropagation();
-              onToggleCluster?.(summary.id);
-            }}
-          >
+        <div className="arch-cluster-top">
+          <div className="arch-cluster-meta-left">
             <span className={`arch-cluster-kind arch-cluster-kind--${summary.kind}`}>
               {summary.kind}
-            </span>
-            <span className="arch-cluster-label" title={summary.label}>
-              {summary.label}
             </span>
             <span className="arch-cluster-count" title={`${summary.node_count} entities`}>
               {summary.node_count}
             </span>
-          </button>
-          {canFocus && (
+          </div>
+          <div className="arch-cluster-meta-right">
+            {canFocus && (
+              <button
+                type="button"
+                className="arch-cluster-focus nodrag nopan"
+                aria-label={`Focus ${summary.label} domain`}
+                title={`Isolate ${summary.label} feature subgraph`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onFocusCluster?.(summary);
+                }}
+              >
+                Focus
+              </button>
+            )}
             <button
               type="button"
-              className="arch-cluster-focus nodrag nopan"
-              aria-label={`Focus ${summary.label} domain`}
-              title={`Isolate ${summary.label} feature subgraph`}
+              className="arch-cluster-toggle nodrag nopan"
+              aria-expanded={summary.expanded}
+              aria-label={`${summary.expanded ? 'Collapse' : 'Expand'} ${summary.label} cluster`}
               onClick={(event) => {
                 event.stopPropagation();
-                onFocusCluster?.(summary);
+                onToggleCluster?.(summary.id);
               }}
             >
-              Focus
+              {summary.expanded ? '−' : '+'}
             </button>
-          )}
-          <button
-            type="button"
-            className="arch-cluster-toggle nodrag nopan"
-            aria-expanded={summary.expanded}
-            aria-label={`${summary.expanded ? 'Collapse' : 'Expand'} ${summary.label} cluster`}
-            onClick={(event) => {
-              event.stopPropagation();
-              onToggleCluster?.(summary.id);
-            }}
-          >
-            {summary.expanded ? '−' : '+'}
-          </button>
+          </div>
         </div>
+
+        <button
+          type="button"
+          className="arch-cluster-header-btn nodrag nopan"
+          aria-expanded={summary.expanded}
+          onClick={(event) => {
+            event.stopPropagation();
+            onToggleCluster?.(summary.id);
+          }}
+        >
+          <span className="arch-cluster-label" title={summary.label}>
+            {summary.label}
+          </span>
+        </button>
 
         {hasDiff && (
           <div className="arch-cluster-diff">

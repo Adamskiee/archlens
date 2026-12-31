@@ -50,12 +50,15 @@ describe('ClusterNode and EntityNode rendering', () => {
     );
 
     expect(html).toContain('arch-cluster--collapsed');
+    expect(html).toContain('arch-cluster-top');
     expect(html).toContain('arch-cluster-header-btn');
     expect(html).toContain('arch-node--dimmed');
     expect(html).toContain('aria-expanded="false"');
     expect(html).toContain('arch-cluster-kind');
     expect(html).toContain('>domain<');
     expect(html).toContain('&lt;script&gt;Orders&lt;/script&gt;');
+    expect(html.indexOf('arch-cluster-top')).toBeLessThan(html.indexOf('arch-cluster-header-btn'));
+    expect(html.indexOf('arch-cluster-header-btn')).toBeLessThan(html.indexOf('arch-cluster-label'));
     expect(html).not.toContain('<script>Orders</script>');
     expect(html).not.toContain('arch-badge');
     expect(html).not.toContain('arch-pill');
