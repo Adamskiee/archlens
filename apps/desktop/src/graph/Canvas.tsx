@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  applyNodeChanges,
   Background,
   BackgroundVariant,
   Controls,
@@ -133,53 +134,34 @@ function CanvasInner({
   const colorMode = colorModeProp ?? (prefersLight ? 'light' : 'dark');
   const isLight = colorMode === 'light';
   const [hoveredEdge, setHoveredEdge] = useState<EdgeTooltipState | null>(null);
-  const [liveDragPositions, setLiveDragPositions] = useState<Record<string, { x: number; y: number }>>({});
+  const [localNodes, setLocalNodes] = useState<Node[]>(nodes);
   const pendingFocusRef = useRef<FocusTarget | null>(null);
   const pendingAnchorRef = useRef<PendingAnchor | null>(null);
-  const nodesRef = useRef(nodes);
+  const nodesRef = useRef(localNodes);
 
-  const renderedNodes = useMemo(() => {
-    if (Object.keys(liveDragPositions).length === 0) {
-      return nodes;
-    }
-    return nodes.map((node) => {
-      const dragPos = liveDragPositions[node.id];
-      if (!dragPos) {
-        return node;
+  useEffect(() => {
+    setLocalNodes((prev) => {
+      if (prev.length === 0) {
+        return nodes;
       }
-      return { ...node, position: dragPos };
+      const prevById = new Map(prev.map((node) => [node.id, node]));
+      return nodes.map((node) => {
+        const existing = prevById.get(node.id);
+        if (!existing?.measured) {
+          return node;
+        }
+        return { ...node, measured: existing.measured };
+      });
     });
-  }, [liveDragPositions, nodes]);
+  }, [nodes]);
 
   const handleNodesChange = useCallback((changes: NodeChange[]) => {
-    let changed = false;
-    setLiveDragPositions((prev) => {
-      let next = prev;
-      for (const change of changes) {
-        if (change.type !== 'position') {
-          continue;
-        }
-        if (change.dragging && change.position) {
-          if (next === prev) {
-            next = { ...prev };
-          }
-          next[change.id] = change.position;
-          changed = true;
-        } else if (!change.dragging && change.id in next) {
-          if (next === prev) {
-            next = { ...prev };
-          }
-          delete next[change.id];
-          changed = true;
-        }
-      }
-      return changed ? next : prev;
-    });
+    setLocalNodes((prev) => applyNodeChanges(changes, prev));
   }, []);
 
   useEffect(() => {
-    nodesRef.current = nodes;
-  }, [nodes]);
+    nodesRef.current = localNodes;
+  }, [localNodes]);
 
   // Only re-fit viewport when the set of visible nodes changes (project load, cluster toggle, focus),
   // not when an already-visible entity node merely expands or collapses its inline symbols.
@@ -313,7 +295,7 @@ function CanvasInner({
   return (
     <NeighborExpandContext.Provider value={onExpandNeighbors ? handleExpandNeighbors : null}>
       <ReactFlow
-        nodes={renderedNodes}
+        nodes={localNodes}
         edges={edges}
         nodeTypes={nodeTypes}
         nodesDraggable
@@ -323,14 +305,6 @@ function CanvasInner({
         elementsSelectable
         onNodesChange={handleNodesChange}
         onNodeDragStop={(_event, node) => {
-          setLiveDragPositions((prev) => {
-            if (!(node.id in prev)) {
-              return prev;
-            }
-            const next = { ...prev };
-            delete next[node.id];
-            return next;
-          });
           onNodePositionChange?.(node.id, {
             x: Math.round(node.position.x),
             y: Math.round(node.position.y),
