@@ -3329,3 +3329,54 @@ body,
     transition: none;
   }
 }
+
+/* Accessible Help Tooltip & Structural Alert Tab Description (#106) */
+.arch-tooltip-anchor {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.arch-tooltip-bubble {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  width: max-content;
+  max-width: 260px;
+  padding: 6px 9px;
+  border-radius: 6px;
+  background-color: var(--bg-edge-tooltip);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-elevated);
+  color: var(--text-primary);
+  font-size: 0.78rem;
+  font-weight: 400;
+  line-height: 1.35;
+  white-space: normal;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 120ms ease, visibility 120ms ease;
+}
+
+.arch-tooltip-bubble--open,
+.arch-tooltip-anchor:hover > .arch-tooltip-bubble,
+.arch-tooltip-anchor:focus-within > .arch-tooltip-bubble {
+  opacity: 1;
+  visibility: visible;
+}
+
+.arch-structural-tab-desc {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arch-tooltip-bubble {
+    transition: none;
+  }
+}

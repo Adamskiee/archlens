@@ -170,6 +170,14 @@ describe('StructuralDiffAlerts', () => {
       <ExpandedAlerts data={makeResponse()} onFocusNode={vi.fn()} />,
     );
     expect(html).toContain('aria-expanded="true"');
+    expect(html).toContain('role="tooltip"');
+    expect(html).toContain('aria-describedby=');
+    expect(html).toContain('arch-structural-tab-desc');
+    expect(html).toContain('All (3)');
+    expect(html).toContain('Lost Signals (1)');
+    expect(html).toContain('Cycles (1)');
+    expect(html).toContain('Cross-Domain (1)');
+    expect(html).toContain('Edges (+1/−1)');
     expect(html).toContain('Lost after-commit dispatch on Create');
     expect(html).toContain('after-commit dispatch');
     expect(html).toContain('New circular dependency (2 nodes)');
@@ -179,6 +187,9 @@ describe('StructuralDiffAlerts', () => {
     expect(html).toContain('Added Edges (1)');
     expect(html).toContain('billing:Charge');
     expect(html).toContain('orders:Create');
+    expect(html).toMatch(/circular dependency|Directed Acyclic Graph/i);
+    expect(html).toMatch(/bounded contexts/i);
+    expect(html).toMatch(/runtime safety guard/i);
     vi.doUnmock('react');
   });
 });
