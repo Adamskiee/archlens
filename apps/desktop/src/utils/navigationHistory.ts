@@ -182,3 +182,52 @@ export function buildBreadcrumbs(history: NavigationHistoryState): BreadcrumbIte
     isCurrent: idx === history.index,
   }));
 }
+
+/**
+ * Appends an entry to the opt-in pinned breadcrumb trail:
+ * - Skips if an entry with the same key is already pinned.
+ * - Caps trail length at `maxLength` by dropping oldest entries from the front.
+ */
+export function pinBreadcrumb(
+  trail: NavigationHistoryEntry[],
+  entry: NavigationHistoryEntry,
+  maxLength: number = MAX_HISTORY_LENGTH,
+): NavigationHistoryEntry[] {
+  if (trail.some((item) => item.key === entry.key)) {
+    return trail;
+  }
+  const next = [...trail, entry];
+  const safeCap = Math.max(1, maxLength);
+  const overflow = next.length > safeCap ? next.length - safeCap : 0;
+  return overflow > 0 ? next.slice(overflow) : next;
+}
+
+/** Returns an empty opt-in pinned breadcrumb trail. */
+export function clearBreadcrumbs(): NavigationHistoryEntry[] {
+  return [];
+}
+
+/** Removes the pinned breadcrumb entry matching `key`, returning the same array if absent. */
+export function removeBreadcrumb(
+  trail: NavigationHistoryEntry[],
+  key: string,
+): NavigationHistoryEntry[] {
+  const index = trail.findIndex((item) => item.key === key);
+  if (index === -1) {
+    return trail;
+  }
+  return [...trail.slice(0, index), ...trail.slice(index + 1)];
+}
+
+/** Maps opt-in pinned breadcrumb entries into display items, marking `currentKey` as current. */
+export function toPinnedBreadcrumbItems(
+  trail: NavigationHistoryEntry[],
+  currentKey: string | null,
+): BreadcrumbItem[] {
+  return trail.map((entry, index) => ({
+    index,
+    key: entry.key,
+    label: entry.label,
+    isCurrent: currentKey !== null && entry.key === currentKey,
+  }));
+}

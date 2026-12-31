@@ -5,14 +5,18 @@ import {
   buildNavigationKey,
   canGoBack,
   canGoForward,
+  clearBreadcrumbs,
   createHistory,
   deserializeFocusState,
   formatNavigationLabel,
   goBack,
   goForward,
   jumpToHistory,
+  pinBreadcrumb,
   pushHistory,
+  removeBreadcrumb,
   serializeFocusState,
+  toPinnedBreadcrumbItems,
   type NavigationHistoryEntry,
   type SerializableFocusSnapshot,
 } from './navigationHistory';
@@ -195,5 +199,52 @@ describe('navigationHistory', () => {
     expect(
       formatNavigationLabel('PollController', 'VotePollRequest', 'ctrl:poll', pinnedAndPruned),
     ).toBe('PollController (+1 pinned, -2 pruned)');
+  });
+
+  it('pins breadcrumbs, deduplicates by key, and caps length dropping oldest entries', () => {
+    const a = makeEntry('a', 'Node A');
+    const b = makeEntry('b', 'Node B');
+    const c = makeEntry('c', 'Node C');
+
+    let trail = clearBreadcrumbs();
+    expect(trail).toEqual([]);
+
+    trail = pinBreadcrumb(trail, a, 2);
+    trail = pinBreadcrumb(trail, b, 2);
+    expect(trail.map((item) => item.label)).toEqual(['Node A', 'Node B']);
+
+    // Duplicate key is ignored without reordering.
+    expect(pinBreadcrumb(trail, a, 2)).toBe(trail);
+
+    // Adding beyond maxLength drops oldest entries from the front.
+    trail = pinBreadcrumb(trail, c, 2);
+    expect(trail.map((item) => item.label)).toEqual(['Node B', 'Node C']);
+  });
+
+  it('removes a single pinned breadcrumb by key without altering others', () => {
+    const a = makeEntry('a', 'Node A');
+    const b = makeEntry('b', 'Node B');
+    const c = makeEntry('c', 'Node C');
+    const trail = [a, b, c];
+
+    const withoutB = removeBreadcrumb(trail, b.key);
+    expect(withoutB.map((item) => item.label)).toEqual(['Node A', 'Node C']);
+    expect(removeBreadcrumb(trail, 'missing-key')).toBe(trail);
+  });
+
+  it('converts pinned trail entries into BreadcrumbItem objects with isCurrent flag', () => {
+    const a = makeEntry('a', 'Node A');
+    const b = makeEntry('b', 'Node B');
+    const trail = [a, b];
+
+    expect(toPinnedBreadcrumbItems(trail, b.key)).toEqual([
+      { index: 0, key: a.key, label: 'Node A', isCurrent: false },
+      { index: 1, key: b.key, label: 'Node B', isCurrent: true },
+    ]);
+    expect(toPinnedBreadcrumbItems(trail, null)).toEqual([
+      { index: 0, key: a.key, label: 'Node A', isCurrent: false },
+      { index: 1, key: b.key, label: 'Node B', isCurrent: false },
+    ]);
+    expect(toPinnedBreadcrumbItems([], a.key)).toEqual([]);
   });
 });
