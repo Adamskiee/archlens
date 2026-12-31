@@ -93,6 +93,15 @@ import {
   type DiffStatus,
   type GraphLayoutResult,
 } from './graph/layout';
+import {
+  applyPositionOverrides,
+  buildNodePositionsKey,
+  clearNodePositions,
+  loadNodePositions,
+  saveNodePositions,
+  type NodePosition,
+  type NodePositionMap,
+} from './graph/nodePositions';
 import { applyStructuralDiffDecorations } from './graph/structuralDiff';
 import {
   exportContextMarkdown,
@@ -235,6 +244,7 @@ export function App() {
     nodes: [],
     edges: [],
   });
+  const [positionOverrides, setPositionOverrides] = useState<NodePositionMap>({});
   const [filterQuery, setFilterQuery] = useState('');
   const [hiddenEdgeKinds, setHiddenEdgeKinds] = useState<string[]>([]);
   const [showInferredEdges, setShowInferredEdges] = useState(true);
@@ -414,6 +424,62 @@ export function App() {
     }
     setSavedViews(loadSavedViews(projectSummary.project_root));
   }, [projectSummary?.project_root]);
+
+  const positionScopeKey = useMemo(() => {
+    if (!projectSummary?.project_root) {
+      return null;
+    }
+    if (focusCanvasState.active && focusCanvasState.anchorNodeId) {
+      return buildNodePositionsKey(
+        projectSummary.project_root,
+        `focus:${focusCanvasState.anchorNodeId}`,
+      );
+    }
+    if (focusedDomain) {
+      return buildNodePositionsKey(projectSummary.project_root, `domain:${focusedDomain}`);
+    }
+    return buildNodePositionsKey(projectSummary.project_root, 'full');
+  }, [
+    focusCanvasState.active,
+    focusCanvasState.anchorNodeId,
+    focusedDomain,
+    projectSummary?.project_root,
+  ]);
+
+  useEffect(() => {
+    if (!positionScopeKey) {
+      setPositionOverrides({});
+      return;
+    }
+    setPositionOverrides(loadNodePositions(positionScopeKey));
+  }, [positionScopeKey]);
+
+  const handleNodePositionChange = useCallback(
+    (nodeId: string, position: NodePosition) => {
+      if (!positionScopeKey) {
+        return;
+      }
+      setPositionOverrides((prev) => {
+        const next: NodePositionMap = {
+          ...prev,
+          [nodeId]: position,
+        };
+        saveNodePositions(positionScopeKey, next);
+        return next;
+      });
+    },
+    [positionScopeKey],
+  );
+
+  const hasPositionOverrides = Object.keys(positionOverrides).length > 0;
+
+  const handleResetLayout = useCallback(() => {
+    if (!positionScopeKey) {
+      return;
+    }
+    clearNodePositions(positionScopeKey);
+    setPositionOverrides({});
+  }, [positionScopeKey]);
 
   useEffect(() => {
     if (!projectSummary) {
@@ -1593,6 +1659,15 @@ export function App() {
         return;
       }
 
+      if (matchesShortcut(event, SHORTCUTS.resetLayout)) {
+        if (!hasProjectRef.current) {
+          return;
+        }
+        event.preventDefault();
+        handleResetLayout();
+        return;
+      }
+
       if (matchesShortcut(event, SHORTCUTS.toggleDiff)) {
         event.preventDefault();
         setInspectorHidden((prev) => !prev);
@@ -1729,6 +1804,7 @@ export function App() {
     handlePinBreadcrumb,
     handlePruneSelected,
     handleRefresh,
+    handleResetLayout,
     handleToggleIsolateFocus,
     triggerViewportAction,
   ]);
@@ -2010,7 +2086,14 @@ export function App() {
       recentlyModifiedNodeIds,
       hiddenNeighborsByNode,
     });
-    return applyStructuralDiffDecorations(decorated, diffEnabled ? structuralDiff : null);
+    const decoratedWithStructural = applyStructuralDiffDecorations(
+      decorated,
+      diffEnabled ? structuralDiff : null,
+    );
+    return {
+      ...decoratedWithStructural,
+      nodes: applyPositionOverrides(decoratedWithStructural.nodes, positionOverrides),
+    };
   }, [
       activeMethod,
       baseLayoutElements,
@@ -2026,6 +2109,7 @@ export function App() {
       handleToggleNodeExpand,
       hiddenNeighborsByNode,
       impactHighlight,
+      positionOverrides,
       recentlyModifiedNodeIds,
       multiSelectedNodeIds,
       selectedEdgeId,
@@ -2168,6 +2252,19 @@ export function App() {
         onSelect: () => void handleFindPathBetweenSelected(),
       },
       {
+        id: SHORTCUTS.resetLayout.id,
+        label: SHORTCUTS.resetLayout.label,
+        category: SHORTCUTS.resetLayout.category,
+        shortcut: formatShortcut(SHORTCUTS.resetLayout),
+        disabled: !hasProject || !hasPositionOverrides,
+        disabledReason: !hasProject
+          ? 'Open a project first'
+          : !hasPositionOverrides
+            ? 'No custom node positions saved'
+            : undefined,
+        onSelect: handleResetLayout,
+      },
+      {
         id: SHORTCUTS.viewDiff.id,
         label: diffEnabled ? 'Disable Git Diff Overlay' : 'Enable Git Diff Overlay',
         category: SHORTCUTS.viewDiff.category,
@@ -2236,12 +2333,14 @@ export function App() {
       handleForceRescan,
       handleOpenFolder,
       handleRefresh,
+      handleResetLayout,
       handleToggleDiff,
       handleToggleIsolateFocus,
       handleTogglePanelTab,
       handleTogglePinSelected,
       handleToggleWatch,
       hasClusters,
+      hasPositionOverrides,
       hasProject,
       isSelectedPinned,
       loading,
@@ -2594,6 +2693,15 @@ export function App() {
                         disabled={!hasClusters}
                       >
                         Fit View
+                      </button>
+                      <button
+                        type="button"
+                        className="arch-btn"
+                        onClick={handleResetLayout}
+                        disabled={!hasProject || !hasPositionOverrides}
+                        title={`Reset Layout (${formatShortcut(SHORTCUTS.resetLayout)})`}
+                      >
+                        Reset Layout
                       </button>
                     </div>
                   </div>
@@ -3072,6 +3180,7 @@ export function App() {
               onSelectEntity={handleSelectEntity}
               onSelectEdge={setSelectedEdgeId}
               onExpandNeighbors={handleExpandFocusNeighbors}
+              onNodePositionChange={handleNodePositionChange}
             />
           </div>
         )}

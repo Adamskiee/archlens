@@ -9,6 +9,7 @@ import {
   useReactFlow,
   type Edge,
   type Node,
+  type NodeChange,
   type NodeTypes,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
@@ -53,6 +54,7 @@ export interface CanvasProps {
   onSelectEntity?: (nodeId: string | null, options?: { additive?: boolean }) => void;
   onSelectEdge?: (edgeId: string | null) => void;
   onExpandNeighbors?: ExpandNeighborsHandler;
+  onNodePositionChange?: (nodeId: string, position: { x: number; y: number }) => void;
 }
 
 interface PendingAnchor {
@@ -123,6 +125,7 @@ function CanvasInner({
   onSelectEntity,
   onSelectEdge,
   onExpandNeighbors,
+  onNodePositionChange,
 }: CanvasProps) {
   const { fitView, getViewport, setCenter, setViewport, getZoom, zoomIn, zoomOut } = useReactFlow();
   const prefersLight = useMediaQuery('(prefers-color-scheme: light)');
@@ -130,9 +133,49 @@ function CanvasInner({
   const colorMode = colorModeProp ?? (prefersLight ? 'light' : 'dark');
   const isLight = colorMode === 'light';
   const [hoveredEdge, setHoveredEdge] = useState<EdgeTooltipState | null>(null);
+  const [liveDragPositions, setLiveDragPositions] = useState<Record<string, { x: number; y: number }>>({});
   const pendingFocusRef = useRef<FocusTarget | null>(null);
   const pendingAnchorRef = useRef<PendingAnchor | null>(null);
   const nodesRef = useRef(nodes);
+
+  const renderedNodes = useMemo(() => {
+    if (Object.keys(liveDragPositions).length === 0) {
+      return nodes;
+    }
+    return nodes.map((node) => {
+      const dragPos = liveDragPositions[node.id];
+      if (!dragPos) {
+        return node;
+      }
+      return { ...node, position: dragPos };
+    });
+  }, [liveDragPositions, nodes]);
+
+  const handleNodesChange = useCallback((changes: NodeChange[]) => {
+    let changed = false;
+    setLiveDragPositions((prev) => {
+      let next = prev;
+      for (const change of changes) {
+        if (change.type !== 'position') {
+          continue;
+        }
+        if (change.dragging && change.position) {
+          if (next === prev) {
+            next = { ...prev };
+          }
+          next[change.id] = change.position;
+          changed = true;
+        } else if (!change.dragging && change.id in next) {
+          if (next === prev) {
+            next = { ...prev };
+          }
+          delete next[change.id];
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, []);
 
   useEffect(() => {
     nodesRef.current = nodes;
@@ -270,14 +313,29 @@ function CanvasInner({
   return (
     <NeighborExpandContext.Provider value={onExpandNeighbors ? handleExpandNeighbors : null}>
       <ReactFlow
-        nodes={nodes}
+        nodes={renderedNodes}
         edges={edges}
         nodeTypes={nodeTypes}
-        nodesDraggable={false}
+        nodesDraggable
         nodesConnectable={false}
         deleteKeyCode={null}
         multiSelectionKeyCode={null}
         elementsSelectable
+        onNodesChange={handleNodesChange}
+        onNodeDragStop={(_event, node) => {
+          setLiveDragPositions((prev) => {
+            if (!(node.id in prev)) {
+              return prev;
+            }
+            const next = { ...prev };
+            delete next[node.id];
+            return next;
+          });
+          onNodePositionChange?.(node.id, {
+            x: Math.round(node.position.x),
+            y: Math.round(node.position.y),
+          });
+        }}
         onNodeClick={(event, node) => {
           if (node.type === 'entity') {
             onSelectEdge?.(null);
@@ -366,6 +424,7 @@ export function Canvas({
   onSelectEntity,
   onSelectEdge,
   onExpandNeighbors,
+  onNodePositionChange,
 }: CanvasProps) {
   return (
     <div className="arch-canvas">
@@ -379,6 +438,7 @@ export function Canvas({
           onSelectEntity={onSelectEntity}
           onSelectEdge={onSelectEdge}
           onExpandNeighbors={onExpandNeighbors}
+          onNodePositionChange={onNodePositionChange}
         />
       </ReactFlowProvider>
     </div>
