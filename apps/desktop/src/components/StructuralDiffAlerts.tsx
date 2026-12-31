@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import type { StructuralAlert, StructuralDiffResponse } from '../api/tauri';
 import { formatSignalLabel } from '../graph/structuralDiff';
+import { getStructuralAlertMeta } from '../utils/descriptions';
+import { HelpTooltip } from './HelpTooltip';
 
 export type StructuralAlertTab =
   | 'all'
@@ -83,6 +85,7 @@ export function StructuralDiffAlerts({
         ? []
         : alerts.filter((alert) => alert.kind === activeTab);
   const showEdges = activeTab === 'all' || activeTab === 'edges';
+  const activeMeta = getStructuralAlertMeta(activeTab);
 
   return (
     <section className="arch-structural-bar" aria-label="Structural diff review alerts">
@@ -129,34 +132,45 @@ export function StructuralDiffAlerts({
                 ['cross_domain_edge', `Cross-Domain (${counts.cross_domain_edges})`],
                 ['edges', `Edges (+${addedEdges.length}/−${removedEdges.length})`],
               ] as const
-            ).map(([tab, label]) => (
-              <button
-                key={tab}
-                type="button"
-                className={
-                  activeTab === tab
-                    ? 'arch-pill arch-pill--muted arch-pill--filter-active'
-                    : 'arch-pill arch-pill--muted'
-                }
-                aria-pressed={activeTab === tab}
-                onClick={() => setActiveTab(tab)}
-              >
-                {label}
-              </button>
-            ))}
+            ).map(([tab, label]) => {
+              const meta = getStructuralAlertMeta(tab);
+              return (
+                <HelpTooltip key={tab} description={`${meta.summary} ${meta.whyItMatters}`}>
+                  <button
+                    type="button"
+                    className={
+                      activeTab === tab
+                        ? 'arch-pill arch-pill--muted arch-pill--filter-active'
+                        : 'arch-pill arch-pill--muted'
+                    }
+                    aria-pressed={activeTab === tab}
+                    onClick={() => setActiveTab(tab)}
+                  >
+                    {label}
+                  </button>
+                </HelpTooltip>
+              );
+            })}
           </div>
+
+          <p className="arch-structural-tab-desc">{`${activeMeta.summary} ${activeMeta.whyItMatters}`}</p>
 
           {visibleAlerts.length > 0 && (
             <ul className="arch-structural-list">
               {visibleAlerts.map((alert) => {
                 const badge = alertKindBadge(alert.kind);
+                const alertMeta = getStructuralAlertMeta(alert.kind);
                 return (
                   <li
                     key={alert.id}
                     className={`arch-structural-item arch-structural-item--${alert.severity}`}
                   >
                     <div className="arch-structural-item-header">
-                      <span className={badge.className}>{badge.label}</span>
+                      <HelpTooltip description={`${alertMeta.summary} ${alertMeta.whyItMatters}`}>
+                        <span className={badge.className} tabIndex={0}>
+                          {badge.label}
+                        </span>
+                      </HelpTooltip>
                       <span className="arch-structural-item-title">{alert.title}</span>
                       {alert.signal_field && (
                         <span className="arch-pill arch-pill--muted">

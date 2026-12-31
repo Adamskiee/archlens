@@ -3330,6 +3330,125 @@ body,
   }
 }
 
+/* Accessible Help Tooltip & Structural Alert Tab Description (#106) */
+.arch-tooltip-anchor {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.arch-tooltip-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.arch-tooltip-bubble {
+  position: fixed;
+  z-index: 1000;
+  width: max-content;
+  max-width: 280px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  background-color: var(--bg-edge-tooltip);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-elevated);
+  color: var(--text-primary);
+  font-size: 0.78rem;
+  font-weight: 400;
+  line-height: 1.4;
+  white-space: normal;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 100ms ease, visibility 100ms ease;
+}
+
+.arch-tooltip-bubble--open {
+  opacity: 1;
+  visibility: visible;
+}
+
+.arch-structural-tab-desc {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arch-tooltip-bubble {
+    transition: none;
+  }
+}
+
+/* Node Inspector progressive disclosure (#111) */
+.arch-inspector-meta-line {
+  margin: 0;
+  font-size: 0.846rem;
+  font-weight: 500;
+  color: var(--text-muted);
+  word-break: break-word;
+}
+
+.arch-inspector-collapse-btn {
+  appearance: none;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0;
+  border: none;
+  border-bottom: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  text-align: left;
+  transition: color 120ms ease, border-color 120ms ease;
+}
+
+.arch-inspector-collapse-btn:hover {
+  color: var(--text-primary);
+  border-bottom-color: var(--border-strong);
+}
+
+.arch-inspector-collapse-btn:hover .arch-inspector-section-title {
+  color: var(--text-primary);
+}
+
+.arch-inspector-collapse-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.arch-inspector-collapse-chevron {
+  font-size: 0.846rem;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.arch-inspector-collapse-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.arch-inspector-edge-meta--inline {
+  display: block;
+  font-size: 0.769rem;
+  color: var(--text-muted);
+  line-height: 1.35;
+  word-break: break-word;
+}
+
 /* Opt-in Pinned Breadcrumb Controls (#105) */
 .arch-breadcrumb-actions {
   display: inline-flex;

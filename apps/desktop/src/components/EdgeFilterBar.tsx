@@ -1,3 +1,6 @@
+import { INFERRED_EDGE_META, getEdgeKindMeta } from '../utils/descriptions';
+import { HelpTooltip } from './HelpTooltip';
+
 export interface EdgeFilterBarProps {
   kinds: readonly string[];
   hiddenKinds: ReadonlySet<string>;
@@ -28,36 +31,40 @@ export function EdgeFilterBar({
       <div className="arch-edge-filter-chips">
         {kinds.map((kind) => {
           const active = !hiddenKinds.has(kind);
+          const meta = getEdgeKindMeta(kind);
           return (
-            <button
-              key={kind}
-              type="button"
-              className={
-                active
-                  ? 'arch-edge-filter-chip arch-edge-filter-chip--active'
-                  : 'arch-edge-filter-chip'
-              }
-              aria-pressed={active}
-              title={active ? `Hide ${kind} edges` : `Show ${kind} edges`}
-              onClick={() => onToggleKind(kind)}
-            >
-              {kind}
-            </button>
+            <HelpTooltip key={kind} description={meta.description}>
+              <button
+                type="button"
+                className={
+                  active
+                    ? 'arch-edge-filter-chip arch-edge-filter-chip--active'
+                    : 'arch-edge-filter-chip'
+                }
+                aria-pressed={active}
+                aria-label={active ? `Hide ${meta.label} edges` : `Show ${meta.label} edges`}
+                onClick={() => onToggleKind(kind)}
+              >
+                {meta.label}
+              </button>
+            </HelpTooltip>
           );
         })}
-        <button
-          type="button"
-          className={
-            showInferred
-              ? 'arch-edge-filter-chip arch-edge-filter-chip--inferred arch-edge-filter-chip--active'
-              : 'arch-edge-filter-chip arch-edge-filter-chip--inferred'
-          }
-          aria-pressed={showInferred}
-          title={showInferred ? 'Hide inferred edges' : 'Show inferred edges'}
-          onClick={onToggleInferred}
-        >
-          Inferred
-        </button>
+        <HelpTooltip description={INFERRED_EDGE_META.description}>
+          <button
+            type="button"
+            className={
+              showInferred
+                ? 'arch-edge-filter-chip arch-edge-filter-chip--inferred arch-edge-filter-chip--active'
+                : 'arch-edge-filter-chip arch-edge-filter-chip--inferred'
+            }
+            aria-pressed={showInferred}
+            aria-label={showInferred ? 'Hide inferred edges' : 'Show inferred edges'}
+            onClick={onToggleInferred}
+          >
+            {INFERRED_EDGE_META.label}
+          </button>
+        </HelpTooltip>
         {hasActiveFilter && (
           <button
             type="button"

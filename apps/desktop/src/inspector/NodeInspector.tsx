@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import {
   getGitDiffHunk,
@@ -66,18 +66,94 @@ function formatSignalList(signals: RuntimeSignals): Array<{ key: string; label: 
   return items;
 }
 
+interface CollapsibleSectionProps {
+  title: string;
+  count?: number;
+  defaultOpen?: boolean;
+  className?: string;
+  resetKey?: string | null;
+  children: ReactNode;
+}
+
+function CollapsibleSection({
+  title,
+  count,
+  defaultOpen = false,
+  className,
+  resetKey,
+  children,
+}: CollapsibleSectionProps) {
+  const [open, setOpen] = useState(defaultOpen);
+  const panelId = useId();
+  const prevResetKeyRef = useRef(resetKey);
+
+  useEffect(() => {
+    if (prevResetKeyRef.current !== resetKey) {
+      prevResetKeyRef.current = resetKey;
+      setOpen(defaultOpen);
+    }
+  }, [resetKey, defaultOpen]);
+
+  const sectionClass = className
+    ? `arch-inspector-section ${className}`
+    : 'arch-inspector-section';
+  const heading = count !== undefined ? `${title} (${count})` : title;
+
+  return (
+    <section className={sectionClass}>
+      <button
+        type="button"
+        className="arch-inspector-collapse-btn"
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => setOpen((prev) => !prev)}
+      >
+        <span className="arch-inspector-section-title">{heading}</span>
+        <span className="arch-inspector-collapse-chevron" aria-hidden="true">
+          {open ? '▾' : '▸'}
+        </span>
+      </button>
+      {open && (
+        <div id={panelId} className="arch-inspector-collapse-body">
+          {children}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function formatEdgeMeta(edge: EdgeDetail): string {
+  const parts = [edge.kind];
+  if (edge.confidence === 'inferred') {
+    parts.push('inferred');
+  }
+  if (edge.from_method) {
+    parts.push(`method: ${edge.from_method}`);
+  }
+  if (edge.label) {
+    parts.push(edge.label);
+  }
+  return parts.join(' · ');
+}
+
 function EdgeList({
   title,
   edges,
+  resetKey,
   onSelectNeighbor,
 }: {
   title: string;
   edges: EdgeDetail[];
+  resetKey: string | null;
   onSelectNeighbor: (nodeId: string, clusterId: string) => void;
 }) {
   return (
-    <section className="arch-inspector-section">
-      <h3 className="arch-inspector-section-title">{`${title} (${edges.length})`}</h3>
+    <CollapsibleSection
+      title={title}
+      count={edges.length}
+      defaultOpen={false}
+      resetKey={resetKey}
+    >
       {edges.length === 0 ? (
         <p className="arch-inspector-empty">None</p>
       ) : (
@@ -97,23 +173,14 @@ function EdgeList({
                   {edge.other_label}
                 </span>
               </button>
-              <div className="arch-inspector-edge-meta">
-                <span className="arch-pill arch-pill--layer">{edge.kind}</span>
-                {edge.confidence === 'inferred' && (
-                  <span className="arch-pill arch-pill--muted">inferred</span>
-                )}
-                {edge.from_method && (
-                  <span className="arch-pill arch-pill--muted">{`method: ${edge.from_method}`}</span>
-                )}
-                {edge.label && (
-                  <span className="arch-pill arch-pill--muted">{edge.label}</span>
-                )}
+              <div className="arch-inspector-edge-meta arch-inspector-edge-meta--inline">
+                {formatEdgeMeta(edge)}
               </div>
             </li>
           ))}
         </ul>
       )}
-    </section>
+    </CollapsibleSection>
   );
 }
 
@@ -339,6 +406,18 @@ export function NodeInspector({
     ? `${details.node.file}${details.node.line !== null ? `:${details.node.line}` : ''}`
     : null;
 
+  const metaParts: string[] = [];
+  if (details) {
+    metaParts.push(details.node.layer);
+    if (details.node.domain) {
+      metaParts.push(details.node.domain);
+    }
+    if (diffStatus) {
+      metaParts.push(diffStatus);
+    }
+  }
+  const hasSymbolQuery = symbolQuery.trim().length > 0;
+
   return (
     <aside className="arch-inspector" aria-label="Node inspector">
       <div className="arch-inspector-header">
@@ -347,15 +426,7 @@ export function NodeInspector({
             {details ? details.node.label : 'Node Inspector'}
           </h2>
           {details && (
-            <div className="arch-inspector-badges">
-              <span className="arch-badge arch-badge--layer">{details.node.layer}</span>
-              {details.node.domain && (
-                <span className="arch-badge arch-badge--kind-domain">{details.node.domain}</span>
-              )}
-              {diffStatus && (
-                <span className={`arch-pill arch-pill--diff-${diffStatus}`}>{diffStatus}</span>
-              )}
-            </div>
+            <p className="arch-inspector-meta-line">{metaParts.join(' · ')}</p>
           )}
         </div>
         <button
@@ -593,11 +664,12 @@ export function NodeInspector({
               </section>
             )}
 
-            <section className="arch-inspector-section">
-              <h3 className="arch-inspector-section-title">Runtime Signals</h3>
-              {signalItems.length === 0 ? (
-                <p className="arch-inspector-empty">None detected</p>
-              ) : (
+            {signalItems.length > 0 && (
+              <CollapsibleSection
+                title="Runtime Signals"
+                defaultOpen={true}
+                resetKey={selectedNodeId}
+              >
                 <div className="arch-inspector-signals">
                   {signalItems.map((item) => (
                     <span key={item.key} className={`arch-pill arch-pill--signal-${item.key}`}>
@@ -605,16 +677,21 @@ export function NodeInspector({
                     </span>
                   ))}
                 </div>
-              )}
-            </section>
+              </CollapsibleSection>
+            )}
 
             {allSymbols.length > 0 && (
-              <section className="arch-inspector-section arch-symbol-outline">
-                <h3 className="arch-inspector-section-title">
-                  {symbolQuery.trim()
+              <CollapsibleSection
+                title={
+                  hasSymbolQuery
                     ? `Symbol Outline (${filteredSymbols.length} of ${allSymbols.length})`
-                    : `Symbol Outline (${allSymbols.length})`}
-                </h3>
+                    : 'Symbol Outline'
+                }
+                count={hasSymbolQuery ? undefined : allSymbols.length}
+                defaultOpen={false}
+                className="arch-symbol-outline"
+                resetKey={selectedNodeId}
+              >
                 <input
                   type="search"
                   className="arch-symbol-search"
@@ -681,17 +758,19 @@ export function NodeInspector({
                     ))}
                   </div>
                 )}
-              </section>
+              </CollapsibleSection>
             )}
 
             <EdgeList
               title="Incoming Edges"
               edges={details.incoming}
+              resetKey={selectedNodeId}
               onSelectNeighbor={onSelectNeighbor}
             />
             <EdgeList
               title="Outgoing Edges"
               edges={details.outgoing}
+              resetKey={selectedNodeId}
               onSelectNeighbor={onSelectNeighbor}
             />
           </>
