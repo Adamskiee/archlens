@@ -53,6 +53,58 @@
   border-left-color: #38bdf8;
 }
 
+.arch-entity--diff-deleted {
+  border-style: dashed;
+  border-left-style: solid;
+  border-left-color: #ef4444;
+  border-color: rgba(239, 68, 68, 0.55);
+  opacity: 0.78;
+}
+
+.arch-entity-diff-summary {
+  font-family: var(--font-mono);
+  font-variation-settings: normal;
+  font-size: 0.769rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #f59e0b;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+[data-color-scheme='light'] .arch-entity-diff-summary {
+  color: #92400e;
+}
+
+.arch-entity-symbol-btn--changed {
+  border-left: 2px solid #f59e0b;
+}
+
+.arch-entity-diff-marker {
+  margin-left: auto;
+  padding-left: 4px;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: #f59e0b;
+  flex-shrink: 0;
+}
+
+.arch-entity-diff-outside {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  font-family: var(--font-mono);
+  font-size: 0.769rem;
+  color: #f59e0b;
+  border-left: 2px solid #f59e0b;
+}
+
+[data-color-scheme='light'] .arch-entity-diff-marker,
+[data-color-scheme='light'] .arch-entity-diff-outside {
+  color: #92400e;
+}
+
 .arch-entity--selected {
   border-color: var(--border-accent);
   box-shadow: 0 0 0 1px var(--border-accent), var(--shadow-soft);

@@ -609,4 +609,102 @@ describe('ClusterNode and EntityNode rendering', () => {
     expect(html).toContain('job');
     expect(html).toContain('dispatches');
   });
+
+  it('renders deleted EntityNode distinctly with deleted class and accessible label', () => {
+    const html = renderToStaticMarkup(
+      <ReactFlowProvider>
+        <EntityNode
+          {...makeNodeProps('deleted:app/Models/OldOrder.php', 'entity', {
+            node: {
+              id: 'deleted:app/Models/OldOrder.php',
+              label: 'OldOrder.php',
+              layer: 'deleted',
+              parent_cluster_id: '',
+              domain: null,
+              file: 'app/Models/OldOrder.php',
+              line: null,
+              signals: {
+                has_lifecycle_hook: false,
+                uses_transaction: false,
+                uses_row_lock: false,
+                uses_after_commit: false,
+                extensions: {},
+              },
+            },
+            dimmed: false,
+            diffStatus: 'deleted',
+          } satisfies EntityNodeData)}
+        />
+      </ReactFlowProvider>,
+    );
+
+    expect(html).toContain('arch-entity--diff-deleted');
+    expect(html).toContain('data-accent="diff"');
+    expect(html).toContain('OldOrder.php');
+    expect(html).toContain('deleted');
+  });
+
+  it('marks changed methods and outside-method edits on expanded EntityNode and summarizes when collapsed', () => {
+    const nodeWithSymbols = {
+      id: 'service:BillingService',
+      label: 'BillingService',
+      layer: 'service',
+      parent_cluster_id: 'domain:billing',
+      domain: 'Billing',
+      file: 'app/Services/BillingService.php',
+      line: 5,
+      signals: {
+        has_lifecycle_hook: false,
+        uses_transaction: false,
+        uses_row_lock: false,
+        uses_after_commit: false,
+        extensions: {},
+      },
+      symbols: [
+        { name: 'charge', kind: 'method' as const, visibility: 'public' as const, line: 10 },
+        { name: 'refund', kind: 'method' as const, visibility: 'public' as const, line: 25 },
+      ],
+    };
+
+    const diffSpans = {
+      changed_methods: ['charge'],
+      outside_method_lines: [2, 3],
+      has_outside_method_changes: true,
+    };
+
+    const collapsedHtml = renderToStaticMarkup(
+      <ReactFlowProvider>
+        <EntityNode
+          {...makeNodeProps('service:BillingService', 'entity', {
+            node: nodeWithSymbols,
+            dimmed: false,
+            diffStatus: 'modified',
+            diffSpans,
+            symbolsExpanded: false,
+          } satisfies EntityNodeData)}
+        />
+      </ReactFlowProvider>,
+    );
+    expect(collapsedHtml).toContain('arch-entity-diff-summary');
+    expect(collapsedHtml).toContain('1m +file');
+    expect(collapsedHtml).toContain('Diff: 1 changed method, changes outside methods');
+
+    const expandedHtml = renderToStaticMarkup(
+      <ReactFlowProvider>
+        <EntityNode
+          {...makeNodeProps('service:BillingService', 'entity', {
+            node: nodeWithSymbols,
+            dimmed: false,
+            diffStatus: 'modified',
+            diffSpans,
+            symbolsExpanded: true,
+          } satisfies EntityNodeData)}
+        />
+      </ReactFlowProvider>,
+    );
+    expect(expandedHtml).toContain('arch-entity-symbol-btn--changed');
+    expect(expandedHtml).toContain('arch-entity-diff-outside');
+    expect(expandedHtml).toContain('outside methods');
+    expect(expandedHtml).toContain('<span class="sr-only"> changed</span>');
+  });
 });

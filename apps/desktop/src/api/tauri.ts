@@ -177,12 +177,26 @@ export interface DiffBadgeCounts {
   impacted: number;
 }
 
+export interface DeletedNodeInfo {
+  id: string;
+  file: string;
+  label: string;
+  domain?: string | null;
+}
+
+export interface NodeDiffSpans {
+  changed_methods: string[];
+  outside_method_lines: number[];
+  has_outside_method_changes: boolean;
+}
+
 export interface GitDiffOverlaySummary {
   added_nodes: number;
   modified_nodes: number;
   impacted_nodes: number;
   changed_files: number;
   removed_files: number;
+  deleted_nodes?: number;
 }
 
 export interface GitDiffOverlay {
@@ -194,6 +208,9 @@ export interface GitDiffOverlay {
   modified_node_ids: string[];
   impacted_node_ids: string[];
   removed_files: string[];
+  deleted_node_ids?: string[];
+  deleted_nodes?: DeletedNodeInfo[];
+  node_diff_spans?: Record<string, NodeDiffSpans>;
   summary: GitDiffOverlaySummary;
   cluster_counts: Record<string, DiffBadgeCounts>;
 }

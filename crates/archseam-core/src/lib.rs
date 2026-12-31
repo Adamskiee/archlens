@@ -25,9 +25,10 @@ pub mod git_diff;
 pub use git_diff::{
     collect_git_changed_files, collect_git_changed_files_with_mode,
     compute_git_diff_overlay_for_repo, compute_git_diff_overlay_for_repo_with_mode,
-    normalize_posix_rel_path, parse_git_name_status_z, resolve_default_base_ref,
-    resolve_merge_base, validate_git_ref, DiffMode, FileChangeStatus, GitDiffError, GitDiffOverlay,
-    GitDiffOverlaySummary,
+    map_lines_to_node_diff_spans, normalize_posix_rel_path, parse_diff_hunk_lines,
+    parse_git_diff_u0_changed_lines, parse_git_name_status_z, resolve_default_base_ref,
+    resolve_merge_base, validate_git_ref, DeletedNodeInfo, DiffMode, FileChangeStatus,
+    GitDiffError, GitDiffOverlay, GitDiffOverlaySummary, NodeDiffSpans,
 };
 pub mod store;
 pub use store::{default_cache_path, GraphStore, IncrementalUpdate, StoreError};

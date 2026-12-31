@@ -767,4 +767,99 @@ describe('layoutClusteredGraph', () => {
       layoutSpy.mockRestore();
     }
   });
+
+  it('injects synthetic deleted nodes and attaches node diff spans from diffOverlay', async () => {
+    const view: ClusteredGraphView = {
+      clusters: [
+        {
+          id: 'domain:billing',
+          label: 'Billing',
+          kind: 'domain',
+          expanded: true,
+          node_count: 1,
+          layer_counts: { service: 1 },
+          signal_counts: { lifecycle_hook: 0, transaction: 0, row_lock: 0, after_commit: 0 },
+        },
+      ],
+      nodes: [
+        {
+          id: 'service:BillingService',
+          label: 'BillingService',
+          layer: 'service',
+          parent_cluster_id: 'domain:billing',
+          domain: 'Billing',
+          file: 'app/Services/BillingService.php',
+          line: 5,
+          signals: emptySignals(),
+          symbols: [
+            { name: 'charge', kind: 'method', visibility: 'public', line: 10 },
+            { name: 'refund', kind: 'method', visibility: 'public', line: 25 },
+          ],
+        },
+      ],
+      edges: [],
+      total_node_count: 1,
+      total_edge_count: 0,
+    };
+
+    const result = await layoutClusteredGraph(view, {
+      diffOverlay: {
+        base_ref: 'main',
+        changed_files: {
+          'app/Services/BillingService.php': 'modified',
+          'app/Models/OldInvoice.php': 'removed',
+        },
+        added_node_ids: [],
+        modified_node_ids: ['service:BillingService'],
+        impacted_node_ids: [],
+        removed_files: ['app/Models/OldInvoice.php'],
+        deleted_node_ids: ['deleted:app/Models/OldInvoice.php'],
+        deleted_nodes: [
+          {
+            id: 'deleted:app/Models/OldInvoice.php',
+            file: 'app/Models/OldInvoice.php',
+            label: 'OldInvoice.php',
+            domain: null,
+          },
+        ],
+        node_diff_spans: {
+          'service:BillingService': {
+            changed_methods: ['charge'],
+            outside_method_lines: [2],
+            has_outside_method_changes: true,
+          },
+        },
+        summary: {
+          added_nodes: 0,
+          modified_nodes: 1,
+          impacted_nodes: 0,
+          changed_files: 2,
+          removed_files: 1,
+          deleted_nodes: 1,
+        },
+        cluster_counts: {
+          'domain:billing': { added: 0, modified: 1, impacted: 0 },
+        },
+      },
+    });
+
+    const deletedNode = result.nodes.find((n) => n.id === 'deleted:app/Models/OldInvoice.php');
+    expect(deletedNode).toBeDefined();
+    expect(deletedNode?.type).toBe('entity');
+    expect(deletedNode?.data.diffStatus).toBe('deleted');
+    expect((deletedNode?.data as { node: { label: string; file: string | null } }).node.label).toBe(
+      'OldInvoice.php',
+    );
+    expect((deletedNode?.data as { node: { file: string | null } }).node.file).toBe(
+      'app/Models/OldInvoice.php',
+    );
+
+    const modifiedNode = result.nodes.find((n) => n.id === 'service:BillingService');
+    expect(modifiedNode?.data.diffStatus).toBe('modified');
+    expect(modifiedNode?.data.diffSpans).toEqual({
+      changed_methods: ['charge'],
+      outside_method_lines: [2],
+      has_outside_method_changes: true,
+    });
+  });
 });

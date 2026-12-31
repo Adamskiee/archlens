@@ -172,6 +172,9 @@ function getNodeDiffStatus(overlay: GitDiffOverlay | null, nodeId: string | null
   if (!overlay || !nodeId) {
     return null;
   }
+  if (overlay.deleted_node_ids?.includes(nodeId)) {
+    return 'deleted';
+  }
   if (overlay.added_node_ids.includes(nodeId)) {
     return 'added';
   }
@@ -1919,7 +1922,10 @@ export function App() {
       return;
     }
     let cancelled = false;
-    void layoutClusteredGraph(displayedGraphView, { expandedNodeIds: expandedNodeIdSet })
+    void layoutClusteredGraph(displayedGraphView, {
+      expandedNodeIds: expandedNodeIdSet,
+      diffOverlay: diffEnabled ? diffOverlay : null,
+    })
       .then((elements) => {
         if (!cancelled) {
           setBaseLayoutElements(elements);
@@ -1934,7 +1940,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [displayedGraphView, expandedNodeIdSet]);
+  }, [diffEnabled, diffOverlay, displayedGraphView, expandedNodeIdSet]);
 
   useEffect(() => {
     let unlisten: (() => void) | null = null;
