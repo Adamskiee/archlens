@@ -2167,40 +2167,7 @@ export function App() {
           >
             {isSelectedPinned ? 'Unpin' : 'Pin'}
           </button>
-          {flowBanner && (
-        <div
-          className={
-            flowBanner.kind === 'empty'
-              ? 'arch-banner arch-banner--mode'
-              : 'arch-banner arch-banner--focus'
-          }
-          role="status"
-          aria-live="polite"
-        >
-          <div className="arch-banner-mode-group">
-            <span className="arch-badge arch-badge--focus">
-              {flowBanner.kind === 'trace'
-                ? 'Flow Trace'
-                : flowBanner.kind === 'path'
-                  ? 'Path Finder'
-                  : 'No Path'}
-            </span>
-            <span className="arch-banner-text">
-              {flowBanner.message}
-              {flowBanner.truncated ? ' (capped)' : ''}
-            </span>
-          </div>
-          <button
-            type="button"
-            className="arch-btn"
-            onClick={() => setFlowBanner(null)}
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
-
-      {focusCanvasState.active && (
+          {focusCanvasState.active && (
             <button
               type="button"
               className="arch-btn"
