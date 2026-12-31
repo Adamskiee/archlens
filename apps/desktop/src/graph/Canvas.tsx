@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  applyNodeChanges,
   Background,
   BackgroundVariant,
   Controls,
@@ -9,6 +10,7 @@ import {
   useReactFlow,
   type Edge,
   type Node,
+  type NodeChange,
   type NodeTypes,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
@@ -53,6 +55,7 @@ export interface CanvasProps {
   onSelectEntity?: (nodeId: string | null, options?: { additive?: boolean }) => void;
   onSelectEdge?: (edgeId: string | null) => void;
   onExpandNeighbors?: ExpandNeighborsHandler;
+  onNodePositionChange?: (nodeId: string, position: { x: number; y: number }) => void;
 }
 
 interface PendingAnchor {
@@ -123,6 +126,7 @@ function CanvasInner({
   onSelectEntity,
   onSelectEdge,
   onExpandNeighbors,
+  onNodePositionChange,
 }: CanvasProps) {
   const { fitView, getViewport, setCenter, setViewport, getZoom, zoomIn, zoomOut } = useReactFlow();
   const prefersLight = useMediaQuery('(prefers-color-scheme: light)');
@@ -130,13 +134,34 @@ function CanvasInner({
   const colorMode = colorModeProp ?? (prefersLight ? 'light' : 'dark');
   const isLight = colorMode === 'light';
   const [hoveredEdge, setHoveredEdge] = useState<EdgeTooltipState | null>(null);
+  const [localNodes, setLocalNodes] = useState<Node[]>(nodes);
   const pendingFocusRef = useRef<FocusTarget | null>(null);
   const pendingAnchorRef = useRef<PendingAnchor | null>(null);
-  const nodesRef = useRef(nodes);
+  const nodesRef = useRef(localNodes);
 
   useEffect(() => {
-    nodesRef.current = nodes;
+    setLocalNodes((prev) => {
+      if (prev.length === 0) {
+        return nodes;
+      }
+      const prevById = new Map(prev.map((node) => [node.id, node]));
+      return nodes.map((node) => {
+        const existing = prevById.get(node.id);
+        if (!existing?.measured) {
+          return node;
+        }
+        return { ...node, measured: existing.measured };
+      });
+    });
   }, [nodes]);
+
+  const handleNodesChange = useCallback((changes: NodeChange[]) => {
+    setLocalNodes((prev) => applyNodeChanges(changes, prev));
+  }, []);
+
+  useEffect(() => {
+    nodesRef.current = localNodes;
+  }, [localNodes]);
 
   // Only re-fit viewport when the set of visible nodes changes (project load, cluster toggle, focus),
   // not when an already-visible entity node merely expands or collapses its inline symbols.
@@ -270,14 +295,21 @@ function CanvasInner({
   return (
     <NeighborExpandContext.Provider value={onExpandNeighbors ? handleExpandNeighbors : null}>
       <ReactFlow
-        nodes={nodes}
+        nodes={localNodes}
         edges={edges}
         nodeTypes={nodeTypes}
-        nodesDraggable={false}
+        nodesDraggable
         nodesConnectable={false}
         deleteKeyCode={null}
         multiSelectionKeyCode={null}
         elementsSelectable
+        onNodesChange={handleNodesChange}
+        onNodeDragStop={(_event, node) => {
+          onNodePositionChange?.(node.id, {
+            x: Math.round(node.position.x),
+            y: Math.round(node.position.y),
+          });
+        }}
         onNodeClick={(event, node) => {
           if (node.type === 'entity') {
             onSelectEdge?.(null);
@@ -366,6 +398,7 @@ export function Canvas({
   onSelectEntity,
   onSelectEdge,
   onExpandNeighbors,
+  onNodePositionChange,
 }: CanvasProps) {
   return (
     <div className="arch-canvas">
@@ -379,6 +412,7 @@ export function Canvas({
           onSelectEntity={onSelectEntity}
           onSelectEdge={onSelectEdge}
           onExpandNeighbors={onExpandNeighbors}
+          onNodePositionChange={onNodePositionChange}
         />
       </ReactFlowProvider>
     </div>

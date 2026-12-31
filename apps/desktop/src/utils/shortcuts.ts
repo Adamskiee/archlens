@@ -127,6 +127,14 @@ export const SHORTCUTS = {
     key: ',',
     mod: true,
   },
+  resetLayout: {
+    id: 'graph.resetLayout',
+    label: 'Reset Layout',
+    category: 'Graph',
+    key: 'l',
+    mod: true,
+    shift: true,
+  },
 } as const satisfies Record<string, ShortcutDefinition>;
 
 function formatKeyLabel(key: string, isMac: boolean): string {
