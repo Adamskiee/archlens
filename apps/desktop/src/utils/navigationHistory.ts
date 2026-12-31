@@ -219,6 +219,36 @@ export function removeBreadcrumb(
   return [...trail.slice(0, index), ...trail.slice(index + 1)];
 }
 
+/**
+ * Removes all navigation history entries matching `key` and adjusts the cursor index
+ * so Back/Forward navigation skips removed entries cleanly.
+ */
+export function removeHistoryEntry(
+  history: NavigationHistoryState,
+  key: string,
+): NavigationHistoryState {
+  if (history.entries.length === 0 || !history.entries.some((entry) => entry.key === key)) {
+    return history;
+  }
+  const entries: NavigationHistoryEntry[] = [];
+  let removedAtOrBefore = 0;
+  for (let i = 0; i < history.entries.length; i += 1) {
+    const entry = history.entries[i];
+    if (entry.key === key) {
+      if (i <= history.index) {
+        removedAtOrBefore += 1;
+      }
+      continue;
+    }
+    entries.push(entry);
+  }
+  if (entries.length === 0) {
+    return { entries: [], index: -1 };
+  }
+  const nextIndex = Math.max(0, Math.min(history.index - removedAtOrBefore, entries.length - 1));
+  return { entries, index: nextIndex };
+}
+
 /** Maps opt-in pinned breadcrumb entries into display items, marking `currentKey` as current. */
 export function toPinnedBreadcrumbItems(
   trail: NavigationHistoryEntry[],

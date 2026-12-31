@@ -95,6 +95,7 @@ import {
   goForward,
   pinBreadcrumb,
   removeBreadcrumb,
+  removeHistoryEntry,
   pushHistory,
   serializeFocusState,
   toPinnedBreadcrumbItems,
@@ -888,13 +889,19 @@ export function App() {
       focusCanvasStateRef.current,
       graphViewRef.current,
     );
+    const wasPinned = pinnedBreadcrumbsRef.current.some((item) => item.key === entry.key);
     setPinnedBreadcrumbs((prev) => {
-      const next = prev.some((item) => item.key === entry.key)
-        ? removeBreadcrumb(prev, entry.key)
-        : pinBreadcrumb(prev, entry);
+      const next = wasPinned ? removeBreadcrumb(prev, entry.key) : pinBreadcrumb(prev, entry);
       pinnedBreadcrumbsRef.current = next;
       return next;
     });
+    if (wasPinned) {
+      setNavHistory((prev) => {
+        const next = removeHistoryEntry(prev, entry.key);
+        navHistoryRef.current = next;
+        return next;
+      });
+    }
   }, []);
 
   const handleClearBreadcrumbs = useCallback(() => {

@@ -15,6 +15,7 @@ import {
   pinBreadcrumb,
   pushHistory,
   removeBreadcrumb,
+  removeHistoryEntry,
   serializeFocusState,
   toPinnedBreadcrumbItems,
   type NavigationHistoryEntry,
@@ -230,6 +231,38 @@ describe('navigationHistory', () => {
     const withoutB = removeBreadcrumb(trail, b.key);
     expect(withoutB.map((item) => item.label)).toEqual(['Node A', 'Node C']);
     expect(removeBreadcrumb(trail, 'missing-key')).toBe(trail);
+  });
+
+  it('removes history entries by key and keeps the cursor valid for Back/Forward', () => {
+    let history = createHistory(makeEntry(null, 'Full Map'));
+    history = pushHistory(history, makeEntry('a', 'Node A'));
+    history = pushHistory(history, makeEntry('b', 'Node B'));
+    history = pushHistory(history, makeEntry('c', 'Node C'));
+
+    const missing = removeHistoryEntry(history, 'does-not-exist');
+    expect(missing).toBe(history);
+
+    // Removing the current entry steps cursor back to the previous remaining entry.
+    const removedCurrent = removeHistoryEntry(history, history.entries[3].key);
+    expect(removedCurrent.entries.map((entry) => entry.label)).toEqual([
+      'Full Map',
+      'Node A',
+      'Node B',
+    ]);
+    expect(removedCurrent.index).toBe(2);
+
+    // Removing an earlier entry shifts the cursor back so it points to the same entry.
+    const removedMiddle = removeHistoryEntry(removedCurrent, removedCurrent.entries[1].key);
+    expect(removedMiddle.entries.map((entry) => entry.label)).toEqual(['Full Map', 'Node B']);
+    expect(removedMiddle.index).toBe(1);
+    expect(removedMiddle.entries[removedMiddle.index].label).toBe('Node B');
+
+    // Removing the only remaining entry yields an empty history.
+    const single = createHistory(makeEntry('x', 'Only'));
+    expect(removeHistoryEntry(single, single.entries[0].key)).toEqual({
+      entries: [],
+      index: -1,
+    });
   });
 
   it('converts pinned trail entries into BreadcrumbItem objects with isCurrent flag', () => {
