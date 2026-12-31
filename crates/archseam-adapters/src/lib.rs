@@ -4,6 +4,7 @@ use std::path::Path;
 
 pub mod config;
 pub mod diff;
+pub mod kotlin;
 pub mod laravel;
 pub mod linkers;
 pub mod typescript;
@@ -15,6 +16,7 @@ pub use config::{
     evaluate_boundaries, load_config, ArchSeamConfig, BoundaryRule, DomainRule, ScanConfig,
 };
 pub use diff::{diff_workspace_against_ref, WorkspaceDiffError, WorkspaceDiffResult};
+pub use kotlin::KotlinAdapter;
 pub use laravel::LaravelAdapter;
 pub use linkers::InertiaPageLinker;
 pub use typescript::TypeScriptAdapter;

@@ -7,7 +7,7 @@ ArchSeam is a framework-aware architecture and dependency explorer built for bot
 ArchSeam ships a Rust workspace, a standalone Tauri v2 desktop application, and a preserved PHP reference scanner:
 
 - `crates/archseam-core` holds the framework-agnostic graph model, method-aware impact analysis, runtime signals, SQLite incremental graph store, and Markdown context packet generator.
-- `crates/archseam-adapters` provides the adapter contract along with tree-sitter adapters for Laravel and TypeScript plus an Inertia page linker.
+- `crates/archseam-adapters` provides the adapter contract along with tree-sitter adapters for Laravel, TypeScript, and Kotlin plus an Inertia page linker.
 - `crates/archseam-cli` provides the command-line frontend.
 - `crates/archseam-mcp` provides the read-only Model Context Protocol server over standard input and output. See the [MCP server guide](crates/archseam-mcp/README.md) for build and agent setup details.
 - `apps/desktop` provides the standalone Tauri v2 desktop application built with React Flow and ELKjs, featuring collapsible domain clusters, a node inspector, and a Git diff overlay. See the [desktop app guide](apps/desktop/README.md) for platform prerequisites and commands.
