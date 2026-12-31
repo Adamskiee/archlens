@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-load-github-pr-review"
+description = "Enables the load_github_pr_review command without any pre-configured scope."
+commands.allow = ["load_github_pr_review"]
+
+[[permission]]
+identifier = "deny-load-github-pr-review"
+description = "Denies the load_github_pr_review command without any pre-configured scope."
+commands.deny = ["load_github_pr_review"]

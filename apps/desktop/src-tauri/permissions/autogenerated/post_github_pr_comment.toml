@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-post-github-pr-comment"
+description = "Enables the post_github_pr_comment command without any pre-configured scope."
+commands.allow = ["post_github_pr_comment"]
+
+[[permission]]
+identifier = "deny-post-github-pr-comment"
+description = "Denies the post_github_pr_comment command without any pre-configured scope."
+commands.deny = ["post_github_pr_comment"]
