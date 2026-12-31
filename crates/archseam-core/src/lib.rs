@@ -30,6 +30,12 @@ pub use git_diff::{
     resolve_merge_base, validate_git_ref, DeletedNodeInfo, DiffMode, FileChangeStatus,
     GitDiffError, GitDiffOverlay, GitDiffOverlaySummary, NodeDiffSpans,
 };
+pub mod pr_review;
+pub use pr_review::{
+    build_pr_alert_counts, parse_pr_list_json, parse_pr_view_json, render_pr_review_markdown,
+    validate_pr_number, DiffBadgeCounts, PrAlertCounts, PrReviewError, PrReviewResult,
+    PullRequestSummary,
+};
 pub mod store;
 pub use store::{default_cache_path, GraphStore, IncrementalUpdate, StoreError};
 
