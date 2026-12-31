@@ -1,12 +1,18 @@
-import ELK from 'elkjs/lib/elk.bundled.js';
+import ELK, { type ElkNode } from 'elkjs/lib/elk.bundled.js';
 import { describe, expect, it, vi } from 'vitest';
 import type { ClusteredGraphView, RuntimeSignals } from '../api/tauri';
 import {
   COLLAPSED_CLUSTER_HEIGHT,
+  COLLAPSED_CLUSTER_MAX_WIDTH,
+  COLLAPSED_CLUSTER_MIN_WIDTH,
   COLLAPSED_CLUSTER_WIDTH,
   ENTITY_NODE_HEIGHT,
+  ENTITY_NODE_MAX_WIDTH,
+  ENTITY_NODE_MIN_WIDTH,
   ENTITY_NODE_WIDTH,
   applyVisualDecorations,
+  computeClusterNodeWidth,
+  computeEntityNodeWidth,
   layoutClusteredGraph,
 } from './layout';
 
@@ -76,7 +82,10 @@ describe('layoutClusteredGraph', () => {
     expect(result.nodes).toHaveLength(2);
     expect(result.nodes.every((node) => node.type === 'cluster')).toBe(true);
     for (const node of result.nodes) {
-      expect(node.style?.width).toBe(COLLAPSED_CLUSTER_WIDTH);
+      const summary = collapsedView.clusters.find((c) => c.id === node.id)!;
+      const expectedWidth = computeClusterNodeWidth(summary.label, summary.kind === 'domain');
+      expect(node.style?.width).toBe(expectedWidth);
+      expect(node.width).toBe(expectedWidth);
       expect(node.style?.height).toBe(COLLAPSED_CLUSTER_HEIGHT);
       expect(Number(node.style?.width)).toBeGreaterThan(0);
       expect(Number(node.style?.height)).toBeGreaterThan(0);
@@ -646,6 +655,114 @@ describe('layoutClusteredGraph', () => {
       expect(orderNode?.data.neighborRole).toBe('selected');
 
       expect(layoutSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      layoutSpy.mockRestore();
+    }
+  });
+
+  it('computes responsive entity and cluster node widths clamped to min and max bounds', () => {
+    expect(ENTITY_NODE_MIN_WIDTH).toBe(200);
+    expect(ENTITY_NODE_MAX_WIDTH).toBe(340);
+    expect(COLLAPSED_CLUSTER_MIN_WIDTH).toBe(220);
+    expect(COLLAPSED_CLUSTER_MAX_WIDTH).toBe(360);
+    expect(ENTITY_NODE_WIDTH).toBeGreaterThan(0);
+    expect(COLLAPSED_CLUSTER_WIDTH).toBeGreaterThan(0);
+
+    expect(computeEntityNodeWidth('User')).toBe(ENTITY_NODE_MIN_WIDTH);
+    expect(computeEntityNodeWidth('OrderFulfillmentCoordinatorService')).toBeGreaterThan(210);
+    expect(computeEntityNodeWidth('OrderFulfillmentCoordinatorService')).toBeLessThan(
+      ENTITY_NODE_MAX_WIDTH,
+    );
+    expect(computeEntityNodeWidth('X'.repeat(120))).toBe(ENTITY_NODE_MAX_WIDTH);
+
+    expect(computeClusterNodeWidth('Auth')).toBe(COLLAPSED_CLUSTER_MIN_WIDTH);
+    const mediumWithoutFocus = computeClusterNodeWidth('CustomerSubscriptions');
+    const mediumWithFocus = computeClusterNodeWidth('CustomerSubscriptions', true);
+    expect(mediumWithFocus).toBeGreaterThan(mediumWithoutFocus);
+    expect(computeClusterNodeWidth('Y'.repeat(120), true)).toBe(COLLAPSED_CLUSTER_MAX_WIDTH);
+  });
+
+  it('applies responsive widths to ELK input and React Flow nodes for long entity and cluster names', async () => {
+    const longEntityLabel = 'ProcessInternationalSettlementTransactionAction';
+    const longClusterLabel = 'EnterpriseBillingAndSubscriptionLifecycle';
+    const view: ClusteredGraphView = {
+      clusters: [
+        {
+          id: 'domain:orders',
+          label: 'Orders',
+          kind: 'domain',
+          expanded: true,
+          node_count: 2,
+          layer_counts: { action: 2 },
+          signal_counts: { lifecycle_hook: 0, transaction: 0, row_lock: 0, after_commit: 0 },
+        },
+        {
+          id: 'domain:enterprise-billing',
+          label: longClusterLabel,
+          kind: 'domain',
+          expanded: false,
+          node_count: 5,
+          layer_counts: { service: 5 },
+          signal_counts: { lifecycle_hook: 0, transaction: 0, row_lock: 0, after_commit: 0 },
+        },
+      ],
+      nodes: [
+        {
+          id: 'action:Short',
+          label: 'Pay',
+          layer: 'action',
+          parent_cluster_id: 'domain:orders',
+          domain: 'Orders',
+          file: 'app/Actions/Pay.php',
+          line: 10,
+          signals: emptySignals(),
+        },
+        {
+          id: 'action:Long',
+          label: longEntityLabel,
+          layer: 'action',
+          parent_cluster_id: 'domain:orders',
+          domain: 'Orders',
+          file: 'app/Actions/ProcessInternationalSettlementTransactionAction.php',
+          line: 10,
+          signals: emptySignals(),
+        },
+      ],
+      edges: [],
+      total_node_count: 7,
+      total_edge_count: 0,
+    };
+
+    const layoutSpy = vi.spyOn(ELK.prototype, 'layout');
+    try {
+      const result = await layoutClusteredGraph(view);
+      const elkGraph = layoutSpy.mock.calls[0]?.[0] as ElkNode | undefined;
+      const expectedShortWidth = computeEntityNodeWidth('Pay');
+      const expectedLongWidth = computeEntityNodeWidth(longEntityLabel);
+      const expectedClusterWidth = computeClusterNodeWidth(longClusterLabel, true);
+
+      const elkOrders = elkGraph?.children?.find((c) => c.id === 'domain:orders');
+      expect(elkOrders?.children?.find((c) => c.id === 'action:Short')?.width).toBe(
+        expectedShortWidth,
+      );
+      expect(elkOrders?.children?.find((c) => c.id === 'action:Long')?.width).toBe(
+        expectedLongWidth,
+      );
+      expect(elkGraph?.children?.find((c) => c.id === 'domain:enterprise-billing')?.width).toBe(
+        expectedClusterWidth,
+      );
+
+      const shortNode = result.nodes.find((n) => n.id === 'action:Short');
+      const longNode = result.nodes.find((n) => n.id === 'action:Long');
+      const longCluster = result.nodes.find((n) => n.id === 'domain:enterprise-billing');
+
+      expect(shortNode?.width).toBe(expectedShortWidth);
+      expect(shortNode?.style?.width).toBe(expectedShortWidth);
+      expect(longNode?.width).toBe(expectedLongWidth);
+      expect(longNode?.style?.width).toBe(expectedLongWidth);
+      expect(longCluster?.width).toBe(expectedClusterWidth);
+      expect(longCluster?.style?.width).toBe(expectedClusterWidth);
+      expect(expectedLongWidth).toBeGreaterThan(expectedShortWidth);
     } finally {
       layoutSpy.mockRestore();
     }
