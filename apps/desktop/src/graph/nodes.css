@@ -1,0 +1,280 @@
+/* Decluttered node styles for EntityNode and ClusterNode (#107).
+ * Loaded after index.css via direct component imports. */
+
+/* Subtle 3px left accent bar on EntityNode indicating primary state
+ * (priority: diff > impact > neighbor > layer). */
+.arch-entity {
+  position: relative;
+  border-left-width: 3px;
+  border-left-style: solid;
+  border-left-color: var(--accent-layer);
+  padding: 6px 10px 6px 9px;
+  gap: 2px;
+}
+
+.arch-entity[data-accent='layer'] {
+  border-left-color: var(--accent-layer);
+}
+
+.arch-entity[data-accent='neighbor'],
+.arch-entity--neighbor-both {
+  border-left-color: #a78bfa;
+}
+
+.arch-entity--neighbor-incoming {
+  border-left-color: #38bdf8;
+}
+
+.arch-entity--neighbor-outgoing {
+  border-left-color: #f59e0b;
+}
+
+.arch-entity--impact-target {
+  border-left-color: #6366f1;
+}
+
+.arch-entity--impact-depth-1 {
+  border-left-color: #f97316;
+}
+
+.arch-entity--impact-depth-2plus {
+  border-left-color: #38bdf8;
+}
+
+.arch-entity--diff-added {
+  border-left-color: #22c55e;
+}
+
+.arch-entity--diff-modified {
+  border-left-color: #f59e0b;
+}
+
+.arch-entity--diff-impacted {
+  border-left-color: #38bdf8;
+}
+
+.arch-entity--selected {
+  border-color: var(--border-accent);
+  box-shadow: 0 0 0 1px var(--border-accent), var(--shadow-soft);
+}
+
+.arch-entity-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  min-height: 16px;
+}
+
+.arch-entity-meta-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
+.arch-entity-meta-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.arch-entity-layer {
+  font-size: 0.769rem;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.arch-entity-pin-marker {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  font-size: 0.769rem;
+  color: var(--border-accent);
+  flex-shrink: 0;
+}
+
+.arch-entity-signal-marker {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 0.769rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.arch-entity-signal-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background-color: var(--signal-tx);
+  display: inline-block;
+}
+
+.arch-entity-label {
+  font-size: 0.923rem;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.arch-entity-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.arch-entity-file {
+  font-family: var(--font-mono);
+  font-variation-settings: normal;
+  font-size: 0.769rem;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.arch-entity-coupling {
+  font-family: var(--font-mono);
+  font-variation-settings: normal;
+  font-size: 0.769rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* Decluttered ClusterNode header & subtle state accent */
+.arch-cluster--collapsed {
+  border-left-width: 3px;
+  border-left-style: solid;
+  border-left-color: var(--border-strong);
+  padding: 10px 12px 10px 10px;
+}
+
+.arch-cluster--kind-domain.arch-cluster--collapsed {
+  border-left-color: var(--accent-domain);
+}
+
+.arch-cluster--kind-layer.arch-cluster--collapsed {
+  border-left-color: var(--accent-layer);
+}
+
+.arch-cluster--diff-added.arch-cluster--collapsed {
+  border-left-color: #22c55e;
+}
+
+.arch-cluster--diff-modified.arch-cluster--collapsed {
+  border-left-color: #f59e0b;
+}
+
+.arch-cluster--diff-impacted.arch-cluster--collapsed {
+  border-left-color: #38bdf8;
+}
+
+.arch-cluster--collapsed .arch-cluster-header {
+  gap: 4px;
+}
+
+.arch-cluster-kind {
+  font-size: 0.769rem;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.arch-cluster-kind--domain {
+  color: var(--accent-domain);
+}
+
+.arch-cluster-kind--layer {
+  color: var(--accent-layer);
+}
+
+.arch-cluster-label {
+  overflow-wrap: anywhere;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.25;
+}
+
+.arch-cluster-count {
+  padding: 0 4px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.769rem;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.arch-cluster-diff {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-variation-settings: normal;
+  font-size: 0.769rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.arch-cluster-diff-added {
+  color: #22c55e;
+}
+
+.arch-cluster-diff-modified {
+  color: #f59e0b;
+}
+
+.arch-cluster-diff-impacted {
+  color: #38bdf8;
+}
+
+[data-color-scheme='light'] .arch-cluster-diff-added {
+  color: #166534;
+}
+
+[data-color-scheme='light'] .arch-cluster-diff-modified {
+  color: #92400e;
+}
+
+[data-color-scheme='light'] .arch-cluster-diff-impacted {
+  color: #075985;
+}
+
+/* Clear focus-visible outlines for all interactive controls inside nodes */
+.arch-entity-symbols-toggle:focus-visible,
+.arch-entity-symbol-btn:focus-visible,
+.arch-neighbor-badge:focus-visible,
+.arch-cluster-focus:focus-visible,
+.arch-cluster-header-btn:focus-visible,
+.arch-cluster-toggle:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}

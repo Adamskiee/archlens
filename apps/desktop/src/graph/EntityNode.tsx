@@ -8,24 +8,54 @@ import {
   type NeighborPickerDirection,
 } from './NeighborPicker';
 import { getExpandableSymbols, MAX_INLINE_SYMBOLS, visibilityMarker } from './symbols';
+import './nodes.css';
 
 export type EntityFlowNode = Node<EntityNodeData, 'entity'>;
 
-function getEntitySignals(signals: RuntimeSignals): Array<{ key: string; label: string }> {
-  const pills: Array<{ key: string; label: string }> = [];
+type AccentCategory = 'diff' | 'impact' | 'neighbor' | 'layer';
+
+function getEntitySignals(signals: RuntimeSignals): string[] {
+  const labels: string[] = [];
   if (signals.has_lifecycle_hook) {
-    pills.push({ key: 'lifecycle', label: 'lifecycle' });
+    labels.push('lifecycle');
   }
   if (signals.uses_transaction) {
-    pills.push({ key: 'tx', label: 'tx' });
+    labels.push('tx');
   }
   if (signals.uses_row_lock) {
-    pills.push({ key: 'lock', label: 'lock' });
+    labels.push('lock');
   }
   if (signals.uses_after_commit) {
-    pills.push({ key: 'after-commit', label: 'after-commit' });
+    labels.push('after-commit');
   }
-  return pills;
+  return labels;
+}
+
+function compactFileLocation(file: string | null, line: number | null): string | null {
+  if (!file) {
+    return null;
+  }
+  const normalized = file.replace(/\\/g, '/');
+  const lastSlash = normalized.lastIndexOf('/');
+  const basename = lastSlash >= 0 ? normalized.slice(lastSlash + 1) : normalized;
+  return `${basename}${line !== null ? `:${line}` : ''}`;
+}
+
+function resolveAccentCategory(
+  diffStatus: EntityNodeData['diffStatus'],
+  impactTone: 'target' | 'depth-1' | 'depth-2plus' | null,
+  neighborTone: 'incoming' | 'outgoing' | 'both' | null,
+): AccentCategory {
+  if (diffStatus) {
+    return 'diff';
+  }
+  if (impactTone) {
+    return 'impact';
+  }
+  if (neighborTone) {
+    return 'neighbor';
+  }
+  return 'layer';
 }
 
 function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
@@ -98,15 +128,24 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
   const handleAddNeighbors = (anchorNodeId: string, neighborIds: string[]) => {
     expandNeighbors?.(anchorNodeId, neighborIds);
   };
-  const signalPills = getEntitySignals(node.signals);
+
+  const signalLabels = getEntitySignals(node.signals);
+  const signalSummary =
+    signalLabels.length > 0
+      ? `${signalLabels.length} ${signalLabels.length === 1 ? 'signal' : 'signals'}: ${signalLabels.join(', ')}`
+      : null;
+
   const allExpandableSymbols = getExpandableSymbols(node.symbols);
   const symbolCount = allExpandableSymbols.length;
   const expandableSymbols = symbolsExpanded ? allExpandableSymbols : [];
+
   const fileLocation = node.file
     ? `${node.file}${node.line !== null ? `:${node.line}` : ''}`
     : null;
+  const shortFileLocation = compactFileLocation(node.file, node.line);
   const hasCoupling = fanIn > 0 || fanOut > 0;
   const couplingLabel = `Incoming: ${fanIn}, Outgoing: ${fanOut}`;
+
   const impactTone =
     impactRole === 'target' || impactRole === 'depth-1' || impactRole === 'depth-2plus'
       ? impactRole
@@ -119,6 +158,7 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
         : impactTone === 'depth-2plus'
           ? `hop ${impactDepth ?? '2+'}`
           : null;
+
   const neighborTone =
     neighborRole === 'incoming' || neighborRole === 'outgoing' || neighborRole === 'both'
       ? neighborRole
@@ -131,6 +171,17 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
         : neighborTone === 'both'
           ? 'both'
           : null;
+
+  const accentCategory = resolveAccentCategory(diffStatus, impactTone, neighborTone);
+  const statusDetails = [
+    node.layer,
+    diffStatus,
+    impactLabel,
+    neighborLabel,
+    pinned ? 'pinned' : null,
+    signalSummary,
+  ].filter(Boolean);
+  const nodeAriaLabel = `${node.label}, ${statusDetails.join(', ')}`;
 
   const rootClassName = [
     'arch-entity',
@@ -148,7 +199,12 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
     .join(' ');
 
   return (
-    <div ref={rootRef} className={rootClassName}>
+    <div
+      ref={rootRef}
+      className={rootClassName}
+      data-accent={accentCategory}
+      aria-label={nodeAriaLabel}
+    >
       <Handle type="target" position={Position.Left} isConnectable={false} className="arch-handle" />
       {hiddenIncoming.length > 0 && (
         <button
@@ -179,63 +235,63 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
       )}
 
       <div className="arch-entity-top">
-        <span className="arch-badge arch-badge--layer">{node.layer}</span>
-        {impactLabel && (
-          <span className={`arch-pill arch-pill--impact-${impactTone}`}>{impactLabel}</span>
-        )}
-        {neighborLabel && (
-          <span className={`arch-pill arch-pill--neighbor-${neighborTone}`}>{neighborLabel}</span>
-        )}
-        {pinned && (
-          <span className="arch-pill arch-pill--pinned" aria-label="pinned">
-            pinned
-          </span>
-        )}
-        {diffStatus && (
-          <span className={`arch-pill arch-pill--diff-${diffStatus}`}>{diffStatus}</span>
-        )}
-        {signalPills.length > 0 && (
-          <div className="arch-entity-signals">
-            {signalPills.map((signal) => (
-              <span key={signal.key} className={`arch-pill arch-pill--signal-${signal.key}`}>
-                {signal.label}
-              </span>
-            ))}
-          </div>
-        )}
-        {symbolCount > 0 && (
-          <button
-            type="button"
-            className={
-              symbolsExpanded
-                ? 'arch-entity-symbols-toggle arch-entity-symbols-toggle--expanded nodrag'
-                : 'arch-entity-symbols-toggle nodrag'
-            }
-            aria-expanded={Boolean(symbolsExpanded)}
-            aria-label={`${symbolsExpanded ? 'Collapse' : 'Expand'} ${symbolCount} ${symbolCount === 1 ? 'symbol' : 'symbols'} in ${node.label}`}
-            title={`${symbolsExpanded ? 'Collapse' : 'Expand'} ${symbolCount} ${symbolCount === 1 ? 'symbol' : 'symbols'}`}
-            onClick={(event) => {
-              event.stopPropagation();
-              onToggleExpand?.(node.id);
-            }}
-          >
-            <span className="arch-entity-symbols-chevron" aria-hidden="true">
-              {symbolsExpanded ? '▾' : '▸'}
+        <div className="arch-entity-meta-left">
+          <span className="arch-entity-layer">{node.layer}</span>
+        </div>
+        <div className="arch-entity-meta-right">
+          {pinned && (
+            <span
+              className="arch-entity-pin-marker"
+              aria-label="pinned"
+              title="Pinned node"
+            >
+              ●
             </span>
-            <span className="arch-entity-symbols-count">{symbolCount}</span>
-          </button>
-        )}
+          )}
+          {signalSummary && (
+            <span
+              className="arch-entity-signal-marker"
+              title={signalSummary}
+              aria-label={signalSummary}
+            >
+              <span className="arch-entity-signal-dot" aria-hidden="true" />
+              {signalLabels.length}
+            </span>
+          )}
+          {symbolCount > 0 && (
+            <button
+              type="button"
+              className={
+                symbolsExpanded
+                  ? 'arch-entity-symbols-toggle arch-entity-symbols-toggle--expanded nodrag'
+                  : 'arch-entity-symbols-toggle nodrag'
+              }
+              aria-expanded={Boolean(symbolsExpanded)}
+              aria-label={`${symbolsExpanded ? 'Collapse' : 'Expand'} ${symbolCount} ${symbolCount === 1 ? 'symbol' : 'symbols'} in ${node.label}`}
+              title={`${symbolsExpanded ? 'Collapse' : 'Expand'} ${symbolCount} ${symbolCount === 1 ? 'symbol' : 'symbols'}`}
+              onClick={(event) => {
+                event.stopPropagation();
+                onToggleExpand?.(node.id);
+              }}
+            >
+              <span className="arch-entity-symbols-chevron" aria-hidden="true">
+                {symbolsExpanded ? '▾' : '▸'}
+              </span>
+              <span className="arch-entity-symbols-count">{symbolCount}</span>
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="arch-entity-label" title={node.id}>
         {node.label}
       </div>
 
-      {(fileLocation || hasCoupling) && (
+      {(shortFileLocation || hasCoupling) && (
         <div className="arch-entity-footer">
-          {fileLocation ? (
-            <div className="arch-entity-file" title={fileLocation}>
-              {fileLocation}
+          {shortFileLocation ? (
+            <div className="arch-entity-file" title={fileLocation ?? undefined}>
+              {shortFileLocation}
             </div>
           ) : (
             <span />
