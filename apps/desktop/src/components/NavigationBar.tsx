@@ -8,9 +8,13 @@ export interface NavigationBarProps {
   canForward: boolean;
   savedViews: SavedView[];
   hasProject: boolean;
+  canPinBreadcrumb?: boolean;
+  isCurrentPinned?: boolean;
   onBack: () => void;
   onForward: () => void;
   onJumpBreadcrumb: (index: number) => void;
+  onPinBreadcrumb?: () => void;
+  onClearBreadcrumbs?: () => void;
   onSaveView: (name: string) => void;
   onOpenSavedView: (view: SavedView) => void;
   onRenameSavedView: (id: string, name: string) => void;
@@ -20,7 +24,8 @@ export interface NavigationBarProps {
 
 /**
  * Compact exploration navigation bar with Back/Forward history controls,
- * clickable breadcrumb trail, and a per-repository Saved Views popover.
+ * opt-in pinned breadcrumb trail with Pin/Clear controls, and a per-repository
+ * Saved Views popover.
  */
 export function NavigationBar({
   breadcrumbs,
@@ -28,9 +33,13 @@ export function NavigationBar({
   canForward,
   savedViews,
   hasProject,
+  canPinBreadcrumb = false,
+  isCurrentPinned = false,
   onBack,
   onForward,
   onJumpBreadcrumb,
+  onPinBreadcrumb,
+  onClearBreadcrumbs,
   onSaveView,
   onOpenSavedView,
   onRenameSavedView,
@@ -130,7 +139,7 @@ export function NavigationBar({
 
       <nav className="arch-breadcrumbs" aria-label="Exploration breadcrumbs">
         {breadcrumbs.length === 0 ? (
-          <span className="arch-breadcrumb-empty">Full Map</span>
+          <span className="arch-breadcrumb-empty">Pin views to build a trail</span>
         ) : (
           <ol className="arch-breadcrumb-list">
             {breadcrumbs.map((crumb, idx) => (
@@ -159,6 +168,36 @@ export function NavigationBar({
           </ol>
         )}
       </nav>
+
+      <div className="arch-breadcrumb-actions" role="group" aria-label="Breadcrumb controls">
+        <button
+          type="button"
+          className={
+            isCurrentPinned
+              ? 'arch-breadcrumb-action arch-breadcrumb-action--active'
+              : 'arch-breadcrumb-action'
+          }
+          aria-label="Pin current view to breadcrumbs"
+          aria-pressed={isCurrentPinned}
+          title="Pin to trail (Alt+P)"
+          onClick={onPinBreadcrumb}
+          disabled={!canPinBreadcrumb || !onPinBreadcrumb}
+        >
+          {isCurrentPinned ? 'Pinned' : 'Pin'}
+        </button>
+        {breadcrumbs.length > 0 && (
+          <button
+            type="button"
+            className="arch-breadcrumb-action arch-breadcrumb-action--clear"
+            aria-label="Clear breadcrumbs"
+            title="Clear breadcrumbs (Alt+Shift+C)"
+            onClick={onClearBreadcrumbs}
+            disabled={!onClearBreadcrumbs}
+          >
+            Clear
+          </button>
+        )}
+      </div>
 
       <div className="arch-saved-views-anchor" ref={anchorRef}>
         <button

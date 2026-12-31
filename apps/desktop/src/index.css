@@ -3329,3 +3329,63 @@ body,
     transition: none;
   }
 }
+
+/* Opt-in Pinned Breadcrumb Controls (#105) */
+.arch-breadcrumb-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.arch-breadcrumb-action {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 5px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-size: 0.785rem;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.arch-breadcrumb-action:hover:not(:disabled) {
+  background-color: var(--bg-elevated-hover);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.arch-breadcrumb-action:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.arch-breadcrumb-action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.arch-breadcrumb-action--active {
+  background-color: var(--accent-primary-tint);
+  border-color: var(--border-accent);
+  color: var(--accent-primary);
+}
+
+.arch-breadcrumb-action--clear:hover:not(:disabled) {
+  color: var(--error-text);
+  border-color: var(--error-border);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arch-breadcrumb-action {
+    transition: none;
+  }
+}

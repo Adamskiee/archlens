@@ -84,18 +84,19 @@ import {
 import type { ActiveMethodSelection } from './graph/symbols';
 import { NodeInspector } from './inspector/NodeInspector';
 import {
-  buildBreadcrumbs,
   buildNavigationKey,
   canGoBack,
   canGoForward,
+  clearBreadcrumbs,
   createHistory,
   deserializeFocusState,
   formatNavigationLabel,
   goBack,
   goForward,
-  jumpToHistory,
+  pinBreadcrumb,
   pushHistory,
   serializeFocusState,
+  toPinnedBreadcrumbItems,
   type NavigationHistoryEntry,
   type NavigationHistoryState,
   type SerializableFocusSnapshot,
@@ -248,6 +249,7 @@ export function App() {
   const [navHistory, setNavHistory] = useState<NavigationHistoryState>(() =>
     createHistory(buildHistoryEntry(null, createEmptyFocusState(), null)),
   );
+  const [pinnedBreadcrumbs, setPinnedBreadcrumbs] = useState<NavigationHistoryEntry[]>([]);
   const [savedViews, setSavedViews] = useState<SavedView[]>([]);
 
   const [watchEnabled, setWatchEnabled] = useState(false);
@@ -320,6 +322,7 @@ export function App() {
   const focusDepthRef = useRef(2);
   const focusCanvasStateRef = useRef<FocusCanvasState>(focusCanvasState);
   const navHistoryRef = useRef<NavigationHistoryState>(navHistory);
+  const pinnedBreadcrumbsRef = useRef<NavigationHistoryEntry[]>(pinnedBreadcrumbs);
   const restoringHistoryRef = useRef(false);
   const selectedNodeIdRef = useRef<string | null>(null);
   const multiSelectedNodeIdsRef = useRef<Set<string>>(new Set());
@@ -372,6 +375,10 @@ export function App() {
   useEffect(() => {
     navHistoryRef.current = navHistory;
   }, [navHistory]);
+
+  useEffect(() => {
+    pinnedBreadcrumbsRef.current = pinnedBreadcrumbs;
+  }, [pinnedBreadcrumbs]);
 
   useEffect(() => {
     if (!projectSummary?.project_root) {
@@ -871,18 +878,35 @@ export function App() {
     }
   }, [applyNavigationSnapshot]);
 
+  const handlePinBreadcrumb = useCallback(() => {
+    if (!hasProjectRef.current) {
+      return;
+    }
+    const entry = buildHistoryEntry(
+      selectedNodeIdRef.current,
+      focusCanvasStateRef.current,
+      graphViewRef.current,
+    );
+    setPinnedBreadcrumbs((prev) => {
+      const next = pinBreadcrumb(prev, entry);
+      pinnedBreadcrumbsRef.current = next;
+      return next;
+    });
+  }, []);
+
+  const handleClearBreadcrumbs = useCallback(() => {
+    const next = clearBreadcrumbs();
+    pinnedBreadcrumbsRef.current = next;
+    setPinnedBreadcrumbs(next);
+  }, []);
+
   const handleJumpBreadcrumb = useCallback(
     (index: number) => {
-      const nextHistory = jumpToHistory(navHistoryRef.current, index);
-      if (nextHistory === navHistoryRef.current) {
+      const entry = pinnedBreadcrumbsRef.current[index];
+      if (!entry) {
         return;
       }
-      navHistoryRef.current = nextHistory;
-      setNavHistory(nextHistory);
-      const entry = nextHistory.entries[nextHistory.index];
-      if (entry) {
-        applyNavigationSnapshot(entry.selectedNodeId, entry.focus);
-      }
+      applyNavigationSnapshot(entry.selectedNodeId, entry.focus);
     },
     [applyNavigationSnapshot],
   );
@@ -1009,6 +1033,9 @@ export function App() {
     const resetHistory = createHistory(buildHistoryEntry(null, resetFocus, null));
     navHistoryRef.current = resetHistory;
     setNavHistory(resetHistory);
+    const resetPinned = clearBreadcrumbs();
+    pinnedBreadcrumbsRef.current = resetPinned;
+    setPinnedBreadcrumbs(resetPinned);
     restoringHistoryRef.current = false;
     setWatchEnabled(false);
     setWatchActivities([]);
@@ -1456,6 +1483,16 @@ export function App() {
           handleNavForward();
           return;
         }
+        if (key === 'p' && !event.shiftKey) {
+          event.preventDefault();
+          handlePinBreadcrumb();
+          return;
+        }
+        if (key === 'c' && event.shiftKey) {
+          event.preventDefault();
+          handleClearBreadcrumbs();
+          return;
+        }
       }
 
       if (!mod && !event.altKey && !isEditableTarget(event.target) && !searchOpenRef.current && !settingsOpenRef.current) {
@@ -1537,9 +1574,11 @@ export function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    handleClearBreadcrumbs,
     handleNavBack,
     handleNavForward,
     handleOpenFolder,
+    handlePinBreadcrumb,
     handlePruneSelected,
     handleRefresh,
     handleToggleIsolateFocus,
@@ -1872,7 +1911,18 @@ export function App() {
     );
   }, [focusCanvasState.anchorNodeId, graphView]);
 
-  const breadcrumbs = useMemo(() => buildBreadcrumbs(navHistory), [navHistory]);
+  const currentNavKey = useMemo(
+    () => buildNavigationKey(selectedNodeId, serializeFocusState(focusCanvasState)),
+    [focusCanvasState, selectedNodeId],
+  );
+  const breadcrumbs = useMemo(
+    () => toPinnedBreadcrumbItems(pinnedBreadcrumbs, currentNavKey),
+    [currentNavKey, pinnedBreadcrumbs],
+  );
+  const isCurrentPinned = useMemo(
+    () => pinnedBreadcrumbs.some((entry) => entry.key === currentNavKey),
+    [currentNavKey, pinnedBreadcrumbs],
+  );
   const canNavBack = canGoBack(navHistory);
   const canNavForward = canGoForward(navHistory);
 
@@ -2243,9 +2293,13 @@ export function App() {
         canForward={canNavForward}
         savedViews={savedViews}
         hasProject={hasProject}
+        canPinBreadcrumb={hasProject}
+        isCurrentPinned={isCurrentPinned}
         onBack={handleNavBack}
         onForward={handleNavForward}
         onJumpBreadcrumb={handleJumpBreadcrumb}
+        onPinBreadcrumb={handlePinBreadcrumb}
+        onClearBreadcrumbs={handleClearBreadcrumbs}
         onSaveView={handleSaveView}
         onOpenSavedView={handleOpenSavedView}
         onRenameSavedView={handleRenameSavedView}
