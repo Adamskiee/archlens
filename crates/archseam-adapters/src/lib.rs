@@ -15,7 +15,10 @@ pub use archseam_core::{ArchGraph, DiagnosticSeverity, FileFacts, LinkRef, ScanD
 pub use config::{
     evaluate_boundaries, load_config, ArchSeamConfig, BoundaryRule, DomainRule, ScanConfig,
 };
-pub use diff::{diff_workspace_against_ref, WorkspaceDiffError, WorkspaceDiffResult};
+pub use diff::{
+    diff_ref_against_ref, diff_workspace_against_ref, RefToRefDiffResult, WorkspaceDiffError,
+    WorkspaceDiffResult,
+};
 pub use kotlin::KotlinAdapter;
 pub use laravel::LaravelAdapter;
 pub use linkers::InertiaPageLinker;
