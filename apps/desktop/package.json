@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
+    "screenshot:native": "node scripts/screenshot-native.mjs",
     "tauri": "tauri"
   },
   "dependencies": {
