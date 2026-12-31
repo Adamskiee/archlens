@@ -253,7 +253,14 @@ fn extract_class_like(
     });
 
     extract_supertypes(node, bytes, supertypes);
-    extract_body_members(node, bytes, primary_type, has_composable, symbols, supertypes);
+    extract_body_members(
+        node,
+        bytes,
+        primary_type,
+        has_composable,
+        symbols,
+        supertypes,
+    );
 }
 
 fn extract_object(
@@ -299,7 +306,14 @@ fn extract_object(
     });
 
     extract_supertypes(node, bytes, supertypes);
-    extract_body_members(node, bytes, primary_type, has_composable, symbols, supertypes);
+    extract_body_members(
+        node,
+        bytes,
+        primary_type,
+        has_composable,
+        symbols,
+        supertypes,
+    );
 }
 
 fn extract_body_members(
@@ -319,13 +333,7 @@ fn extract_body_members(
         for member in child.named_children(&mut body_cursor) {
             match member.kind() {
                 "function_declaration" => {
-                    extract_function(
-                        member,
-                        bytes,
-                        SymbolKind::Method,
-                        has_composable,
-                        symbols,
-                    );
+                    extract_function(member, bytes, SymbolKind::Method, has_composable, symbols);
                 }
                 "class_declaration" => {
                     extract_class_like(
@@ -490,10 +498,8 @@ fn inspect_modifiers(node: TsNode<'_>, bytes: &[u8]) -> (SymbolVisibility, Vec<S
                 "class_modifier" => {
                     class_modifiers.push(text.to_string());
                 }
-                "annotation" => {
-                    if text.contains("Composable") {
-                        has_composable = true;
-                    }
+                "annotation" if text.contains("Composable") => {
+                    has_composable = true;
                 }
                 _ => {}
             }

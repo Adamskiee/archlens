@@ -92,26 +92,20 @@ impl Adapter for KotlinAdapter {
                 };
                 (format!("kotlin:{fqn}"), primary.name.clone(), primary.line)
             }
-            None => (
-                format!("kotlin:{}", file.path),
-                file_stem(&file.path),
-                1,
-            ),
+            None => (format!("kotlin:{}", file.path), file_stem(&file.path), 1),
         };
 
-        let layer = classify_layer(
-            &label,
-            package,
-            &file.path,
-            extracted.has_composable,
-        );
+        let layer = classify_layer(&label, package, &file.path, extracted.has_composable);
         let domain = derive_domain(&file.path, package);
 
         let mut link_refs = Vec::new();
         for import_entry in extracted.imports {
             let mut metadata = BTreeMap::new();
             metadata.insert("line".to_string(), Value::from(import_entry.line));
-            metadata.insert("wildcard".to_string(), Value::Bool(import_entry.is_wildcard));
+            metadata.insert(
+                "wildcard".to_string(),
+                Value::Bool(import_entry.is_wildcard),
+            );
             link_refs.push(LinkRef {
                 from_node_id: node_id.clone(),
                 kind: "kotlin_import".to_string(),
@@ -153,7 +147,10 @@ impl Adapter for KotlinAdapter {
                     .extensions
                     .entry("kotlin".to_string())
                     .or_default()
-                    .insert("type_kind".to_string(), Value::String(kind_name.to_string()));
+                    .insert(
+                        "type_kind".to_string(),
+                        Value::String(kind_name.to_string()),
+                    );
             }
         }
 
@@ -291,10 +288,8 @@ impl Adapter for KotlinAdapter {
                             .get("is_constructor_call")
                             .and_then(Value::as_bool)
                             .unwrap_or(false);
-                        let target_is_interface = is_interface_by_id
-                            .get(&target_id)
-                            .copied()
-                            .unwrap_or(false);
+                        let target_is_interface =
+                            is_interface_by_id.get(&target_id).copied().unwrap_or(false);
                         let kind = if target_is_interface || !is_constructor_call {
                             EdgeKind::Implements
                         } else {
@@ -353,12 +348,7 @@ fn resolve_type_target(
     }
 }
 
-fn classify_layer(
-    label: &str,
-    package: Option<&str>,
-    path: &str,
-    has_composable: bool,
-) -> Layer {
+fn classify_layer(label: &str, package: Option<&str>, path: &str, has_composable: bool) -> Layer {
     let lower_pkg = package.unwrap_or_default().to_ascii_lowercase();
     let lower_path = path.to_ascii_lowercase();
 
@@ -388,10 +378,7 @@ fn classify_layer(
         Layer::Custom("fragment".to_string())
     } else if label.ends_with("UseCase") || label.ends_with("Interactor") {
         Layer::Custom("usecase".to_string())
-    } else if label.ends_with("Dto")
-        || label.ends_with("Request")
-        || label.ends_with("Response")
-    {
+    } else if label.ends_with("Dto") || label.ends_with("Request") || label.ends_with("Response") {
         Layer::Custom("dto".to_string())
     } else if has_composable {
         Layer::Custom("composable".to_string())

@@ -301,11 +301,26 @@ fun CheckoutScreen() {}
             .clone()
     };
 
-    assert_eq!(layer_of("kotlin:com.example.orders.OrderController"), Layer::Controller);
-    assert_eq!(layer_of("kotlin:com.example.orders.OrderService"), Layer::Service);
-    assert_eq!(layer_of("kotlin:com.example.orders.OrderEntity"), Layer::Model);
-    assert_eq!(layer_of("kotlin:com.example.orders.OrderCreatedEvent"), Layer::Event);
-    assert_eq!(layer_of("kotlin:com.example.orders.AuthInterceptor"), Layer::Middleware);
+    assert_eq!(
+        layer_of("kotlin:com.example.orders.OrderController"),
+        Layer::Controller
+    );
+    assert_eq!(
+        layer_of("kotlin:com.example.orders.OrderService"),
+        Layer::Service
+    );
+    assert_eq!(
+        layer_of("kotlin:com.example.orders.OrderEntity"),
+        Layer::Model
+    );
+    assert_eq!(
+        layer_of("kotlin:com.example.orders.OrderCreatedEvent"),
+        Layer::Event
+    );
+    assert_eq!(
+        layer_of("kotlin:com.example.orders.AuthInterceptor"),
+        Layer::Middleware
+    );
     assert_eq!(
         layer_of("kotlin:com.example.orders.OrderRepository"),
         Layer::Custom("repository".to_string())
