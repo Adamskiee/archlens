@@ -39,6 +39,27 @@ export const COLLAPSED_CLUSTER_WIDTH = 240;
 export const COLLAPSED_CLUSTER_HEIGHT = 96;
 export const ENTITY_NODE_WIDTH = 210;
 export const ENTITY_NODE_HEIGHT = 68;
+export const ENTITY_NODE_MIN_WIDTH = 200;
+export const ENTITY_NODE_MAX_WIDTH = 340;
+export const COLLAPSED_CLUSTER_MIN_WIDTH = 220;
+export const COLLAPSED_CLUSTER_MAX_WIDTH = 360;
+
+const CHAR_WIDTH_PX = 7.5;
+const ENTITY_HORIZONTAL_PADDING = 44;
+const CLUSTER_HORIZONTAL_PADDING = 112;
+
+export function computeEntityNodeWidth(label: string): number {
+  const estimated = Math.ceil(label.length * CHAR_WIDTH_PX + ENTITY_HORIZONTAL_PADDING);
+  return Math.max(ENTITY_NODE_MIN_WIDTH, Math.min(ENTITY_NODE_MAX_WIDTH, estimated));
+}
+
+export function computeClusterNodeWidth(label: string, hasFocus = false): number {
+  const focusAllowance = hasFocus ? 48 : 0;
+  const estimated = Math.ceil(
+    label.length * CHAR_WIDTH_PX + CLUSTER_HORIZONTAL_PADDING + focusAllowance,
+  );
+  return Math.max(COLLAPSED_CLUSTER_MIN_WIDTH, Math.min(COLLAPSED_CLUSTER_MAX_WIDTH, estimated));
+}
 
 const ROOT_LAYOUT_OPTIONS: Record<string, string> = {
   'elk.algorithm': 'layered',
@@ -49,7 +70,7 @@ const ROOT_LAYOUT_OPTIONS: Record<string, string> = {
 };
 
 const EXPANDED_CLUSTER_LAYOUT_OPTIONS: Record<string, string> = {
-  'elk.padding': '[top=56,left=24,bottom=24,right=24]',
+  'elk.padding': '[top=74,left=24,bottom=24,right=24]',
 };
 
 const EMPTY_DIFF_COUNTS: DiffBadgeCounts = {
@@ -548,7 +569,9 @@ export async function layoutClusteredGraph(
   }
 
   const clusterById = new Map<string, ClusterSummary>();
+  const clusterWidthById = new Map<string, number>();
   const entityById = new Map<string, ClusteredNode>();
+  const entityWidthById = new Map<string, number>();
   const entityHeightById = new Map<string, number>();
   const visibleNodeIds = new Set<string>();
   const expandedNodeIds = options?.expandedNodeIds ?? null;
@@ -556,21 +579,25 @@ export async function layoutClusteredGraph(
   const elkChildren: ElkNode[] = view.clusters.map((cluster) => {
     clusterById.set(cluster.id, cluster);
     visibleNodeIds.add(cluster.id);
+    const clusterWidth = computeClusterNodeWidth(cluster.label, cluster.kind === 'domain');
+    clusterWidthById.set(cluster.id, clusterWidth);
 
     const clusterEntities = cluster.expanded ? (nodesByCluster.get(cluster.id) ?? []) : [];
     if (cluster.expanded && clusterEntities.length > 0) {
       const childElkNodes: ElkNode[] = clusterEntities.map((entity) => {
         const expandableCount = getExpandableSymbols(entity.symbols).length;
+        const width = computeEntityNodeWidth(entity.label);
         const height =
           expandedNodeIds?.has(entity.id) && expandableCount > 0
             ? computeExpandedEntityHeight(ENTITY_NODE_HEIGHT, expandableCount)
             : ENTITY_NODE_HEIGHT;
         entityById.set(entity.id, entity);
+        entityWidthById.set(entity.id, width);
         entityHeightById.set(entity.id, height);
         visibleNodeIds.add(entity.id);
         return {
           id: entity.id,
-          width: ENTITY_NODE_WIDTH,
+          width,
           height,
         };
       });
@@ -584,7 +611,7 @@ export async function layoutClusteredGraph(
 
     return {
       id: cluster.id,
-      width: COLLAPSED_CLUSTER_WIDTH,
+      width: clusterWidth,
       height: COLLAPSED_CLUSTER_HEIGHT,
     };
   });
@@ -616,9 +643,12 @@ export async function layoutClusteredGraph(
     }
 
     const clusterEntities = summary.expanded ? (nodesByCluster.get(summary.id) ?? []) : [];
+    const minClusterWidth =
+      clusterWidthById.get(summary.id) ??
+      computeClusterNodeWidth(summary.label, summary.kind === 'domain');
 
     if (summary.expanded && clusterEntities.length > 0) {
-      const width = Math.max(laidOutCluster.width ?? 0, COLLAPSED_CLUSTER_WIDTH);
+      const width = Math.max(laidOutCluster.width ?? 0, minClusterWidth);
       const height = Math.max(laidOutCluster.height ?? 0, COLLAPSED_CLUSTER_HEIGHT);
 
       flowNodes.push({
@@ -644,20 +674,21 @@ export async function layoutClusteredGraph(
           continue;
         }
 
+        const entityWidth = entityWidthById.get(entity.id) ?? computeEntityNodeWidth(entity.label);
         const entityHeight = entityHeightById.get(entity.id) ?? ENTITY_NODE_HEIGHT;
         flowNodes.push({
           id: entity.id,
           type: 'entity',
           parentId: entity.parent_cluster_id,
           extent: 'parent',
-          width: ENTITY_NODE_WIDTH,
+          width: entityWidth,
           height: entityHeight,
           position: {
             x: laidOutEntity.x ?? 0,
             y: laidOutEntity.y ?? 0,
           },
           style: {
-            width: ENTITY_NODE_WIDTH,
+            width: entityWidth,
             height: entityHeight,
           },
           data: {
@@ -673,14 +704,14 @@ export async function layoutClusteredGraph(
       flowNodes.push({
         id: summary.id,
         type: 'cluster',
-        width: COLLAPSED_CLUSTER_WIDTH,
+        width: minClusterWidth,
         height: COLLAPSED_CLUSTER_HEIGHT,
         position: {
           x: laidOutCluster.x ?? 0,
           y: laidOutCluster.y ?? 0,
         },
         style: {
-          width: COLLAPSED_CLUSTER_WIDTH,
+          width: minClusterWidth,
           height: COLLAPSED_CLUSTER_HEIGHT,
         },
         data: {

@@ -28,7 +28,7 @@ function makeNodeProps<TType extends string, TData extends Record<string, unknow
 }
 
 describe('ClusterNode and EntityNode rendering', () => {
-  it('renders ClusterNode with badges, accessible toggle button, and plain-text escaping', () => {
+  it('renders ClusterNode without badges or pills, with kind cue, accessible toggle, inline diff text, and plain-text escaping', () => {
     const data: ClusterNodeData = {
       summary: {
         id: 'domain:orders',
@@ -50,15 +50,22 @@ describe('ClusterNode and EntityNode rendering', () => {
     );
 
     expect(html).toContain('arch-cluster--collapsed');
+    expect(html).toContain('arch-cluster-top');
     expect(html).toContain('arch-cluster-header-btn');
     expect(html).toContain('arch-node--dimmed');
     expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('arch-cluster-kind');
+    expect(html).toContain('>domain<');
     expect(html).toContain('&lt;script&gt;Orders&lt;/script&gt;');
+    expect(html.indexOf('arch-cluster-top')).toBeLessThan(html.indexOf('arch-cluster-header-btn'));
+    expect(html.indexOf('arch-cluster-header-btn')).toBeLessThan(html.indexOf('arch-cluster-label'));
     expect(html).not.toContain('<script>Orders</script>');
-    expect(html).toContain('action: 2');
-    expect(html).toContain('lifecycle: 1');
-    expect(html).toContain('tx: 2');
-    expect(html).toContain('after-commit: 1');
+    expect(html).not.toContain('arch-badge');
+    expect(html).not.toContain('arch-pill');
+    expect(html).not.toContain('action: 2');
+    expect(html).not.toContain('lifecycle: 1');
+    expect(html).not.toContain('tx: 2');
+    expect(html).not.toContain('after-commit: 1');
   });
 
   it('renders expanded ClusterNode frame without dimming when dimmed is false', () => {
@@ -86,7 +93,7 @@ describe('ClusterNode and EntityNode rendering', () => {
     expect(html).toContain('aria-expanded="true"');
   });
 
-  it('renders EntityNode with layer badge, file:line hint, signal pills, and escaped label', () => {
+  it('renders EntityNode cleanly without badge/pill clutter, showing layer text, compact file footer, signal marker, and escaped label', () => {
     const data: EntityNodeData = {
       node: {
         id: 'action:CreateOrder',
@@ -113,15 +120,20 @@ describe('ClusterNode and EntityNode rendering', () => {
       </ReactFlowProvider>,
     );
 
-    expect(html).toContain('action');
+    expect(html).not.toContain('arch-badge');
+    expect(html).not.toContain('arch-pill');
+    expect(html).toContain('arch-entity-layer');
+    expect(html).toContain('>action<');
     expect(html).toContain('Create&lt;Order&gt;');
     expect(html).not.toContain('Create<Order>');
-    expect(html).toContain('app/Actions/CreateOrder.php:14');
-    expect(html).toContain('tx');
-    expect(html).toContain('lock');
+    expect(html).toContain('title="action:CreateOrder"');
+    expect(html).toContain('title="app/Actions/CreateOrder.php:14"');
+    expect(html).toContain('CreateOrder.php:14');
+    expect(html).toContain('arch-entity-signal-marker');
+    expect(html).toContain('2 signals: tx, lock');
   });
 
-  it('renders diff badges and selected class on ClusterNode and EntityNode', () => {
+  it('renders compact inline diff summary on ClusterNode and state accent/accessible metadata on EntityNode', () => {
     const clusterHtml = renderToStaticMarkup(
       <ReactFlowProvider>
         <ClusterNode
@@ -142,7 +154,10 @@ describe('ClusterNode and EntityNode rendering', () => {
       </ReactFlowProvider>,
     );
 
+    expect(clusterHtml).not.toContain('arch-badge');
+    expect(clusterHtml).not.toContain('arch-pill');
     expect(clusterHtml).toContain('arch-cluster--diff-added');
+    expect(clusterHtml).toContain('arch-cluster-diff');
     expect(clusterHtml).toContain('+1');
     expect(clusterHtml).toContain('<span class="sr-only"> added</span>');
     expect(clusterHtml).toContain('~2');
@@ -173,17 +188,23 @@ describe('ClusterNode and EntityNode rendering', () => {
             dimmed: false,
             diffStatus: 'modified',
             selected: true,
+            pinned: true,
           } satisfies EntityNodeData)}
         />
       </ReactFlowProvider>,
     );
 
+    expect(entityHtml).not.toContain('arch-badge');
+    expect(entityHtml).not.toContain('arch-pill');
     expect(entityHtml).toContain('arch-entity--diff-modified');
     expect(entityHtml).toContain('arch-entity--selected');
+    expect(entityHtml).toContain('arch-entity--pinned');
+    expect(entityHtml).toContain('data-accent="diff"');
+    expect(entityHtml).toContain('aria-label="pinned"');
     expect(entityHtml).toContain('modified');
   });
 
-  it('renders Focus button only on domain clusters and renders impact badges on entities', () => {
+  it('renders Focus button only on domain clusters and exposes impact state via accent and aria-label on entities', () => {
     const domainHtml = renderToStaticMarkup(
       <ReactFlowProvider>
         <ClusterNode
@@ -254,11 +275,13 @@ describe('ClusterNode and EntityNode rendering', () => {
         />
       </ReactFlowProvider>,
     );
+    expect(impactEntityHtml).not.toContain('arch-pill');
     expect(impactEntityHtml).toContain('arch-entity--impact-depth-1');
+    expect(impactEntityHtml).toContain('data-accent="impact"');
     expect(impactEntityHtml).toContain('hop 1');
   });
 
-  it('renders 1-hop neighbor direction pills and classes on EntityNode and ClusterNode', () => {
+  it('exposes 1-hop neighbor direction via classes, accent state, and aria-label without pills', () => {
     const baseNode = {
       id: 'action:Caller',
       label: 'Caller',
@@ -287,7 +310,9 @@ describe('ClusterNode and EntityNode rendering', () => {
         />
       </ReactFlowProvider>,
     );
+    expect(incomingHtml).not.toContain('arch-pill');
     expect(incomingHtml).toContain('arch-entity--neighbor-incoming');
+    expect(incomingHtml).toContain('data-accent="neighbor"');
     expect(incomingHtml).toContain('caller');
 
     const outgoingHtml = renderToStaticMarkup(
@@ -301,6 +326,7 @@ describe('ClusterNode and EntityNode rendering', () => {
         />
       </ReactFlowProvider>,
     );
+    expect(outgoingHtml).not.toContain('arch-pill');
     expect(outgoingHtml).toContain('arch-entity--neighbor-outgoing');
     expect(outgoingHtml).toContain('dep');
 
@@ -315,6 +341,7 @@ describe('ClusterNode and EntityNode rendering', () => {
         />
       </ReactFlowProvider>,
     );
+    expect(bothHtml).not.toContain('arch-pill');
     expect(bothHtml).toContain('arch-entity--neighbor-both');
     expect(bothHtml).toContain('both');
 
