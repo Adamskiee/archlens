@@ -63,6 +63,7 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
     node,
     dimmed,
     diffStatus,
+    diffSpans,
     impactRole,
     impactDepth,
     neighborRole,
@@ -138,6 +139,32 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
   const allExpandableSymbols = getExpandableSymbols(node.symbols);
   const symbolCount = allExpandableSymbols.length;
   const expandableSymbols = symbolsExpanded ? allExpandableSymbols : [];
+  const changedMethodSet = new Set(diffSpans?.changed_methods ?? []);
+  const changedMethodCount = changedMethodSet.size;
+  const hasOutsideChanges = Boolean(diffSpans?.has_outside_method_changes);
+  const showCollapsedDiffSummary =
+    diffStatus !== 'deleted' &&
+    !(symbolsExpanded && (expandableSymbols.length > 0 || hasOutsideChanges)) &&
+    (changedMethodCount > 0 || hasOutsideChanges);
+  const collapsedDiffParts: string[] = [];
+  if (changedMethodCount > 0) {
+    collapsedDiffParts.push(`${changedMethodCount}m`);
+  }
+  if (hasOutsideChanges) {
+    collapsedDiffParts.push('+file');
+  }
+  const collapsedDiffText = collapsedDiffParts.join(' ');
+  const collapsedDiffTitleParts: string[] = [];
+  if (changedMethodCount > 0) {
+    collapsedDiffTitleParts.push(
+      `${changedMethodCount} changed ${changedMethodCount === 1 ? 'method' : 'methods'}`,
+    );
+  }
+  if (hasOutsideChanges) {
+    collapsedDiffTitleParts.push('changes outside methods');
+  }
+  const collapsedDiffLabel =
+    collapsedDiffTitleParts.length > 0 ? `Diff: ${collapsedDiffTitleParts.join(', ')}` : null;
 
   const fileLocation = node.file
     ? `${node.file}${node.line !== null ? `:${node.line}` : ''}`
@@ -185,7 +212,9 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
 
   const rootClassName = [
     'arch-entity',
-    symbolsExpanded && expandableSymbols.length > 0 ? 'arch-entity--expanded' : '',
+    symbolsExpanded && (expandableSymbols.length > 0 || hasOutsideChanges)
+      ? 'arch-entity--expanded'
+      : '',
     diffStatus ? `arch-entity--diff-${diffStatus}` : '',
     impactTone ? `arch-entity--impact-${impactTone}` : '',
     neighborTone ? `arch-entity--neighbor-${neighborTone}` : '',
@@ -248,6 +277,15 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
               ●
             </span>
           )}
+          {showCollapsedDiffSummary && collapsedDiffLabel && (
+            <span
+              className="arch-entity-diff-summary"
+              title={collapsedDiffLabel}
+              aria-label={collapsedDiffLabel}
+            >
+              {collapsedDiffText}
+            </span>
+          )}
           {signalSummary && (
             <span
               className="arch-entity-signal-marker"
@@ -308,22 +346,26 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
         </div>
       )}
 
-      {symbolsExpanded && expandableSymbols.length > 0 && (
+      {symbolsExpanded && (expandableSymbols.length > 0 || hasOutsideChanges) && (
         <div className="arch-entity-symbol-list nodrag" role="group" aria-label={`${node.label} symbols`}>
           {expandableSymbols.map((sym, index) => {
             const marker = visibilityMarker(sym.visibility);
             const isActive = activeMethodName === sym.name;
+            const isChanged = changedMethodSet.has(sym.name);
+            const symbolTitle = sym.signature ?? `${marker.label} ${sym.kind} ${sym.name} (line ${sym.line})`;
             return (
               <button
                 key={`${sym.kind}-${sym.name}-${sym.line}-${index}`}
                 type="button"
-                className={
-                  isActive
-                    ? 'arch-entity-symbol-btn arch-entity-symbol-btn--active'
-                    : 'arch-entity-symbol-btn'
-                }
+                className={[
+                  'arch-entity-symbol-btn',
+                  isActive ? 'arch-entity-symbol-btn--active' : '',
+                  isChanged ? 'arch-entity-symbol-btn--changed' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
                 aria-pressed={isActive}
-                title={sym.signature ?? `${marker.label} ${sym.kind} ${sym.name} (line ${sym.line})`}
+                title={isChanged ? `${symbolTitle} — changed` : symbolTitle}
                 onClick={(event) => {
                   event.stopPropagation();
                   onSelectMethod?.(node.id, sym.name);
@@ -337,9 +379,25 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
                 </span>
                 <span className="arch-entity-symbol-name">{sym.name}</span>
                 <span className="arch-entity-symbol-line">{`:${sym.line}`}</span>
+                {isChanged && (
+                  <>
+                    <span className="arch-entity-diff-marker" aria-hidden="true">~</span>
+                    <span className="sr-only"> changed</span>
+                  </>
+                )}
               </button>
             );
           })}
+          {hasOutsideChanges && (
+            <div
+              className="arch-entity-diff-outside"
+              title={`Changes outside methods (lines: ${(diffSpans?.outside_method_lines ?? []).join(', ')})`}
+              aria-label="Changes outside methods"
+            >
+              <span className="arch-entity-diff-marker" aria-hidden="true">~</span>
+              <span>outside methods</span>
+            </div>
+          )}
           {expandableSymbols.length > MAX_INLINE_SYMBOLS && (
             <div className="arch-entity-symbol-overflow">
               {`${expandableSymbols.length} symbols (scroll for more)`}

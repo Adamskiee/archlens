@@ -5,8 +5,11 @@ import type {
   ClusteredEdge,
   ClusteredGraphView,
   ClusteredNode,
+  DeletedNodeInfo,
   DiffBadgeCounts,
   GitDiffOverlay,
+  NodeDiffSpans,
+  RuntimeSignals,
 } from '../api/tauri';
 import {
   computeNodeDegrees,
@@ -83,6 +86,7 @@ const DIFF_EDGE_COLORS = {
   added: '#22c55e',
   modified: '#f59e0b',
   impacted: '#38bdf8',
+  deleted: '#ef4444',
 } as const;
 
 const IMPACT_EDGE_COLORS = {
@@ -98,7 +102,7 @@ const NEIGHBOR_EDGE_COLORS = {
 
 const elk = new ELK();
 
-export type DiffStatus = 'added' | 'modified' | 'impacted';
+export type DiffStatus = 'added' | 'modified' | 'impacted' | 'deleted';
 
 export interface ClusterNodeData extends Record<string, unknown> {
   summary: ClusterSummary;
@@ -114,6 +118,7 @@ export interface EntityNodeData extends Record<string, unknown> {
   node: ClusteredNode;
   dimmed: boolean;
   diffStatus?: DiffStatus | null;
+  diffSpans?: NodeDiffSpans | null;
   impactRole?: ImpactRole | null;
   impactDepth?: number | null;
   neighborRole?: NeighborRole | null;
@@ -184,13 +189,40 @@ function matchesClusterQuery(
   return children.some((child) => matchesEntityQuery(child, normalizedQuery));
 }
 
+function emptyRuntimeSignals(): RuntimeSignals {
+  return {
+    has_lifecycle_hook: false,
+    uses_transaction: false,
+    uses_row_lock: false,
+    uses_after_commit: false,
+    extensions: {},
+  };
+}
+
+function makeSyntheticDeletedNode(info: DeletedNodeInfo): ClusteredNode {
+  return {
+    id: info.id,
+    label: info.label,
+    layer: 'deleted',
+    parent_cluster_id: '',
+    domain: info.domain ?? null,
+    file: info.file,
+    line: null,
+    signals: emptyRuntimeSignals(),
+  };
+}
+
 function resolveDiffStatus(
   id: string,
   addedIds: Set<string>,
   modifiedIds: Set<string>,
   impactedIds: Set<string>,
+  deletedIds: Set<string>,
   clusterCounts: Record<string, DiffBadgeCounts> | null,
 ): DiffStatus | null {
+  if (deletedIds.has(id)) {
+    return 'deleted';
+  }
   if (addedIds.has(id)) {
     return 'added';
   }
@@ -219,6 +251,9 @@ function combineEdgeDiffStatus(
   fromStatus: DiffStatus | null,
   toStatus: DiffStatus | null,
 ): DiffStatus | null {
+  if (fromStatus === 'deleted' || toStatus === 'deleted') {
+    return 'deleted';
+  }
   if (fromStatus === 'added' || toStatus === 'added') {
     return 'added';
   }
@@ -236,14 +271,29 @@ function mapEdge(
   addedIds: Set<string>,
   modifiedIds: Set<string>,
   impactedIds: Set<string>,
+  deletedIds: Set<string>,
   clusterCounts: Record<string, DiffBadgeCounts> | null,
   selectedEdgeId: string | null = null,
   impactHighlight: ImpactHighlightMap | null = null,
   neighborHighlight: NeighborHighlightMap | null = null,
   activeMethod: ActiveMethodSelection | null = null,
 ): Edge {
-  const fromStatus = resolveDiffStatus(edge.from, addedIds, modifiedIds, impactedIds, clusterCounts);
-  const toStatus = resolveDiffStatus(edge.to, addedIds, modifiedIds, impactedIds, clusterCounts);
+  const fromStatus = resolveDiffStatus(
+    edge.from,
+    addedIds,
+    modifiedIds,
+    impactedIds,
+    deletedIds,
+    clusterCounts,
+  );
+  const toStatus = resolveDiffStatus(
+    edge.to,
+    addedIds,
+    modifiedIds,
+    impactedIds,
+    deletedIds,
+    clusterCounts,
+  );
   const diffStatus = combineEdgeDiffStatus(fromStatus, toStatus);
   const isSelected = selectedEdgeId === edge.id;
   const kindSummary = edge.kinds.join(', ');
@@ -413,6 +463,8 @@ export function applyVisualDecorations(
   const addedIds = new Set(diffOverlay?.added_node_ids ?? []);
   const modifiedIds = new Set(diffOverlay?.modified_node_ids ?? []);
   const impactedIds = new Set(diffOverlay?.impacted_node_ids ?? []);
+  const deletedIds = new Set(diffOverlay?.deleted_node_ids ?? []);
+  const nodeDiffSpans = diffOverlay?.node_diff_spans ?? null;
   const clusterCounts = diffOverlay?.cluster_counts ?? null;
 
   const entitiesByCluster = new Map<string, ClusteredNode[]>();
@@ -491,9 +543,21 @@ export function applyVisualDecorations(
       const dimmedByFilter = hasFilter && !matchesEntityQuery(data.node, normalizedQuery);
       const dimmedByImpact = impactRole === 'unrelated';
       const dimmedByNeighbor = !isSelected && neighborRole === 'unrelated';
-      const diffStatus = diffOverlay
-        ? resolveDiffStatus(data.node.id, addedIds, modifiedIds, impactedIds, null)
-        : null;
+      const diffStatus =
+        data.diffStatus === 'deleted'
+          ? 'deleted'
+          : diffOverlay
+            ? resolveDiffStatus(
+                data.node.id,
+                addedIds,
+                modifiedIds,
+                impactedIds,
+                deletedIds,
+                null,
+              )
+            : null;
+      const diffSpans =
+        diffOverlay && nodeDiffSpans ? (nodeDiffSpans[data.node.id] ?? null) : null;
       const degree = nodeDegrees.get(data.node.id);
 
       return {
@@ -503,6 +567,7 @@ export function applyVisualDecorations(
           ...data,
           dimmed: dimmedByFilter || dimmedByImpact || dimmedByNeighbor,
           diffStatus,
+          diffSpans,
           impactRole,
           impactDepth,
           neighborRole: isSelected && neighborHighlight ? 'selected' : neighborRole,
@@ -537,6 +602,7 @@ export function applyVisualDecorations(
       addedIds,
       modifiedIds,
       impactedIds,
+      deletedIds,
       clusterCounts,
       selectedEdgeId,
       impactHighlight,
@@ -554,7 +620,8 @@ export async function layoutClusteredGraph(
   view: ClusteredGraphView,
   options?: LayoutClusteredGraphOptions,
 ): Promise<GraphLayoutResult> {
-  if (view.clusters.length === 0) {
+  const deletedInfos = options?.diffOverlay?.deleted_nodes ?? [];
+  if (view.clusters.length === 0 && deletedInfos.length === 0) {
     return { nodes: [], edges: [] };
   }
 
@@ -616,6 +683,25 @@ export async function layoutClusteredGraph(
     };
   });
 
+  const syntheticDeletedNodes: ClusteredNode[] = [];
+  for (const deletedInfo of deletedInfos) {
+    if (visibleNodeIds.has(deletedInfo.id)) {
+      continue;
+    }
+    const synthetic = makeSyntheticDeletedNode(deletedInfo);
+    const width = computeEntityNodeWidth(synthetic.label);
+    syntheticDeletedNodes.push(synthetic);
+    entityById.set(synthetic.id, synthetic);
+    entityWidthById.set(synthetic.id, width);
+    entityHeightById.set(synthetic.id, ENTITY_NODE_HEIGHT);
+    visibleNodeIds.add(synthetic.id);
+    elkChildren.push({
+      id: synthetic.id,
+      width,
+      height: ENTITY_NODE_HEIGHT,
+    });
+  }
+
   const validEdges = view.edges.filter(
     (edge) => visibleNodeIds.has(edge.from) && visibleNodeIds.has(edge.to),
   );
@@ -636,11 +722,41 @@ export async function layoutClusteredGraph(
   const laidOut = await elk.layout(elkGraph);
   const flowNodes: Node[] = [];
 
-  for (const laidOutCluster of laidOut.children ?? []) {
-    const summary = clusterById.get(laidOutCluster.id);
+  for (const laidOutTopLevel of laidOut.children ?? []) {
+    const summary = clusterById.get(laidOutTopLevel.id);
     if (!summary) {
+      const deletedEntity = entityById.get(laidOutTopLevel.id);
+      if (deletedEntity) {
+        const entityWidth =
+          entityWidthById.get(deletedEntity.id) ?? computeEntityNodeWidth(deletedEntity.label);
+        const entityHeight = entityHeightById.get(deletedEntity.id) ?? ENTITY_NODE_HEIGHT;
+        flowNodes.push({
+          id: deletedEntity.id,
+          type: 'entity',
+          width: entityWidth,
+          height: entityHeight,
+          position: {
+            x: laidOutTopLevel.x ?? 0,
+            y: laidOutTopLevel.y ?? 0,
+          },
+          style: {
+            width: entityWidth,
+            height: entityHeight,
+          },
+          data: {
+            node: deletedEntity,
+            dimmed: false,
+            diffStatus: 'deleted',
+            diffSpans: null,
+            selected: false,
+            symbolsExpanded: false,
+          } satisfies EntityNodeData,
+        });
+      }
       continue;
     }
+
+    const laidOutCluster = laidOutTopLevel;
 
     const clusterEntities = summary.expanded ? (nodesByCluster.get(summary.id) ?? []) : [];
     const minClusterWidth =
@@ -725,7 +841,7 @@ export async function layoutClusteredGraph(
 
   const emptyIds = new Set<string>();
   const flowEdges = validEdges.map((edge) =>
-    mapEdge(edge, emptyIds, emptyIds, emptyIds, null),
+    mapEdge(edge, emptyIds, emptyIds, emptyIds, emptyIds, null),
   );
   const baseLayout: GraphLayoutResult = { nodes: flowNodes, edges: flowEdges };
   return options ? applyVisualDecorations(baseLayout, options) : baseLayout;

@@ -5,7 +5,7 @@ use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 
-use crate::ArchGraph;
+use crate::{ArchGraph, Symbol, SymbolKind};
 
 /// Classification of a repository file change reported by Git.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -25,6 +25,27 @@ pub enum DiffMode {
     Uncommitted,
 }
 
+/// Synthetic node descriptor emitted for a removed source file in a Git diff overlay.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeletedNodeInfo {
+    pub id: String,
+    pub file: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub domain: Option<String>,
+}
+
+/// Method-aligned diff summary for a modified graph node.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NodeDiffSpans {
+    #[serde(default)]
+    pub changed_methods: Vec<String>,
+    #[serde(default)]
+    pub outside_method_lines: Vec<u32>,
+    #[serde(default)]
+    pub has_outside_method_changes: bool,
+}
+
 /// Summary counters for a `GitDiffOverlay`.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GitDiffOverlaySummary {
@@ -33,6 +54,8 @@ pub struct GitDiffOverlaySummary {
     pub impacted_nodes: usize,
     pub changed_files: usize,
     pub removed_files: usize,
+    #[serde(default)]
+    pub deleted_nodes: usize,
 }
 
 /// Architecture overlay mapping Git file changes against a base ref to graph nodes.
@@ -48,6 +71,12 @@ pub struct GitDiffOverlay {
     pub modified_node_ids: Vec<String>,
     pub impacted_node_ids: Vec<String>,
     pub removed_files: Vec<String>,
+    #[serde(default)]
+    pub deleted_node_ids: Vec<String>,
+    #[serde(default)]
+    pub deleted_nodes: Vec<DeletedNodeInfo>,
+    #[serde(default)]
+    pub node_diff_spans: BTreeMap<String, NodeDiffSpans>,
     pub summary: GitDiffOverlaySummary,
 }
 
@@ -244,6 +273,192 @@ pub fn parse_git_name_status_z(bytes: &[u8]) -> BTreeMap<String, FileChangeStatu
     result
 }
 
+/// Parses changed line numbers on the new side from unified diff `@@ -a,b +c,d @@` headers.
+pub fn parse_diff_hunk_lines(diff_text: &str) -> Vec<u32> {
+    let mut lines = BTreeSet::new();
+    for raw_line in diff_text.lines() {
+        let Some(rest) = raw_line.strip_prefix("@@ ") else {
+            continue;
+        };
+        let Some((header, _)) = rest.split_once(" @@") else {
+            continue;
+        };
+        let Some(new_token) = header
+            .split_whitespace()
+            .find_map(|tok| tok.strip_prefix('+'))
+        else {
+            continue;
+        };
+        let (start_str, count_str) = match new_token.split_once(',') {
+            Some((s, c)) => (s, Some(c)),
+            None => (new_token, None),
+        };
+        let Ok(start) = start_str.parse::<u32>() else {
+            continue;
+        };
+        let count = match count_str {
+            Some(c) => match c.parse::<u32>() {
+                Ok(val) => val,
+                Err(_) => continue,
+            },
+            None => 1,
+        };
+        if count == 0 {
+            lines.insert(start.max(1));
+        } else {
+            for offset in 0..count {
+                lines.insert(start.saturating_add(offset));
+            }
+        }
+    }
+    lines.into_iter().collect()
+}
+
+/// Parses `git diff -U0` output into a map from normalized POSIX file path to changed line numbers.
+pub fn parse_git_diff_u0_changed_lines(bytes: &[u8]) -> BTreeMap<String, Vec<u32>> {
+    let text = String::from_utf8_lossy(bytes);
+    let mut per_file: BTreeMap<String, BTreeSet<u32>> = BTreeMap::new();
+    let mut current_file: Option<String> = None;
+
+    for raw_line in text.lines() {
+        if let Some(path_part) = raw_line.strip_prefix("+++ ") {
+            let trimmed = path_part.trim();
+            if trimmed == "/dev/null" {
+                current_file = None;
+            } else {
+                let unquoted = trimmed
+                    .strip_prefix('"')
+                    .and_then(|s| s.strip_suffix('"'))
+                    .unwrap_or(trimmed);
+                let rel = unquoted.strip_prefix("b/").unwrap_or(unquoted);
+                let norm = normalize_posix_rel_path(rel);
+                current_file = if norm.is_empty() { None } else { Some(norm) };
+            }
+            continue;
+        }
+        if raw_line.starts_with("@@ ") {
+            if let Some(file) = &current_file {
+                let hunk_lines = parse_diff_hunk_lines(raw_line);
+                if !hunk_lines.is_empty() {
+                    per_file.entry(file.clone()).or_default().extend(hunk_lines);
+                }
+            }
+        }
+    }
+
+    per_file
+        .into_iter()
+        .map(|(file, lines)| (file, lines.into_iter().collect()))
+        .collect()
+}
+
+fn is_callable_symbol(kind: SymbolKind) -> bool {
+    matches!(
+        kind,
+        SymbolKind::Method | SymbolKind::Function | SymbolKind::Export
+    )
+}
+
+/// Maps sorted or unsorted changed line numbers onto `[symbol.line, next_symbol.line)` spans.
+///
+/// Lines before the first symbol (or any line in a file with zero symbols) are recorded in
+/// `outside_method_lines` and set `has_outside_method_changes = true`.
+pub fn map_lines_to_node_diff_spans(symbols: &[Symbol], changed_lines: &[u32]) -> NodeDiffSpans {
+    if changed_lines.is_empty() {
+        return NodeDiffSpans::default();
+    }
+
+    if symbols.is_empty() {
+        let outside: BTreeSet<u32> = changed_lines.iter().copied().collect();
+        let outside_method_lines: Vec<u32> = outside.into_iter().collect();
+        return NodeDiffSpans {
+            changed_methods: Vec::new(),
+            has_outside_method_changes: !outside_method_lines.is_empty(),
+            outside_method_lines,
+        };
+    }
+
+    let mut ordered: Vec<&Symbol> = symbols.iter().collect();
+    ordered.sort_by_key(|sym| (sym.line, is_callable_symbol(sym.kind), sym.name.as_str()));
+
+    let mut changed_methods: BTreeSet<String> = BTreeSet::new();
+    let mut outside_lines: BTreeSet<u32> = BTreeSet::new();
+
+    for &line in changed_lines {
+        let idx = ordered.partition_point(|sym| sym.line <= line);
+        if idx == 0 {
+            outside_lines.insert(line);
+        } else {
+            changed_methods.insert(ordered[idx - 1].name.clone());
+        }
+    }
+
+    let outside_method_lines: Vec<u32> = outside_lines.into_iter().collect();
+    NodeDiffSpans {
+        changed_methods: changed_methods.into_iter().collect(),
+        has_outside_method_changes: !outside_method_lines.is_empty(),
+        outside_method_lines,
+    }
+}
+
+fn build_deleted_node_info(removed_file: &str) -> DeletedNodeInfo {
+    let norm = normalize_posix_rel_path(removed_file);
+    let label = norm
+        .rsplit('/')
+        .next()
+        .filter(|segment| !segment.is_empty())
+        .unwrap_or(&norm)
+        .to_string();
+    DeletedNodeInfo {
+        id: format!("deleted:{norm}"),
+        file: norm,
+        label,
+        domain: None,
+    }
+}
+
+fn collect_git_diff_lines(
+    repo_root: &Path,
+    target_ref: &str,
+) -> Result<BTreeMap<String, Vec<u32>>, GitDiffError> {
+    let diff_bytes = run_git(repo_root, &["diff", "-U0", target_ref, "--"])?;
+    Ok(parse_git_diff_u0_changed_lines(&diff_bytes))
+}
+
+fn populate_node_diff_spans(
+    graph: &ArchGraph,
+    overlay: &mut GitDiffOverlay,
+    changed_lines_by_file: &BTreeMap<String, Vec<u32>>,
+) {
+    if changed_lines_by_file.is_empty() {
+        return;
+    }
+    let modified_set: BTreeSet<&str> = overlay
+        .modified_node_ids
+        .iter()
+        .map(String::as_str)
+        .collect();
+    for node in graph.nodes() {
+        if !modified_set.contains(node.id.as_str()) {
+            continue;
+        }
+        let Some(file) = node.file.as_deref() else {
+            continue;
+        };
+        let norm = normalize_posix_rel_path(file);
+        let Some(lines) = changed_lines_by_file.get(&norm) else {
+            continue;
+        };
+        if lines.is_empty() {
+            continue;
+        }
+        let spans = map_lines_to_node_diff_spans(&node.symbols, lines);
+        if !spans.changed_methods.is_empty() || spans.has_outside_method_changes {
+            overlay.node_diff_spans.insert(node.id.clone(), spans);
+        }
+    }
+}
+
 /// Resolves the merge-base commit hash between `base_ref` and `HEAD`.
 pub fn resolve_merge_base(repo_root: &Path, base_ref: &str) -> Result<String, GitDiffError> {
     let valid_ref = validate_git_ref(base_ref)?;
@@ -400,6 +615,12 @@ impl ArchGraph {
             })
             .collect();
 
+        let deleted_nodes: Vec<DeletedNodeInfo> = removed_files
+            .iter()
+            .map(|path| build_deleted_node_info(path))
+            .collect();
+        let deleted_node_ids: Vec<String> = deleted_nodes.iter().map(|n| n.id.clone()).collect();
+
         let changed_set: BTreeSet<&str> = added_node_ids
             .iter()
             .chain(modified_node_ids.iter())
@@ -425,6 +646,7 @@ impl ArchGraph {
             impacted_nodes: impacted_node_ids.len(),
             changed_files: normalized_changes.len(),
             removed_files: removed_files.len(),
+            deleted_nodes: deleted_nodes.len(),
         };
 
         GitDiffOverlay {
@@ -436,6 +658,9 @@ impl ArchGraph {
             modified_node_ids,
             impacted_node_ids,
             removed_files,
+            deleted_node_ids,
+            deleted_nodes,
+            node_diff_spans: BTreeMap::new(),
             summary,
         }
     }
@@ -450,7 +675,10 @@ pub fn compute_git_diff_overlay_for_repo(
 ) -> Result<GitDiffOverlay, GitDiffError> {
     let valid_ref = validate_git_ref(base_ref)?;
     let changed_files = collect_git_changed_files(repo_root, &valid_ref)?;
-    Ok(graph.compute_git_diff_overlay(valid_ref, &changed_files, max_depth))
+    let mut overlay = graph.compute_git_diff_overlay(valid_ref.clone(), &changed_files, max_depth);
+    let changed_lines = collect_git_diff_lines(repo_root, &valid_ref)?;
+    populate_node_diff_spans(graph, &mut overlay, &changed_lines);
+    Ok(overlay)
 }
 
 /// Collects Git file changes for `repo_root` using `diff_mode` and maps them onto `graph`.
@@ -464,13 +692,20 @@ pub fn compute_git_diff_overlay_for_repo_with_mode(
     let valid_ref = validate_git_ref(base_ref)?;
     let (merge_base, changed_files) =
         collect_git_changed_files_with_mode(repo_root, &valid_ref, diff_mode)?;
-    Ok(graph.compute_git_diff_overlay_with_mode(
+    let mut overlay = graph.compute_git_diff_overlay_with_mode(
         valid_ref,
         diff_mode,
-        merge_base,
+        merge_base.clone(),
         &changed_files,
         max_depth,
-    ))
+    );
+    let target_ref = match diff_mode {
+        DiffMode::MergeBase => merge_base.as_deref().unwrap_or("HEAD"),
+        DiffMode::Uncommitted => "HEAD",
+    };
+    let changed_lines = collect_git_diff_lines(repo_root, target_ref)?;
+    populate_node_diff_spans(graph, &mut overlay, &changed_lines);
+    Ok(overlay)
 }
 
 #[cfg(test)]
@@ -759,5 +994,115 @@ mod tests {
         let dir = TempDir::new("invalid-ref");
         let err = resolve_merge_base(&dir.0, "--exec=id").expect_err("should reject flag ref");
         assert!(matches!(err, GitDiffError::InvalidRef(_)));
+    }
+
+    #[test]
+    fn removed_files_produce_deterministic_deleted_nodes_and_summary() {
+        let mut graph = ArchGraph::new();
+        graph.add_node(make_node(
+            "action:Keep",
+            Layer::Action,
+            "app/Actions/Keep.php",
+        ));
+
+        let mut changes = BTreeMap::new();
+        changes.insert(
+            "app/Models/OldOrder.php".to_string(),
+            FileChangeStatus::Removed,
+        );
+        changes.insert(
+            "src\\legacy\\Helper.ts".to_string(),
+            FileChangeStatus::Removed,
+        );
+
+        let overlay = graph.compute_git_diff_overlay("main", &changes, 2);
+
+        assert_eq!(
+            overlay.removed_files,
+            vec!["app/Models/OldOrder.php", "src/legacy/Helper.ts"]
+        );
+        assert_eq!(
+            overlay.deleted_node_ids,
+            vec![
+                "deleted:app/Models/OldOrder.php",
+                "deleted:src/legacy/Helper.ts"
+            ]
+        );
+        assert_eq!(
+            overlay.deleted_nodes,
+            vec![
+                DeletedNodeInfo {
+                    id: "deleted:app/Models/OldOrder.php".to_string(),
+                    file: "app/Models/OldOrder.php".to_string(),
+                    label: "OldOrder.php".to_string(),
+                    domain: None,
+                },
+                DeletedNodeInfo {
+                    id: "deleted:src/legacy/Helper.ts".to_string(),
+                    file: "src/legacy/Helper.ts".to_string(),
+                    label: "Helper.ts".to_string(),
+                    domain: None,
+                },
+            ]
+        );
+        assert_eq!(overlay.summary.removed_files, 2);
+        assert_eq!(overlay.summary.deleted_nodes, 2);
+    }
+
+    #[test]
+    fn parse_diff_hunk_lines_handles_zero_context_headers() {
+        let diff = "\
+diff --git a/src/service.rs b/src/service.rs
+--- a/src/service.rs
++++ b/src/service.rs
+@@ -10,2 +10,3 @@ pub fn charge() {
+@@ -25 +26 @@ pub fn refund() {
+@@ -40,2 +41,0 @@ pub fn removed() {
+";
+        let lines = parse_diff_hunk_lines(diff);
+        assert_eq!(lines, vec![10, 11, 12, 26, 41]);
+
+        let per_file = parse_git_diff_u0_changed_lines(diff.as_bytes());
+        assert_eq!(
+            per_file.get("src/service.rs"),
+            Some(&vec![10, 11, 12, 26, 41])
+        );
+    }
+
+    #[test]
+    fn map_lines_to_node_diff_spans_classifies_methods_and_outside_lines() {
+        use crate::{Symbol, SymbolKind, SymbolVisibility};
+
+        let symbols = vec![
+            Symbol {
+                name: "refund".to_string(),
+                kind: SymbolKind::Method,
+                visibility: SymbolVisibility::Public,
+                signature: None,
+                line: 25,
+            },
+            Symbol {
+                name: "charge".to_string(),
+                kind: SymbolKind::Method,
+                visibility: SymbolVisibility::Public,
+                signature: None,
+                line: 10,
+            },
+        ];
+
+        let spans = map_lines_to_node_diff_spans(&symbols, &[2, 4, 10, 18, 30]);
+        assert_eq!(spans.changed_methods, vec!["charge", "refund"]);
+        assert_eq!(spans.outside_method_lines, vec![2, 4]);
+        assert!(spans.has_outside_method_changes);
+
+        let no_symbol_spans = map_lines_to_node_diff_spans(&[], &[1, 5]);
+        assert!(no_symbol_spans.changed_methods.is_empty());
+        assert_eq!(no_symbol_spans.outside_method_lines, vec![1, 5]);
+        assert!(no_symbol_spans.has_outside_method_changes);
+
+        let method_only_spans = map_lines_to_node_diff_spans(&symbols, &[12]);
+        assert_eq!(method_only_spans.changed_methods, vec!["charge"]);
+        assert!(method_only_spans.outside_method_lines.is_empty());
+        assert!(!method_only_spans.has_outside_method_changes);
     }
 }
