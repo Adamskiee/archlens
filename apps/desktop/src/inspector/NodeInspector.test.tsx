@@ -61,7 +61,7 @@ const sampleDetails: NodeDetails = {
 };
 
 describe('NodeInspector', () => {
-  it('renders node metadata, runtime signals, edges, and copy buttons', () => {
+  it('renders streamlined header, auto-expanded runtime signals, collapsed edges, and actions', () => {
     const html = renderToStaticMarkup(
       <NodeInspector
         details={sampleDetails}
@@ -75,25 +75,56 @@ describe('NodeInspector', () => {
     );
 
     expect(html).not.toContain('id="arch-editor-select"');
+    expect(html).not.toContain('arch-inspector-badges');
+    expect(html).toContain('arch-inspector-meta-line');
     expect(html).toContain('CreateOrder');
-    expect(html).toContain('Orders');
-    expect(html).toContain('modified');
+    expect(html).toContain('action · Orders · modified');
     expect(html).toContain('app/Actions/CreateOrder.php:14');
     expect(html).toContain('Copy Context Packet');
     expect(html).toContain('Open in IDE');
     expect(html).toContain('Copy Open Command');
     expect(html).toContain('Source Peek');
-    expect(html).toContain('aria-expanded="false"');
+    expect(html).toMatch(/Runtime Signals[\s\S]*?aria-expanded="true"|aria-expanded="true"[\s\S]*?Runtime Signals/);
     expect(html).toContain('transaction');
     expect(html).toContain('row lock');
     expect(html).toContain('laravel.route_key=&quot;uuid&quot;');
     expect(html).toContain('arch-pill--signal-ext-laravel-route_key');
-    expect(html).toContain('Incoming Edges (1)');
-    expect(html).toContain('POST /orders');
-    expect(html).toContain('Outgoing Edges (1)');
-    expect(html).toContain('Order');
-    expect(html).toContain('inferred');
-    expect(html).toContain('method: handle');
+    expect(html).toMatch(/aria-expanded="false"[^>]*>[\s\S]*?Incoming Edges \(1\)/);
+    expect(html).toMatch(/aria-expanded="false"[^>]*>[\s\S]*?Outgoing Edges \(1\)/);
+    expect(html).not.toContain('POST /orders');
+    expect(html).not.toContain('method: handle');
+  });
+
+  it('hides Runtime Signals section completely when no signals are present', () => {
+    const detailsNoSignals: NodeDetails = {
+      ...sampleDetails,
+      node: {
+        ...sampleDetails.node,
+        signals: {
+          has_lifecycle_hook: false,
+          uses_transaction: false,
+          uses_row_lock: false,
+          uses_after_commit: false,
+          extensions: {},
+        },
+      },
+    };
+
+    const html = renderToStaticMarkup(
+      <NodeInspector
+        details={detailsNoSignals}
+        loading={false}
+        error={null}
+        diffStatus={null}
+        onClose={vi.fn()}
+        onSelectNeighbor={vi.fn()}
+        onCopyContext={vi.fn().mockResolvedValue(undefined)}
+      />,
+    );
+
+    expect(html).not.toContain('Runtime Signals');
+    expect(html).not.toContain('None detected');
+    expect(html).toContain('action · Orders');
   });
 
   it('renders loading and error states cleanly', () => {
@@ -666,16 +697,8 @@ describe('NodeInspector', () => {
         />,
       );
 
-      expect(html).toContain('Symbol Outline (3)');
-      expect(html).toContain('aria-label="Filter symbols"');
-      expect(html).toContain('Classes');
-      expect(html).toContain('Methods');
-      expect(html).toContain('handle(OrderData $data): Order');
-      expect(html).toContain('L14');
-      expect(html).toContain('private ');
-      expect(html).toContain('guardStock');
-      expect(html).toContain('L42');
-      expect(html).toContain('arch-symbol-item--active');
+      expect(html).toMatch(/aria-expanded="false"[^>]*>[\s\S]*?Symbol Outline \(3\)/);
+      expect(html).not.toContain('aria-label="Filter symbols"');
 
       // Test interactive filtering and method highlight callback via mocked hooks.
       const stateValues: unknown[] = [];

@@ -3329,3 +3329,64 @@ body,
     transition: none;
   }
 }
+
+/* Node Inspector progressive disclosure (#111) */
+.arch-inspector-meta-line {
+  margin: 0;
+  font-size: 0.846rem;
+  font-weight: 500;
+  color: var(--text-muted);
+  word-break: break-word;
+}
+
+.arch-inspector-collapse-btn {
+  appearance: none;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0;
+  border: none;
+  border-bottom: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  text-align: left;
+  transition: color 120ms ease, border-color 120ms ease;
+}
+
+.arch-inspector-collapse-btn:hover {
+  color: var(--text-primary);
+  border-bottom-color: var(--border-strong);
+}
+
+.arch-inspector-collapse-btn:hover .arch-inspector-section-title {
+  color: var(--text-primary);
+}
+
+.arch-inspector-collapse-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.arch-inspector-collapse-chevron {
+  font-size: 0.846rem;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.arch-inspector-collapse-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.arch-inspector-edge-meta--inline {
+  display: block;
+  font-size: 0.769rem;
+  color: var(--text-muted);
+  line-height: 1.35;
+  word-break: break-word;
+}
