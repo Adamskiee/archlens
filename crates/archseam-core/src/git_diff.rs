@@ -283,7 +283,10 @@ pub fn parse_diff_hunk_lines(diff_text: &str) -> Vec<u32> {
         let Some((header, _)) = rest.split_once(" @@") else {
             continue;
         };
-        let Some(new_token) = header.split_whitespace().find_map(|tok| tok.strip_prefix('+')) else {
+        let Some(new_token) = header
+            .split_whitespace()
+            .find_map(|tok| tok.strip_prefix('+'))
+        else {
             continue;
         };
         let (start_str, count_str) = match new_token.split_once(',') {
@@ -996,11 +999,21 @@ mod tests {
     #[test]
     fn removed_files_produce_deterministic_deleted_nodes_and_summary() {
         let mut graph = ArchGraph::new();
-        graph.add_node(make_node("action:Keep", Layer::Action, "app/Actions/Keep.php"));
+        graph.add_node(make_node(
+            "action:Keep",
+            Layer::Action,
+            "app/Actions/Keep.php",
+        ));
 
         let mut changes = BTreeMap::new();
-        changes.insert("app/Models/OldOrder.php".to_string(), FileChangeStatus::Removed);
-        changes.insert("src\\legacy\\Helper.ts".to_string(), FileChangeStatus::Removed);
+        changes.insert(
+            "app/Models/OldOrder.php".to_string(),
+            FileChangeStatus::Removed,
+        );
+        changes.insert(
+            "src\\legacy\\Helper.ts".to_string(),
+            FileChangeStatus::Removed,
+        );
 
         let overlay = graph.compute_git_diff_overlay("main", &changes, 2);
 
