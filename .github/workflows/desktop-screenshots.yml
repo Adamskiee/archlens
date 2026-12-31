@@ -39,13 +39,17 @@ jobs:
       - name: Install Playwright Chromium OS dependencies
         if: steps.playwright-cache.outputs.cache-hit == 'true'
         run: npx playwright-core install-deps chromium
-      - name: Capture sample state screenshot
-        run: npm run screenshot:web -- --state sample --out /tmp/archseam-screenshots/sample.png
-      - name: Upload sample smoke screenshot
+      - name: Capture smoke screenshots
+        run: |
+          npm run screenshot:web -- --state sample --out /tmp/archseam-screenshots/sample.png
+          npm run screenshot:web -- --state expanded --out /tmp/archseam-screenshots/expanded.png
+          npm run screenshot:web -- --state inspector --out /tmp/archseam-screenshots/inspector.png
+          npm run screenshot:web -- --state diff --out /tmp/archseam-screenshots/diff.png
+      - name: Upload smoke screenshots
         uses: actions/upload-artifact@v4
         with:
-          name: desktop-smoke-screenshot-sample
-          path: /tmp/archseam-screenshots/sample.png
+          name: desktop-smoke-screenshots
+          path: /tmp/archseam-screenshots/*.png
           if-no-files-found: error
           retention-days: 14
       - name: Publish screenshot to pr-screenshots branch
@@ -71,10 +75,10 @@ jobs:
             git checkout --orphan pr-screenshots
           fi
           mkdir -p "pr-${PR_NUMBER}"
-          cp /tmp/archseam-screenshots/sample.png "pr-${PR_NUMBER}/sample.png"
-          git add "pr-${PR_NUMBER}/sample.png"
+          cp /tmp/archseam-screenshots/sample.png /tmp/archseam-screenshots/expanded.png /tmp/archseam-screenshots/inspector.png /tmp/archseam-screenshots/diff.png "pr-${PR_NUMBER}/"
+          git add "pr-${PR_NUMBER}"/*.png
           if ! git diff --cached --quiet; then
-            git commit -m "chore(screenshots): update PR #${PR_NUMBER} sample (${HEAD_SHA:0:7})"
+            git commit -m "chore(screenshots): update PR #${PR_NUMBER} screenshots (${HEAD_SHA:0:7})"
             git push origin pr-screenshots
           fi
       - name: Post or update PR screenshot comment
@@ -87,15 +91,19 @@ jobs:
             const headSha = context.payload.pull_request.head.sha;
             const shortSha = headSha.slice(0, 7);
             const repo = `${context.repo.owner}/${context.repo.repo}`;
-            const imageUrl = `https://raw.githubusercontent.com/${repo}/pr-screenshots/pr-${prNumber}/sample.png?v=${headSha}`;
+            const baseUrl = `https://raw.githubusercontent.com/${repo}/pr-screenshots/pr-${prNumber}`;
             const runUrl = `${context.serverUrl}/${repo}/actions/runs/${context.runId}`;
             const body = [
               marker,
-              '### Desktop UI Smoke Screenshot',
+              '### Desktop UI Smoke Screenshots',
               '',
-              `Captured \`sample\` state for \`${shortSha}\`.`,
+              `Captured for \`${shortSha}\`.`,
               '',
-              `![Sample UI Screenshot](${imageUrl})`,
+              '| Sample (Collapsed) | Expanded Cluster |',
+              '| --- | --- |',
+              `| ![Sample (Collapsed)](${baseUrl}/sample.png?v=${headSha}) | ![Expanded Cluster](${baseUrl}/expanded.png?v=${headSha}) |`,
+              '| **Node Inspector** | **Git Diff & Alerts** |',
+              `| ![Node Inspector](${baseUrl}/inspector.png?v=${headSha}) | ![Git Diff & Alerts](${baseUrl}/diff.png?v=${headSha}) |`,
               '',
               `[Download workflow artifact](${runUrl})`,
             ].join('\n');
