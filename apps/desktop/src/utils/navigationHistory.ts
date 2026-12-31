@@ -182,3 +182,140 @@ export function buildBreadcrumbs(history: NavigationHistoryState): BreadcrumbIte
     isCurrent: idx === history.index,
   }));
 }
+
+/**
+ * Appends an entry to the opt-in pinned breadcrumb trail:
+ * - Skips if an entry with the same key is already pinned.
+ * - Caps trail length at `maxLength` by dropping oldest entries from the front.
+ */
+export function pinBreadcrumb(
+  trail: NavigationHistoryEntry[],
+  entry: NavigationHistoryEntry,
+  maxLength: number = MAX_HISTORY_LENGTH,
+): NavigationHistoryEntry[] {
+  if (trail.some((item) => item.key === entry.key)) {
+    return trail;
+  }
+  const next = [...trail, entry];
+  const safeCap = Math.max(1, maxLength);
+  const overflow = next.length > safeCap ? next.length - safeCap : 0;
+  return overflow > 0 ? next.slice(overflow) : next;
+}
+
+/** Returns an empty opt-in pinned breadcrumb trail. */
+export function clearBreadcrumbs(): NavigationHistoryEntry[] {
+  return [];
+}
+
+/** Removes the pinned breadcrumb entry matching `key`, returning the same array if absent. */
+export function removeBreadcrumb(
+  trail: NavigationHistoryEntry[],
+  key: string,
+): NavigationHistoryEntry[] {
+  const index = trail.findIndex((item) => item.key === key);
+  if (index === -1) {
+    return trail;
+  }
+  return [...trail.slice(0, index), ...trail.slice(index + 1)];
+}
+
+/**
+ * Removes all navigation history entries matching `key` and adjusts the cursor index
+ * so Back/Forward navigation skips removed entries cleanly.
+ */
+export function removeHistoryEntry(
+  history: NavigationHistoryState,
+  key: string,
+): NavigationHistoryState {
+  if (history.entries.length === 0 || !history.entries.some((entry) => entry.key === key)) {
+    return history;
+  }
+  const entries: NavigationHistoryEntry[] = [];
+  let removedAtOrBefore = 0;
+  for (let i = 0; i < history.entries.length; i += 1) {
+    const entry = history.entries[i];
+    if (entry.key === key) {
+      if (i <= history.index) {
+        removedAtOrBefore += 1;
+      }
+      continue;
+    }
+    entries.push(entry);
+  }
+  if (entries.length === 0) {
+    return { entries: [], index: -1 };
+  }
+  const nextIndex = Math.max(0, Math.min(history.index - removedAtOrBefore, entries.length - 1));
+  return { entries, index: nextIndex };
+}
+
+/** Maps opt-in pinned breadcrumb entries into display items, marking `currentKey` as current. */
+export function toPinnedBreadcrumbItems(
+  trail: NavigationHistoryEntry[],
+  currentKey: string | null,
+): BreadcrumbItem[] {
+  return trail.map((entry, index) => ({
+    index,
+    key: entry.key,
+    label: entry.label,
+    isCurrent: currentKey !== null && entry.key === currentKey,
+  }));
+}
+
+const FULL_MAP_FOCUS: SerializableFocusSnapshot = {
+  active: false,
+  anchorNodeId: null,
+  pinnedNodeIds: [],
+  prunedNodeIds: [],
+};
+
+/**
+ * Builds the ordered list of Alt+Left / Alt+Right navigation stops:
+ * Full Map is always included as the leading exception, followed by pinned breadcrumbs.
+ */
+export function buildPinnedNavigationStops(
+  trail: NavigationHistoryEntry[],
+): NavigationHistoryEntry[] {
+  const fullMapKey = buildNavigationKey(null, FULL_MAP_FOCUS);
+  if (trail.some((entry) => entry.key === fullMapKey)) {
+    return trail;
+  }
+  const fullMapEntry: NavigationHistoryEntry = {
+    key: fullMapKey,
+    label: 'Full Map',
+    selectedNodeId: null,
+    focus: FULL_MAP_FOCUS,
+  };
+  return [fullMapEntry, ...trail];
+}
+
+/**
+ * Returns the previous stop for Alt+Left across Full Map and pinned breadcrumbs.
+ * If the current view is unpinned, jumps back to the last stop (most recent pin or Full Map).
+ */
+export function findPrevPinnedStop(
+  trail: NavigationHistoryEntry[],
+  currentKey: string,
+): NavigationHistoryEntry | null {
+  const stops = buildPinnedNavigationStops(trail);
+  const idx = stops.findIndex((entry) => entry.key === currentKey);
+  if (idx === -1) {
+    return stops[stops.length - 1] ?? null;
+  }
+  return idx > 0 ? stops[idx - 1] : null;
+}
+
+/**
+ * Returns the next stop for Alt+Right across Full Map and pinned breadcrumbs.
+ */
+export function findNextPinnedStop(
+  trail: NavigationHistoryEntry[],
+  currentKey: string,
+): NavigationHistoryEntry | null {
+  const stops = buildPinnedNavigationStops(trail);
+  const idx = stops.findIndex((entry) => entry.key === currentKey);
+  if (idx === -1 || idx >= stops.length - 1) {
+    return null;
+  }
+  return stops[idx + 1];
+}

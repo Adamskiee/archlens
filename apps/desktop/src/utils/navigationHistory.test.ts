@@ -3,16 +3,24 @@ import {
   MAX_HISTORY_LENGTH,
   buildBreadcrumbs,
   buildNavigationKey,
+  buildPinnedNavigationStops,
   canGoBack,
   canGoForward,
+  clearBreadcrumbs,
   createHistory,
   deserializeFocusState,
+  findNextPinnedStop,
+  findPrevPinnedStop,
   formatNavigationLabel,
   goBack,
   goForward,
   jumpToHistory,
+  pinBreadcrumb,
   pushHistory,
+  removeBreadcrumb,
+  removeHistoryEntry,
   serializeFocusState,
+  toPinnedBreadcrumbItems,
   type NavigationHistoryEntry,
   type SerializableFocusSnapshot,
 } from './navigationHistory';
@@ -195,5 +203,120 @@ describe('navigationHistory', () => {
     expect(
       formatNavigationLabel('PollController', 'VotePollRequest', 'ctrl:poll', pinnedAndPruned),
     ).toBe('PollController (+1 pinned, -2 pruned)');
+  });
+
+  it('pins breadcrumbs, deduplicates by key, and caps length dropping oldest entries', () => {
+    const a = makeEntry('a', 'Node A');
+    const b = makeEntry('b', 'Node B');
+    const c = makeEntry('c', 'Node C');
+
+    let trail = clearBreadcrumbs();
+    expect(trail).toEqual([]);
+
+    trail = pinBreadcrumb(trail, a, 2);
+    trail = pinBreadcrumb(trail, b, 2);
+    expect(trail.map((item) => item.label)).toEqual(['Node A', 'Node B']);
+
+    // Duplicate key is ignored without reordering.
+    expect(pinBreadcrumb(trail, a, 2)).toBe(trail);
+
+    // Adding beyond maxLength drops oldest entries from the front.
+    trail = pinBreadcrumb(trail, c, 2);
+    expect(trail.map((item) => item.label)).toEqual(['Node B', 'Node C']);
+  });
+
+  it('removes a single pinned breadcrumb by key without altering others', () => {
+    const a = makeEntry('a', 'Node A');
+    const b = makeEntry('b', 'Node B');
+    const c = makeEntry('c', 'Node C');
+    const trail = [a, b, c];
+
+    const withoutB = removeBreadcrumb(trail, b.key);
+    expect(withoutB.map((item) => item.label)).toEqual(['Node A', 'Node C']);
+    expect(removeBreadcrumb(trail, 'missing-key')).toBe(trail);
+  });
+
+  it('removes history entries by key and keeps the cursor valid for Back/Forward', () => {
+    let history = createHistory(makeEntry(null, 'Full Map'));
+    history = pushHistory(history, makeEntry('a', 'Node A'));
+    history = pushHistory(history, makeEntry('b', 'Node B'));
+    history = pushHistory(history, makeEntry('c', 'Node C'));
+
+    const missing = removeHistoryEntry(history, 'does-not-exist');
+    expect(missing).toBe(history);
+
+    // Removing the current entry steps cursor back to the previous remaining entry.
+    const removedCurrent = removeHistoryEntry(history, history.entries[3].key);
+    expect(removedCurrent.entries.map((entry) => entry.label)).toEqual([
+      'Full Map',
+      'Node A',
+      'Node B',
+    ]);
+    expect(removedCurrent.index).toBe(2);
+
+    // Removing an earlier entry shifts the cursor back so it points to the same entry.
+    const removedMiddle = removeHistoryEntry(removedCurrent, removedCurrent.entries[1].key);
+    expect(removedMiddle.entries.map((entry) => entry.label)).toEqual(['Full Map', 'Node B']);
+    expect(removedMiddle.index).toBe(1);
+    expect(removedMiddle.entries[removedMiddle.index].label).toBe('Node B');
+
+    // Removing the only remaining entry yields an empty history.
+    const single = createHistory(makeEntry('x', 'Only'));
+    expect(removeHistoryEntry(single, single.entries[0].key)).toEqual({
+      entries: [],
+      index: -1,
+    });
+  });
+
+  it('converts pinned trail entries into BreadcrumbItem objects with isCurrent flag', () => {
+    const a = makeEntry('a', 'Node A');
+    const b = makeEntry('b', 'Node B');
+    const trail = [a, b];
+
+    expect(toPinnedBreadcrumbItems(trail, b.key)).toEqual([
+      { index: 0, key: a.key, label: 'Node A', isCurrent: false },
+      { index: 1, key: b.key, label: 'Node B', isCurrent: true },
+    ]);
+    expect(toPinnedBreadcrumbItems(trail, null)).toEqual([
+      { index: 0, key: a.key, label: 'Node A', isCurrent: false },
+      { index: 1, key: b.key, label: 'Node B', isCurrent: false },
+    ]);
+    expect(toPinnedBreadcrumbItems([], a.key)).toEqual([]);
+  });
+
+  it('restricts Alt+Left / Alt+Right stops to Full Map plus pinned breadcrumbs', () => {
+    const fullMap = makeEntry(null, 'Full Map');
+    const a = makeEntry('a', 'Node A');
+    const b = makeEntry('b', 'Node B');
+    const unpinned = makeEntry('u', 'Unpinned');
+
+    // Empty pinned trail still includes Full Map as an exception.
+    expect(buildPinnedNavigationStops([]).map((e) => e.label)).toEqual(['Full Map']);
+    expect(findPrevPinnedStop([], fullMap.key)).toBeNull();
+    expect(findPrevPinnedStop([], unpinned.key)?.label).toBe('Full Map');
+    expect(findNextPinnedStop([], fullMap.key)).toBeNull();
+
+    // With pinned nodes A and B, stops are Full Map -> A -> B.
+    const trail = [a, b];
+    expect(buildPinnedNavigationStops(trail).map((e) => e.label)).toEqual([
+      'Full Map',
+      'Node A',
+      'Node B',
+    ]);
+    expect(findPrevPinnedStop(trail, b.key)?.label).toBe('Node A');
+    expect(findPrevPinnedStop(trail, a.key)?.label).toBe('Full Map');
+    expect(findPrevPinnedStop(trail, fullMap.key)).toBeNull();
+    expect(findPrevPinnedStop(trail, unpinned.key)?.label).toBe('Node B');
+
+    expect(findNextPinnedStop(trail, fullMap.key)?.label).toBe('Node A');
+    expect(findNextPinnedStop(trail, a.key)?.label).toBe('Node B');
+    expect(findNextPinnedStop(trail, b.key)).toBeNull();
+    expect(findNextPinnedStop(trail, unpinned.key)).toBeNull();
+
+    // Does not duplicate Full Map if already pinned.
+    expect(buildPinnedNavigationStops([fullMap, a]).map((e) => e.label)).toEqual([
+      'Full Map',
+      'Node A',
+    ]);
   });
 });

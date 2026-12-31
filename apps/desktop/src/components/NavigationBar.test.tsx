@@ -133,6 +133,66 @@ describe('NavigationBar', () => {
     );
 
     expect(html).toContain('No saved views for this repository yet.');
-    expect(html).toContain('Full Map');
+    expect(html).toContain('Pin views to build a trail');
+    expect(html).not.toContain('aria-label="Clear breadcrumbs"');
+  });
+
+  it('renders Pin and Clear breadcrumb controls with proper aria attributes and titles', () => {
+    const htmlUnpinned = renderToStaticMarkup(
+      <NavigationBar
+        breadcrumbs={[]}
+        canBack={false}
+        canForward={false}
+        savedViews={[]}
+        hasProject={true}
+        canPinBreadcrumb={true}
+        isCurrentPinned={false}
+        onBack={vi.fn()}
+        onForward={vi.fn()}
+        onJumpBreadcrumb={vi.fn()}
+        onPinBreadcrumb={vi.fn()}
+        onClearBreadcrumbs={vi.fn()}
+        onSaveView={vi.fn()}
+        onOpenSavedView={vi.fn()}
+        onRenameSavedView={vi.fn()}
+        onDeleteSavedView={vi.fn()}
+      />,
+    );
+
+    expect(htmlUnpinned).toContain('Pin views to build a trail');
+    expect(htmlUnpinned).toContain('aria-label="Pin current view to breadcrumbs"');
+    expect(htmlUnpinned).toContain('title="Pin to trail (Alt+P)"');
+    expect(htmlUnpinned).toContain('aria-pressed="false"');
+    expect(htmlUnpinned).not.toContain('aria-label="Clear breadcrumbs"');
+
+    const htmlPinned = renderToStaticMarkup(
+      <NavigationBar
+        breadcrumbs={[
+          { index: 0, key: 'svc:orders', label: 'OrdersService', isCurrent: true },
+        ]}
+        canBack={true}
+        canForward={false}
+        savedViews={[]}
+        hasProject={true}
+        canPinBreadcrumb={true}
+        isCurrentPinned={true}
+        onBack={vi.fn()}
+        onForward={vi.fn()}
+        onJumpBreadcrumb={vi.fn()}
+        onPinBreadcrumb={vi.fn()}
+        onClearBreadcrumbs={vi.fn()}
+        onSaveView={vi.fn()}
+        onOpenSavedView={vi.fn()}
+        onRenameSavedView={vi.fn()}
+        onDeleteSavedView={vi.fn()}
+      />,
+    );
+
+    expect(htmlPinned).toContain('aria-label="Unpin current view from breadcrumbs"');
+    expect(htmlPinned).toContain('title="Unpin from trail (Alt+P)"');
+    expect(htmlPinned).toContain('aria-pressed="true"');
+    expect(htmlPinned).toContain('>Unpin<');
+    expect(htmlPinned).toContain('aria-label="Clear breadcrumbs"');
+    expect(htmlPinned).toContain('title="Clear breadcrumbs (Alt+Shift+C)"');
   });
 });
