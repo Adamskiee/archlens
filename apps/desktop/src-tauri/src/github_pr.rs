@@ -11,7 +11,7 @@ pub const DEFAULT_PR_LIST_LIMIT: usize = 30;
 const MIN_PR_LIST_LIMIT: usize = 1;
 const MAX_PR_LIST_LIMIT: usize = 100;
 const PR_JSON_FIELDS: &str =
-    "number,title,author,state,baseRefName,headRefName,baseRefOid,headRefOid,url,isDraft";
+    "number,title,author,state,baseRefName,headRefName,headRefOid,url,isDraft";
 
 /// Raw output captured from an external subprocess execution.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -309,7 +309,6 @@ mod tests {
                 "state": "OPEN",
                 "baseRefName": "main",
                 "headRefName": "feat/pr-review",
-                "baseRefOid": "aaa111",
                 "headRefOid": "bbb222",
                 "url": "https://github.com/org/repo/pull/112",
                 "isDraft": false
