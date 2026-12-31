@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DEFAULT_BIN = path.resolve(__dirname, '../src-tauri/target/debug/archseam');
+const DEFAULT_BIN = path.resolve(__dirname, '../src-tauri/target/debug/archseam-desktop');
 const DEFAULT_OUT = '/tmp/archseam-screenshot-native.png';
 
 function parseArgs(argv) {
@@ -90,9 +91,12 @@ async function main() {
 
   const displayNum = 90 + Math.floor(Math.random() * 50);
   const display = `:${displayNum}`;
+  const authDir = mkdtempSync(path.join(os.tmpdir(), 'archseam-xvfb-'));
+  const authFile = path.join(authDir, 'Xauthority');
   const env = {
     ...process.env,
     DISPLAY: display,
+    XAUTHORITY: authFile,
     GDK_BACKEND: 'x11',
     WEBKIT_DISABLE_DMABUF_RENDERER: '1',
   };
@@ -106,6 +110,8 @@ async function main() {
     [
       '--server-num',
       String(displayNum),
+      '--auth-file',
+      authFile,
       '--server-args',
       `-screen 0 ${opts.width}x${opts.height}x24`,
       opts.bin,
@@ -113,8 +119,16 @@ async function main() {
     { env, detached: true, stdio: 'ignore' },
   );
 
+  const removeAuthDir = () => {
+    try {
+      rmSync(authDir, { recursive: true, force: true });
+    } catch {
+      // Best-effort temp cleanup.
+    }
+  };
   const cleanup = () => {
     killProcessGroup(child, 'SIGTERM');
+    removeAuthDir();
   };
   process.on('SIGINT', () => {
     cleanup();
@@ -144,6 +158,7 @@ async function main() {
     killProcessGroup(child, 'SIGTERM');
     await sleep(300);
     killProcessGroup(child, 'SIGKILL');
+    removeAuthDir();
   }
 }
 
