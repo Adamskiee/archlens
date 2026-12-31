@@ -22,6 +22,8 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const optionRefs = useRef<Array<HTMLLIElement | null>>([]);
+  const navViaKeyboardRef = useRef(false);
 
   useEffect(() => {
     if (!open) {
@@ -29,6 +31,7 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
     }
     setQuery('');
     setActiveIndex(0);
+    navViaKeyboardRef.current = false;
     inputRef.current?.focus();
   }, [open]);
 
@@ -49,6 +52,13 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
     }
   }, [activeIndex, filtered.length]);
 
+  useEffect(() => {
+    if (!open || !navViaKeyboardRef.current) {
+      return;
+    }
+    optionRefs.current[activeIndex]?.scrollIntoView?.({ block: 'nearest' });
+  }, [activeIndex, filtered.length, open]);
+
   if (!open) {
     return null;
   }
@@ -61,31 +71,58 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
     onClose();
   };
 
-  const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
     if (event.key === 'Escape') {
       event.preventDefault();
+      event.stopPropagation();
       onClose();
       return;
     }
     if (event.key === 'ArrowDown') {
       event.preventDefault();
+      event.stopPropagation();
       if (filtered.length > 0) {
+        navViaKeyboardRef.current = true;
         setActiveIndex((prev) => (prev + 1) % filtered.length);
       }
       return;
     }
     if (event.key === 'ArrowUp') {
       event.preventDefault();
+      event.stopPropagation();
       if (filtered.length > 0) {
+        navViaKeyboardRef.current = true;
         setActiveIndex((prev) => (prev - 1 + filtered.length) % filtered.length);
+      }
+      return;
+    }
+    if (event.key === 'Home') {
+      event.preventDefault();
+      event.stopPropagation();
+      if (filtered.length > 0) {
+        navViaKeyboardRef.current = true;
+        setActiveIndex(0);
+      }
+      return;
+    }
+    if (event.key === 'End') {
+      event.preventDefault();
+      event.stopPropagation();
+      if (filtered.length > 0) {
+        navViaKeyboardRef.current = true;
+        setActiveIndex(filtered.length - 1);
       }
       return;
     }
     if (event.key === 'Enter') {
       event.preventDefault();
+      event.stopPropagation();
       executeItem(filtered[activeIndex]);
     }
   };
+
+  const activeItem = filtered[activeIndex];
+  const activeOptionId = activeItem ? `arch-command-option-${activeItem.id}` : undefined;
 
   return (
     <div
@@ -101,6 +138,7 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
         role="dialog"
         aria-modal="true"
         aria-label="Command Palette"
+        onKeyDown={handleKeyDown}
       >
         <div className="arch-command-input-wrap">
           <IconSearch size={15} className="arch-command-search-icon" />
@@ -110,18 +148,25 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
             className="arch-command-input"
             placeholder="Type a command…"
             aria-label="Filter commands"
+            aria-controls="arch-command-listbox"
+            aria-activedescendant={activeOptionId}
             spellCheck={false}
             autoComplete="off"
             value={query}
             onChange={(event) => {
+              navViaKeyboardRef.current = true;
               setQuery(event.target.value);
               setActiveIndex(0);
             }}
-            onKeyDown={handleKeyDown}
           />
         </div>
 
-        <ul className="arch-command-list" role="listbox" aria-label="Commands">
+        <ul
+          id="arch-command-listbox"
+          className="arch-command-list"
+          role="listbox"
+          aria-label="Commands"
+        >
           {filtered.length === 0 ? (
             <li className="arch-command-empty">No matching commands</li>
           ) : (
@@ -130,6 +175,10 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
               return (
                 <li
                   key={cmd.id}
+                  id={`arch-command-option-${cmd.id}`}
+                  ref={(el) => {
+                    optionRefs.current[index] = el;
+                  }}
                   role="option"
                   aria-selected={isActive}
                   aria-disabled={cmd.disabled ? 'true' : undefined}
@@ -141,7 +190,12 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
                   ]
                     .filter(Boolean)
                     .join(' ')}
-                  onMouseEnter={() => setActiveIndex(index)}
+                  onMouseMove={() => {
+                    if (activeIndex !== index) {
+                      navViaKeyboardRef.current = false;
+                      setActiveIndex(index);
+                    }
+                  }}
                   onClick={() => executeItem(cmd)}
                 >
                   <div className="arch-command-item-main">

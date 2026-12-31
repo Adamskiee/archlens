@@ -181,36 +181,139 @@ describe('CommandPalette', () => {
 
     cursor = 0;
     const tree = HookedPalette({ open: true, commands, onClose });
+    const dialog = findElement(tree, (el) => el.props.role === 'dialog');
+    expect(dialog).not.toBeNull();
     const input = findElement(tree, (el) => el.type === 'input');
     expect(input).not.toBeNull();
+    expect(input!.props['aria-activedescendant']).toBe('arch-command-option-cmd.enabled');
 
     const preventDefault = vi.fn();
-    (input!.props.onKeyDown as (event: unknown) => void)({
+    const stopPropagation = vi.fn();
+    (dialog!.props.onKeyDown as (event: unknown) => void)({
       key: 'Enter',
       preventDefault,
+      stopPropagation,
     });
     expect(enabledSelect).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledTimes(1);
+    expect(stopPropagation).toHaveBeenCalled();
 
     // Move active index to disabled item and verify it does not fire
     onClose.mockClear();
     stateValues[1] = 1;
     cursor = 0;
     const tree2 = HookedPalette({ open: true, commands, onClose });
-    const input2 = findElement(tree2, (el) => el.type === 'input');
-    (input2!.props.onKeyDown as (event: unknown) => void)({
+    const dialog2 = findElement(tree2, (el) => el.props.role === 'dialog');
+    (dialog2!.props.onKeyDown as (event: unknown) => void)({
       key: 'Enter',
       preventDefault,
+      stopPropagation,
     });
     expect(disabledSelect).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
 
     // Verify Escape closes
-    (input2!.props.onKeyDown as (event: unknown) => void)({
+    (dialog2!.props.onKeyDown as (event: unknown) => void)({
       key: 'Escape',
       preventDefault,
+      stopPropagation,
     });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('navigates with ArrowDown/ArrowUp/Home/End and scrolls active option into view', async () => {
+    const stateValues: unknown[] = ['', 0];
+    const refValues: Array<{ current: unknown }> = [];
+    const effects: Array<() => void> = [];
+    let stateCursor = 0;
+    let refCursor = 0;
+
+    vi.doMock('react', async () => {
+      const actual = await vi.importActual<typeof import('react')>('react');
+      return {
+        ...actual,
+        useState: <T,>(initial: T) => {
+          const idx = stateCursor++;
+          if (!(idx in stateValues)) {
+            stateValues[idx] = initial;
+          }
+          return [
+            stateValues[idx] as T,
+            (next: T | ((prev: T) => T)) => {
+              stateValues[idx] =
+                typeof next === 'function'
+                  ? (next as (prev: T) => T)(stateValues[idx] as T)
+                  : next;
+            },
+          ] as const;
+        },
+        useRef: <T,>(initial: T) => {
+          const idx = refCursor++;
+          if (!refValues[idx]) {
+            refValues[idx] = { current: initial };
+          }
+          return refValues[idx];
+        },
+        useEffect: (fn: () => void) => {
+          effects.push(fn);
+        },
+        useMemo: <T,>(factory: () => T) => factory(),
+      };
+    });
+
+    const { CommandPalette: HookedPalette } = await import('./CommandPalette');
+
+    const renderPalette = () => {
+      stateCursor = 0;
+      refCursor = 0;
+      effects.length = 0;
+      return HookedPalette({ open: true, commands: sampleCommands, onClose: vi.fn() });
+    };
+
+    const tree = renderPalette();
+    const dialog = findElement(tree, (el) => el.props.role === 'dialog');
+    const options = findAllElements(tree, (el) => el.props.role === 'option');
+    const scrollSpies = options.map((opt, idx) => {
+      const spy = vi.fn();
+      (opt.props.ref as ((el: unknown) => void) | undefined)?.({ scrollIntoView: spy });
+      expect(opt.props.id).toBe(`arch-command-option-${sampleCommands[idx].id}`);
+      return spy;
+    });
+
+    const preventDefault = vi.fn();
+    const stopPropagation = vi.fn();
+    (dialog!.props.onKeyDown as (event: unknown) => void)({
+      key: 'ArrowDown',
+      preventDefault,
+      stopPropagation,
+    });
+    expect(stateValues[1]).toBe(1);
+
+    renderPalette();
+    // Run the activeIndex scroll effect (the [open] effect only runs when open toggles).
+    effects[effects.length - 1]();
+    expect(scrollSpies[1]).toHaveBeenCalledWith({ block: 'nearest' });
+
+    (dialog!.props.onKeyDown as (event: unknown) => void)({
+      key: 'End',
+      preventDefault,
+      stopPropagation,
+    });
+    expect(stateValues[1]).toBe(sampleCommands.length - 1);
+
+    (dialog!.props.onKeyDown as (event: unknown) => void)({
+      key: 'Home',
+      preventDefault,
+      stopPropagation,
+    });
+    expect(stateValues[1]).toBe(0);
+
+    (dialog!.props.onKeyDown as (event: unknown) => void)({
+      key: 'ArrowUp',
+      preventDefault,
+      stopPropagation,
+    });
+    expect(stateValues[1]).toBe(sampleCommands.length - 1);
   });
 
   it('calls onSelect and onClose on clicking enabled option', async () => {
