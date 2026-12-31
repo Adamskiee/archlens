@@ -42,7 +42,7 @@ export function EdgeFilterBar({
                     : 'arch-edge-filter-chip'
                 }
                 aria-pressed={active}
-                title={active ? `Hide ${meta.label} edges` : `Show ${meta.label} edges`}
+                aria-label={active ? `Hide ${meta.label} edges` : `Show ${meta.label} edges`}
                 onClick={() => onToggleKind(kind)}
               >
                 {meta.label}
@@ -59,7 +59,7 @@ export function EdgeFilterBar({
                 : 'arch-edge-filter-chip arch-edge-filter-chip--inferred'
             }
             aria-pressed={showInferred}
-            title={showInferred ? 'Hide inferred edges' : 'Show inferred edges'}
+            aria-label={showInferred ? 'Hide inferred edges' : 'Show inferred edges'}
             onClick={onToggleInferred}
           >
             {INFERRED_EDGE_META.label}

@@ -59,8 +59,8 @@ describe('EdgeFilterBar', () => {
 
     expect(html).toContain('aria-pressed="true"');
     expect(html).toContain('aria-pressed="false"');
-    expect(html).toContain('Show Imports edges');
-    expect(html).toContain('Show inferred edges');
+    expect(html).toContain('aria-label="Show Imports edges"');
+    expect(html).toContain('aria-label="Show inferred edges"');
     expect(html).toContain('arch-edge-filter-reset');
     expect(html).toContain('Reset');
   });
