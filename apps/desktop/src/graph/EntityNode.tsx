@@ -1,4 +1,4 @@
-import { memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Handle, Position, useUpdateNodeInternals, type Node, type NodeProps } from '@xyflow/react';
 import type { RuntimeSignals } from '../api/tauri';
 import type { EntityNodeData } from './layout';
@@ -108,6 +108,7 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
   const updateNodeInternals = useUpdateNodeInternals();
   const [openPicker, setOpenPicker] = useState<NeighborPickerDirection | null>(null);
   const [handleTops, setHandleTops] = useState<Record<string, number>>({});
+  const handleTopsRef = useRef<Record<string, number>>({});
   const rootRef = useRef<HTMLDivElement | null>(null);
   const symbolListRef = useRef<HTMLDivElement | null>(null);
   const rowRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
@@ -167,10 +168,19 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
       ? `${signalLabels.length} ${signalLabels.length === 1 ? 'signal' : 'signals'}: ${signalLabels.join(', ')}`
       : null;
 
-  const allExpandableSymbols = getExpandableSymbols(node.symbols);
+  const allExpandableSymbols = useMemo(
+    () => getExpandableSymbols(node.symbols),
+    [node.symbols],
+  );
   const symbolCount = allExpandableSymbols.length;
-  const expandableSymbols = symbolsExpanded ? allExpandableSymbols : [];
-  const handleSymbols = expandableSymbols.slice(0, MAX_INLINE_SYMBOLS);
+  const expandableSymbols = useMemo(
+    () => (symbolsExpanded ? allExpandableSymbols : []),
+    [allExpandableSymbols, symbolsExpanded],
+  );
+  const handleSymbols = useMemo(
+    () => expandableSymbols.slice(0, MAX_INLINE_SYMBOLS),
+    [expandableSymbols],
+  );
 
   const measureHandlePositions = useCallback(() => {
     const root = rootRef.current;
@@ -197,22 +207,22 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
       nextTops[handleId] = Math.round(clampHandleTop(rowCenterY, listTop, listBottom) * 10) / 10;
     }
 
-    setHandleTops((prev) => {
-      const prevKeys = Object.keys(prev);
-      const nextKeys = Object.keys(nextTops);
-      if (prevKeys.length !== nextKeys.length) {
-        changed = true;
-      } else {
-        for (const key of nextKeys) {
-          if (prev[key] !== nextTops[key]) {
-            changed = true;
-            break;
-          }
+    const prev = handleTopsRef.current;
+    const prevKeys = Object.keys(prev);
+    const nextKeys = Object.keys(nextTops);
+    if (prevKeys.length !== nextKeys.length) {
+      changed = true;
+    } else {
+      for (const key of nextKeys) {
+        if (prev[key] !== nextTops[key]) {
+          changed = true;
+          break;
         }
       }
-      return changed ? nextTops : prev;
-    });
+    }
     if (changed) {
+      handleTopsRef.current = nextTops;
+      setHandleTops(nextTops);
       updateNodeInternals(node.id);
     }
   }, [handleSymbols, node.id, symbolsExpanded, updateNodeInternals]);
@@ -233,7 +243,10 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
 
   useLayoutEffect(() => {
     if (!symbolsExpanded || handleSymbols.length === 0) {
-      setHandleTops({});
+      if (Object.keys(handleTopsRef.current).length > 0) {
+        handleTopsRef.current = {};
+        setHandleTops({});
+      }
       return;
     }
     measureHandlePositions();
