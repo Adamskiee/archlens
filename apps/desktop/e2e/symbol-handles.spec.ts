@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, expandCluster, mountSampleProject, test } from './fixtures';
+import { expect, expandCluster, mountSampleProject, saveE2EScreenshot, test } from './fixtures';
 
 interface Point {
   x: number;
@@ -37,7 +37,7 @@ test.describe('Per-symbol edge handles', () => {
   test('aligns outgoing SVG edge start with expanded symbol row handle and restores fallback on collapse', async ({
     page,
     sampleData,
-  }) => {
+  }, testInfo) => {
     await mountSampleProject(page, sampleData);
     await expandCluster(page, 'Orders');
 
@@ -90,6 +90,8 @@ test.describe('Per-symbol edge handles', () => {
         return Math.abs(edgeStart.y - handleCenterY);
       })
       .toBeLessThanOrEqual(5);
+
+    await saveE2EScreenshot(page, testInfo, 'symbol-handles');
 
     // Collapse symbols and confirm per-symbol handles disappear and edge re-attaches to fallback handle.
     await serviceNode.getByRole('button', { name: /Collapse \d+ symbols? in OrderCheckoutService/ }).click();

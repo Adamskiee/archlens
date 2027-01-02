@@ -1,4 +1,6 @@
-import { test as base, expect, type Page } from '@playwright/test';
+import { mkdir } from 'node:fs/promises';
+import path from 'node:path';
+import { test as base, expect, type Page, type TestInfo } from '@playwright/test';
 import { createSampleMockData } from '../scripts/mock-sample-state.mjs';
 import { buildTauriStubScript } from '../scripts/tauri-stub.mjs';
 
@@ -87,4 +89,20 @@ export async function openSampleProjectOnCurrentPage(
 export async function expandCluster(page: Page, label: string): Promise<void> {
   await page.getByRole('button', { name: `Expand ${label} cluster` }).click();
   await expect(page.locator('.arch-entity').first()).toBeVisible({ timeout: 15_000 });
+}
+
+/**
+ * Captures a PNG screenshot when `E2E_SCREENSHOTS_DIR` is set and the active project is Chromium.
+ */
+export async function saveE2EScreenshot(
+  page: Page,
+  testInfo: TestInfo,
+  name: string,
+): Promise<void> {
+  const outDir = process.env.E2E_SCREENSHOTS_DIR;
+  if (!outDir || testInfo.project.name !== 'chromium') {
+    return;
+  }
+  await mkdir(outDir, { recursive: true });
+  await page.screenshot({ path: path.join(outDir, `${name}.png`) });
 }

@@ -1,5 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
-import { expect, expandCluster, mountSampleProject, openSampleProjectOnCurrentPage, test } from './fixtures';
+import {
+  expect,
+  expandCluster,
+  mountSampleProject,
+  openSampleProjectOnCurrentPage,
+  saveE2EScreenshot,
+  test,
+} from './fixtures';
 import { PANEL_SIZE_BOUNDS, PANEL_SIZES_KEY } from '../src/utils/preferences';
 
 async function dragSeparator(
@@ -74,7 +81,7 @@ test.describe('Resizable shell panels', () => {
   test('inspector resizes via pointer drag, persists across reload, and resets on double-click', async ({
     page,
     sampleData,
-  }) => {
+  }, testInfo) => {
     await mountSampleProject(page, sampleData);
     await expandCluster(page, 'Orders');
     await page.locator('.arch-entity', { hasText: 'OrderCheckoutService' }).click();
@@ -94,6 +101,7 @@ test.describe('Resizable shell panels', () => {
 
     await expect(separator).toHaveAttribute('aria-valuenow', String(expectedWidth));
     await expect.poll(async () => (await readStoredPanelSizes(page))?.inspectorWidth).toBe(expectedWidth);
+    await saveE2EScreenshot(page, testInfo, 'resized-panels');
 
     await page.reload({ waitUntil: 'networkidle' });
     await openSampleProjectOnCurrentPage(page, sampleData);

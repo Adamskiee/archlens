@@ -1,21 +1,26 @@
-import { expect, expandCluster, mountSampleProject, test } from './fixtures';
+import { expect, expandCluster, mountSampleProject, saveE2EScreenshot, test } from './fixtures';
 
 test.describe('App shell smoke flows', () => {
-  test('loads sample graph clusters and expands Orders cluster', async ({ page, sampleData }) => {
+  test('loads sample graph clusters and expands Orders cluster', async ({
+    page,
+    sampleData,
+  }, testInfo) => {
     await mountSampleProject(page, sampleData);
 
     for (const cluster of sampleData.clusters) {
       await expect(page.locator('.react-flow__node', { hasText: cluster.label }).first()).toBeVisible();
     }
+    await saveE2EScreenshot(page, testInfo, 'sample');
 
     await expandCluster(page, 'Orders');
 
     await expect(page.locator('.arch-entity', { hasText: 'OrderController' })).toBeVisible();
     await expect(page.locator('.arch-entity', { hasText: 'OrderCheckoutService' })).toBeVisible();
     await expect(page.locator('.arch-entity', { hasText: 'Order', hasNotText: 'OrderController' }).first()).toBeVisible();
+    await saveE2EScreenshot(page, testInfo, 'expanded');
   });
 
-  test('opens inspector and toggles source peek', async ({ page, sampleData }) => {
+  test('opens inspector and toggles source peek', async ({ page, sampleData }, testInfo) => {
     await mountSampleProject(page, sampleData);
     await expandCluster(page, 'Orders');
 
@@ -30,9 +35,10 @@ test.describe('App shell smoke flows', () => {
     const peekCode = inspector.locator('.arch-peek-code');
     await expect(peekCode).toBeVisible();
     await expect(peekCode).toContainText('placeOrder');
+    await saveE2EScreenshot(page, testInfo, 'inspector');
   });
 
-  test('toggles Git diff overlay on and off', async ({ page, sampleData }) => {
+  test('toggles Git diff overlay on and off', async ({ page, sampleData }, testInfo) => {
     await mountSampleProject(page, sampleData);
 
     const diffButton = page.getByRole('button', { name: 'Toggle Git diff overlay' });
@@ -49,6 +55,7 @@ test.describe('App shell smoke flows', () => {
       }
       await expect(page.locator('.arch-structural-body')).toBeVisible();
     }
+    await saveE2EScreenshot(page, testInfo, 'diff');
 
     await diffButton.click();
     await expect(page.locator('.arch-diff-summary')).toBeHidden();
