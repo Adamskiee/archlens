@@ -862,4 +862,95 @@ describe('layoutClusteredGraph', () => {
       has_outside_method_changes: true,
     });
   });
+
+  it('binds outgoing edge sourceHandle to matching symbol when source node is expanded and falls back otherwise', async () => {
+    const view: ClusteredGraphView = {
+      clusters: [
+        {
+          id: 'domain:billing',
+          label: 'Billing',
+          kind: 'domain',
+          expanded: true,
+          node_count: 3,
+          layer_counts: { service: 1, model: 2 },
+          signal_counts: { lifecycle_hook: 0, transaction: 0, row_lock: 0, after_commit: 0 },
+        },
+      ],
+      nodes: [
+        {
+          id: 'service:BillingService',
+          label: 'BillingService',
+          layer: 'service',
+          parent_cluster_id: 'domain:billing',
+          domain: 'Billing',
+          file: 'app/Services/BillingService.php',
+          line: 1,
+          signals: emptySignals(),
+          symbols: [
+            { name: 'gateway', kind: 'property', visibility: 'private', line: 3 },
+            { name: 'charge', kind: 'method', visibility: 'public', line: 10 },
+          ],
+        },
+        {
+          id: 'model:Invoice',
+          label: 'Invoice',
+          layer: 'model',
+          parent_cluster_id: 'domain:billing',
+          domain: 'Billing',
+          file: 'app/Models/Invoice.php',
+          line: 1,
+          signals: emptySignals(),
+        },
+        {
+          id: 'model:Receipt',
+          label: 'Receipt',
+          layer: 'model',
+          parent_cluster_id: 'domain:billing',
+          domain: 'Billing',
+          file: 'app/Models/Receipt.php',
+          line: 1,
+          signals: emptySignals(),
+        },
+      ],
+      edges: [
+        {
+          id: 'svc->invoice',
+          from: 'service:BillingService',
+          to: 'model:Invoice',
+          weight: 1,
+          kinds: ['writes'],
+          confidence: 'detected',
+          from_methods: ['charge'],
+        },
+        {
+          id: 'svc->receipt',
+          from: 'service:BillingService',
+          to: 'model:Receipt',
+          weight: 1,
+          kinds: ['writes'],
+          confidence: 'detected',
+          from_methods: ['unmatchedMethod'],
+        },
+      ],
+      total_node_count: 3,
+      total_edge_count: 2,
+    };
+
+    const collapsed = await layoutClusteredGraph(view);
+    expect(collapsed.edges.find((e) => e.id === 'svc->invoice')?.sourceHandle).toBeUndefined();
+    expect(collapsed.edges.find((e) => e.id === 'svc->receipt')?.sourceHandle).toBeUndefined();
+
+    const expanded = await layoutClusteredGraph(view, {
+      expandedNodeIds: new Set(['service:BillingService']),
+    });
+    expect(expanded.edges.find((e) => e.id === 'svc->invoice')?.sourceHandle).toBe('sym-src:charge');
+    expect(expanded.edges.find((e) => e.id === 'svc->receipt')?.sourceHandle).toBeUndefined();
+
+    const redecoratedCollapsed = applyVisualDecorations(expanded, {
+      expandedNodeIds: new Set(),
+    });
+    expect(
+      redecoratedCollapsed.edges.find((e) => e.id === 'svc->invoice')?.sourceHandle,
+    ).toBeUndefined();
+  });
 });

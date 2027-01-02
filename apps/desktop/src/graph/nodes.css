@@ -76,6 +76,16 @@
   color: #92400e;
 }
 
+.arch-entity-symbol-btn {
+  position: relative;
+}
+
+.arch-handle--symbol {
+  top: 50%;
+  right: -13px;
+  transform: translateY(-50%);
+}
+
 .arch-entity-symbol-btn--changed {
   border-left: 2px solid #f59e0b;
 }

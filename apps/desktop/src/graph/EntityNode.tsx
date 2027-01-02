@@ -7,7 +7,12 @@ import {
   NeighborPicker,
   type NeighborPickerDirection,
 } from './NeighborPicker';
-import { getExpandableSymbols, MAX_INLINE_SYMBOLS, visibilityMarker } from './symbols';
+import {
+  getExpandableSymbols,
+  MAX_INLINE_SYMBOLS,
+  symbolSourceHandleId,
+  visibilityMarker,
+} from './symbols';
 import './nodes.css';
 
 export type EntityFlowNode = Node<EntityNodeData, 'entity'>;
@@ -384,6 +389,15 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
                     <span className="arch-entity-diff-marker" aria-hidden="true">~</span>
                     <span className="sr-only"> changed</span>
                   </>
+                )}
+                {index < MAX_INLINE_SYMBOLS && (
+                  <Handle
+                    type="source"
+                    position={Position.Right}
+                    id={symbolSourceHandleId(sym.name)}
+                    isConnectable={false}
+                    className="arch-handle arch-handle--symbol"
+                  />
                 )}
               </button>
             );

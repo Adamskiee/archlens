@@ -707,4 +707,60 @@ describe('ClusterNode and EntityNode rendering', () => {
     expect(expandedHtml).toContain('outside methods');
     expect(expandedHtml).toContain('<span class="sr-only"> changed</span>');
   });
+
+  it('renders per-symbol source handles when expanded capped at MAX_INLINE_SYMBOLS and omits them when collapsed', () => {
+    const symbols = Array.from({ length: 10 }, (_, idx) => ({
+      name: `sym${idx}`,
+      kind: 'method' as const,
+      visibility: 'public' as const,
+      line: idx + 1,
+    }));
+    const node = {
+      id: 'service:ManySymbols',
+      label: 'ManySymbols',
+      layer: 'service',
+      parent_cluster_id: 'domain:billing',
+      domain: 'Billing',
+      file: 'app/Services/ManySymbols.php',
+      line: 1,
+      signals: {
+        has_lifecycle_hook: false,
+        uses_transaction: false,
+        uses_row_lock: false,
+        uses_after_commit: false,
+        extensions: {},
+      },
+      symbols,
+    };
+
+    const collapsedHtml = renderToStaticMarkup(
+      <ReactFlowProvider>
+        <EntityNode
+          {...makeNodeProps('service:ManySymbols', 'entity', {
+            node,
+            dimmed: false,
+            symbolsExpanded: false,
+          } satisfies EntityNodeData)}
+        />
+      </ReactFlowProvider>,
+    );
+    expect(collapsedHtml).not.toContain('arch-handle--symbol');
+    expect(collapsedHtml).not.toContain('sym-src:');
+
+    const expandedHtml = renderToStaticMarkup(
+      <ReactFlowProvider>
+        <EntityNode
+          {...makeNodeProps('service:ManySymbols', 'entity', {
+            node,
+            dimmed: false,
+            symbolsExpanded: true,
+          } satisfies EntityNodeData)}
+        />
+      </ReactFlowProvider>,
+    );
+    expect(expandedHtml).toContain('arch-handle--symbol');
+    expect(expandedHtml).toContain('data-handleid="sym-src:sym0"');
+    expect(expandedHtml).toContain('data-handleid="sym-src:sym7"');
+    expect(expandedHtml).not.toContain('data-handleid="sym-src:sym8"');
+  });
 });

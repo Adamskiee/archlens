@@ -35,6 +35,7 @@ import {
   computeExpandedEntityHeight,
   edgeMatchesMethod,
   getExpandableSymbols,
+  resolveEdgeSourceHandle,
   type ActiveMethodSelection,
 } from './symbols';
 
@@ -277,6 +278,7 @@ function mapEdge(
   impactHighlight: ImpactHighlightMap | null = null,
   neighborHighlight: NeighborHighlightMap | null = null,
   activeMethod: ActiveMethodSelection | null = null,
+  sourceHandle?: string,
 ): Edge {
   const fromStatus = resolveDiffStatus(
     edge.from,
@@ -383,6 +385,7 @@ function mapEdge(
   return {
     id: edge.id,
     source: edge.from,
+    sourceHandle,
     target: edge.to,
     label,
     ariaLabel: ariaParts.join(', '),
@@ -468,11 +471,22 @@ export function applyVisualDecorations(
   const clusterCounts = diffOverlay?.cluster_counts ?? null;
 
   const entitiesByCluster = new Map<string, ClusteredNode[]>();
+  const entityById = new Map<string, ClusteredNode>();
+  const entityExpandedById = new Map<string, boolean>();
   for (const flowNode of layout.nodes) {
-    if (flowNode.type !== 'entity' || !flowNode.parentId) {
+    if (flowNode.type !== 'entity') {
       continue;
     }
-    const entity = (flowNode.data as EntityNodeData).node;
+    const entityData = flowNode.data as EntityNodeData;
+    const entity = entityData.node;
+    entityById.set(entity.id, entity);
+    entityExpandedById.set(
+      entity.id,
+      expandedNodeIds ? expandedNodeIds.has(entity.id) : Boolean(entityData.symbolsExpanded),
+    );
+    if (!flowNode.parentId) {
+      continue;
+    }
     const existing = entitiesByCluster.get(flowNode.parentId);
     if (existing) {
       existing.push(entity);
@@ -597,6 +611,9 @@ export function applyVisualDecorations(
       return flowEdge;
     }
     const isVisible = !edgeFilter || matchesEdgeFilter(edgeData.edge, edgeFilter);
+    const sourceNode = entityById.get(edgeData.edge.from);
+    const isSourceExpanded = entityExpandedById.get(edgeData.edge.from) ?? false;
+    const sourceHandle = resolveEdgeSourceHandle(edgeData.edge, sourceNode, isSourceExpanded);
     const mapped = mapEdge(
       edgeData.edge,
       addedIds,
@@ -608,6 +625,7 @@ export function applyVisualDecorations(
       impactHighlight,
       neighborHighlight,
       activeMethod,
+      sourceHandle,
     );
     return { ...mapped, hidden: !isVisible };
   });
@@ -840,9 +858,24 @@ export async function layoutClusteredGraph(
   }
 
   const emptyIds = new Set<string>();
-  const flowEdges = validEdges.map((edge) =>
-    mapEdge(edge, emptyIds, emptyIds, emptyIds, emptyIds, null),
-  );
+  const flowEdges = validEdges.map((edge) => {
+    const sourceNode = entityById.get(edge.from);
+    const isSourceExpanded = Boolean(expandedNodeIds?.has(edge.from));
+    const sourceHandle = resolveEdgeSourceHandle(edge, sourceNode, isSourceExpanded);
+    return mapEdge(
+      edge,
+      emptyIds,
+      emptyIds,
+      emptyIds,
+      emptyIds,
+      null,
+      null,
+      null,
+      null,
+      null,
+      sourceHandle,
+    );
+  });
   const baseLayout: GraphLayoutResult = { nodes: flowNodes, edges: flowEdges };
   return options ? applyVisualDecorations(baseLayout, options) : baseLayout;
 }
