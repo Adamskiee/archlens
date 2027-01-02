@@ -759,13 +759,51 @@ describe('ClusterNode and EntityNode rendering', () => {
       </ReactFlowProvider>,
     );
     expect(expandedHtml).toContain('arch-handle--symbol');
+    expect(expandedHtml).toContain('arch-handle--header');
     expect(expandedHtml).toContain('data-handleid="sym-src:sym0"');
     expect(expandedHtml).toContain('data-handleid="sym-src:sym7"');
-    expect(expandedHtml).not.toContain('data-handleid="sym-src:sym8"');
+    expect(expandedHtml).toContain('data-handleid="sym-src:sym8"');
     // Handles must render outside the scrollable symbol list so scrollbar width/clipping cannot misalign edges.
     expect(expandedHtml.indexOf('data-handleid="sym-src:sym0"')).toBeGreaterThan(
       expandedHtml.indexOf('arch-entity-symbol-overflow'),
     );
+  });
+
+  it('deduplicates handle IDs when a property and method share the same name', () => {
+    const node: EntityNodeData['node'] = {
+      id: 'model:Order',
+      label: 'Order',
+      layer: 'model',
+      parent_cluster_id: 'domain:orders',
+      domain: 'Orders',
+      file: 'app/Models/Order.php',
+      line: 1,
+      signals: {
+        has_lifecycle_hook: false,
+        uses_transaction: false,
+        uses_row_lock: false,
+        uses_after_commit: false,
+        extensions: {},
+      },
+      symbols: [
+        { name: 'user', kind: 'property', visibility: 'protected', line: 10 },
+        { name: 'user', kind: 'method', visibility: 'public', line: 22 },
+      ],
+    };
+
+    const html = renderToStaticMarkup(
+      <ReactFlowProvider>
+        <EntityNode
+          {...makeNodeProps('model:Order', 'entity', {
+            node,
+            dimmed: false,
+            symbolsExpanded: true,
+          } satisfies EntityNodeData)}
+        />
+      </ReactFlowProvider>,
+    );
+    const occurrences = html.split('data-handleid="sym-src:user"').length - 1;
+    expect(occurrences).toBe(1);
   });
 
   it('clamps scrolled symbol handle positions within the visible symbol list bounds', () => {

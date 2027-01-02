@@ -203,7 +203,9 @@ describe('symbol helpers', () => {
       id: 'e-overflow',
       from_methods: [`method${MAX_INLINE_SYMBOLS}`],
     };
-    expect(resolveEdgeSourceHandle(overflowEdge, sourceNode, true)).toBeUndefined();
+    expect(resolveEdgeSourceHandle(overflowEdge, sourceNode, true)).toBe(
+      `sym-src:method${MAX_INLINE_SYMBOLS}`,
+    );
 
     const unmatchedEdge: ClusteredEdge = {
       ...matchingEdge,

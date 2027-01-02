@@ -165,20 +165,20 @@ export function resolveEdgeSourceHandle(
   if (edgeMethods.size === 0) {
     return undefined;
   }
-  const visibleSymbols = getExpandableSymbols(sourceNode.symbols).slice(0, MAX_INLINE_SYMBOLS);
+  const expandableSymbols = getExpandableSymbols(sourceNode.symbols);
   if (
     activeMethod &&
     activeMethod.nodeId === sourceNode.id &&
     edgeMethods.has(activeMethod.methodName.trim())
   ) {
-    const activeMatch = visibleSymbols.find(
+    const activeMatch = expandableSymbols.find(
       (sym) => sym.name.trim() === activeMethod.methodName.trim(),
     );
     if (activeMatch) {
       return symbolSourceHandleId(activeMatch.name);
     }
   }
-  const matched = visibleSymbols.find((sym) => edgeMethods.has(sym.name.trim()));
+  const matched = expandableSymbols.find((sym) => edgeMethods.has(sym.name.trim()));
   return matched ? symbolSourceHandleId(matched.name) : undefined;
 }
 

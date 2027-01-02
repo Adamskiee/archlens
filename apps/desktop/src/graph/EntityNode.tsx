@@ -177,10 +177,24 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
     () => (symbolsExpanded ? allExpandableSymbols : []),
     [allExpandableSymbols, symbolsExpanded],
   );
-  const handleSymbols = useMemo(
-    () => expandableSymbols.slice(0, MAX_INLINE_SYMBOLS),
-    [expandableSymbols],
-  );
+  const handleSymbols = useMemo(() => {
+    const seen = new Set<string>();
+    const result: typeof expandableSymbols = [];
+    // Prefer methods/functions/exports over properties if names collide (e.g., PHP `$user` and `user()`).
+    const ordered = [...expandableSymbols].sort((a, b) => {
+      const aProp = a.kind === 'property' ? 1 : 0;
+      const bProp = b.kind === 'property' ? 1 : 0;
+      return aProp - bProp;
+    });
+    for (const sym of ordered) {
+      const id = symbolSourceHandleId(sym.name);
+      if (!seen.has(id)) {
+        seen.add(id);
+        result.push(sym);
+      }
+    }
+    return result;
+  }, [expandableSymbols]);
 
   const measureHandlePositions = useCallback(() => {
     const root = rootRef.current;
@@ -357,11 +371,12 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
   ].filter(Boolean);
   const nodeAriaLabel = `${node.label}, ${statusDetails.join(', ')}`;
 
+  const isCardExpanded = Boolean(
+    symbolsExpanded && (expandableSymbols.length > 0 || hasOutsideChanges),
+  );
   const rootClassName = [
     'arch-entity',
-    symbolsExpanded && (expandableSymbols.length > 0 || hasOutsideChanges)
-      ? 'arch-entity--expanded'
-      : '',
+    isCardExpanded ? 'arch-entity--expanded' : '',
     diffStatus ? `arch-entity--diff-${diffStatus}` : '',
     impactTone ? `arch-entity--impact-${impactTone}` : '',
     neighborTone ? `arch-entity--neighbor-${neighborTone}` : '',
@@ -381,7 +396,12 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
       data-accent={accentCategory}
       aria-label={nodeAriaLabel}
     >
-      <Handle type="target" position={Position.Left} isConnectable={false} className="arch-handle" />
+      <Handle
+        type="target"
+        position={Position.Left}
+        isConnectable={false}
+        className={isCardExpanded ? 'arch-handle arch-handle--header' : 'arch-handle'}
+      />
       {hiddenIncoming.length > 0 && (
         <button
           ref={incomingBadgeRef}
@@ -506,12 +526,13 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
             const isActive = activeMethodName === sym.name;
             const isChanged = changedMethodSet.has(sym.name);
             const symbolTitle = sym.signature ?? `${marker.label} ${sym.kind} ${sym.name} (line ${sym.line})`;
-            const handleId = index < MAX_INLINE_SYMBOLS ? symbolSourceHandleId(sym.name) : null;
+            const handleId = symbolSourceHandleId(sym.name);
+            const isHandleOwner = handleSymbols.includes(sym);
             return (
               <button
                 key={`${sym.kind}-${sym.name}-${sym.line}-${index}`}
                 ref={(el) => {
-                  if (!handleId) {
+                  if (!isHandleOwner) {
                     return;
                   }
                   if (el) {
@@ -587,7 +608,12 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
           );
         })}
 
-      <Handle type="source" position={Position.Right} isConnectable={false} className="arch-handle" />
+      <Handle
+        type="source"
+        position={Position.Right}
+        isConnectable={false}
+        className={isCardExpanded ? 'arch-handle arch-handle--header' : 'arch-handle'}
+      />
       {hiddenOutgoing.length > 0 && (
         <button
           ref={outgoingBadgeRef}

@@ -87,6 +87,12 @@
   pointer-events: none;
 }
 
+/* Keep default fallback handles on the card header when symbols are expanded
+ * so unmatched/class-level/incoming lines never look attached to a middle symbol row. */
+.arch-handle--header {
+  top: 34px;
+}
+
 .arch-entity-symbol-btn--changed {
   border-left: 2px solid #f59e0b;
 }
