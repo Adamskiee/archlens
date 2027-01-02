@@ -1,11 +1,13 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  COLLAPSE_DRAG_THRESHOLD,
   RESIZE_KEY_STEP,
   RESIZE_KEY_STEP_LARGE,
   ResizeHandle,
   computeKeyboardResize,
   computePointerResize,
+  shouldCollapseOnPointerDrag,
 } from './ResizeHandle';
 
 describe('ResizeHandle', () => {
@@ -113,5 +115,32 @@ describe('ResizeHandle', () => {
     expect(computeKeyboardResize('Home', false, 'horizontal', 210, bounds, true)).toBe(120);
     expect(computeKeyboardResize('End', false, 'horizontal', 210, bounds, true)).toBe(400);
     expect(computeKeyboardResize('ArrowLeft', false, 'horizontal', 210, bounds, true)).toBeNull();
+  });
+
+  it('detects when dragging past the minimum should collapse the panel', () => {
+    // Bottom panel (invertDelta=true): dragging downward increases clientY.
+    const startSize = 210;
+    const min = 120;
+    const startY = 690;
+
+    // Right at min (height 120) -> do not collapse yet.
+    expect(
+      shouldCollapseOnPointerDrag(startSize, startY, startY + 90, min, COLLAPSE_DRAG_THRESHOLD, true),
+    ).toBe(false);
+
+    // Just before threshold (height 81) -> do not collapse yet.
+    expect(
+      shouldCollapseOnPointerDrag(startSize, startY, startY + 129, min, COLLAPSE_DRAG_THRESHOLD, true),
+    ).toBe(false);
+
+    // At threshold (height 80, i.e. 40px below min) -> collapse.
+    expect(
+      shouldCollapseOnPointerDrag(startSize, startY, startY + 130, min, COLLAPSE_DRAG_THRESHOLD, true),
+    ).toBe(true);
+
+    // Past threshold -> collapse.
+    expect(
+      shouldCollapseOnPointerDrag(startSize, startY, startY + 200, min, COLLAPSE_DRAG_THRESHOLD, true),
+    ).toBe(true);
   });
 });

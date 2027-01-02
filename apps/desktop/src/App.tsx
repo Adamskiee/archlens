@@ -3507,6 +3507,7 @@ export function App() {
               defaultValue={PANEL_SIZE_BOUNDS.bottomPanelHeight.default}
               onChange={(next) => updatePanelSize('bottomPanelHeight', next)}
               onReset={() => resetPanelSize('bottomPanelHeight')}
+              onCollapse={() => setPanelOpen(false)}
             />
             <section
               className="arch-bottom-panel"

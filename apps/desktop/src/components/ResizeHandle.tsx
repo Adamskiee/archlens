@@ -9,6 +9,7 @@ import { clampPanelSize, type PanelSizeBounds } from '../utils/preferences';
 
 export const RESIZE_KEY_STEP = 16;
 export const RESIZE_KEY_STEP_LARGE = 32;
+export const COLLAPSE_DRAG_THRESHOLD = 40;
 
 export interface ResizeHandleProps {
   orientation: 'vertical' | 'horizontal';
@@ -18,8 +19,10 @@ export interface ResizeHandleProps {
   max: number;
   defaultValue: number;
   invertDelta?: boolean;
+  collapseThreshold?: number;
   onChange: (nextSize: number) => void;
   onReset: () => void;
+  onCollapse?: () => void;
 }
 
 interface DragState {
@@ -39,6 +42,20 @@ export function computePointerResize(
   const rawDelta = currentCoord - startCoord;
   const signedDelta = invertDelta ? -rawDelta : rawDelta;
   return clampPanelSize(startSize + signedDelta, bounds);
+}
+
+/** Returns true when a pointer drag pushes the panel sufficiently past its minimum to collapse. */
+export function shouldCollapseOnPointerDrag(
+  startSize: number,
+  startCoord: number,
+  currentCoord: number,
+  min: number,
+  threshold = COLLAPSE_DRAG_THRESHOLD,
+  invertDelta = false,
+): boolean {
+  const rawDelta = currentCoord - startCoord;
+  const signedDelta = invertDelta ? -rawDelta : rawDelta;
+  return startSize + signedDelta <= min - threshold;
 }
 
 /** Computes the clamped next panel size for a keyboard event, or null if unhandled. */
@@ -99,8 +116,10 @@ export function ResizeHandle({
   max,
   defaultValue,
   invertDelta = false,
+  collapseThreshold = COLLAPSE_DRAG_THRESHOLD,
   onChange,
   onReset,
+  onCollapse,
 }: ResizeHandleProps) {
   const dragStateRef = useRef<DragState | null>(null);
   const bounds: PanelSizeBounds = { min, max, default: defaultValue };
@@ -165,6 +184,21 @@ export function ResizeHandle({
         return;
       }
       const currentCoord = orientation === 'vertical' ? event.clientX : event.clientY;
+      if (
+        onCollapse &&
+        shouldCollapseOnPointerDrag(
+          drag.startSize,
+          drag.startCoord,
+          currentCoord,
+          min,
+          collapseThreshold,
+          invertDelta,
+        )
+      ) {
+        stopDrag(event.currentTarget, event.pointerId);
+        onCollapse();
+        return;
+      }
       const next = computePointerResize(
         drag.startSize,
         drag.startCoord,
@@ -174,7 +208,7 @@ export function ResizeHandle({
       );
       onChange(next);
     },
-    [defaultValue, invertDelta, max, min, onChange, orientation],
+    [collapseThreshold, defaultValue, invertDelta, max, min, onChange, onCollapse, orientation, stopDrag],
   );
 
   const handlePointerUp = useCallback(
