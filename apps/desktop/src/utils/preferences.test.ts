@@ -1,13 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
   MAX_RECENT_PROJECTS,
+  PANEL_SIZES_KEY,
+  PANEL_SIZE_BOUNDS,
+  clampPanelSize,
   loadColorScheme,
   loadEditorCommand,
+  loadPanelSizes,
   loadRecentProjects,
   loadThemePalette,
   removeRecentProject,
   saveColorScheme,
   saveEditorCommand,
+  savePanelSizes,
   saveRecentProject,
   saveThemePalette,
 } from './preferences';
@@ -81,5 +86,66 @@ describe('preferences storage helpers', () => {
 
     expect(saveColorScheme('system', storage)).toBe('system');
     expect(loadColorScheme(storage)).toBe('system');
+  });
+
+  it('clamps panel sizes and falls back to default for non-finite values', () => {
+    const bounds = { default: 300, min: 200, max: 500 };
+    expect(clampPanelSize(100, bounds)).toBe(200);
+    expect(clampPanelSize(900, bounds)).toBe(500);
+    expect(clampPanelSize(345.6, bounds)).toBe(346);
+    expect(clampPanelSize(Number.NaN, bounds)).toBe(300);
+    expect(clampPanelSize(Number.POSITIVE_INFINITY, bounds)).toBe(300);
+    expect(clampPanelSize(Number.NEGATIVE_INFINITY, bounds)).toBe(300);
+  });
+
+  it('persists panel sizes, clamps out-of-range values, and falls back on invalid JSON', () => {
+    const storage = createMemoryStorage();
+    const defaults = {
+      sidebarWidth: PANEL_SIZE_BOUNDS.sidebarWidth.default,
+      inspectorWidth: PANEL_SIZE_BOUNDS.inspectorWidth.default,
+      bottomPanelHeight: PANEL_SIZE_BOUNDS.bottomPanelHeight.default,
+    };
+    expect(loadPanelSizes(storage)).toEqual(defaults);
+    expect(loadPanelSizes(null)).toEqual(defaults);
+
+    storage.setItem(PANEL_SIZES_KEY, '{not valid json');
+    expect(loadPanelSizes(storage)).toEqual(defaults);
+
+    storage.setItem(
+      PANEL_SIZES_KEY,
+      JSON.stringify({
+        sidebarWidth: 50,
+        inspectorWidth: 9999,
+        bottomPanelHeight: 'bad',
+      }),
+    );
+    expect(loadPanelSizes(storage)).toEqual({
+      sidebarWidth: PANEL_SIZE_BOUNDS.sidebarWidth.min,
+      inspectorWidth: PANEL_SIZE_BOUNDS.inspectorWidth.max,
+      bottomPanelHeight: PANEL_SIZE_BOUNDS.bottomPanelHeight.default,
+    });
+
+    const saved = savePanelSizes(
+      {
+        sidebarWidth: 1000,
+        inspectorWidth: 10,
+        bottomPanelHeight: 280,
+      },
+      storage,
+    );
+    expect(saved).toEqual({
+      sidebarWidth: PANEL_SIZE_BOUNDS.sidebarWidth.max,
+      inspectorWidth: PANEL_SIZE_BOUNDS.inspectorWidth.min,
+      bottomPanelHeight: 280,
+    });
+    expect(loadPanelSizes(storage)).toEqual(saved);
+
+    const valid = {
+      sidebarWidth: 320,
+      inspectorWidth: 420,
+      bottomPanelHeight: 260,
+    };
+    expect(savePanelSizes(valid, storage)).toEqual(valid);
+    expect(loadPanelSizes(storage)).toEqual(valid);
   });
 });

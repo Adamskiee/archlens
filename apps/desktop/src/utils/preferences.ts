@@ -2,10 +2,36 @@ export const RECENT_PROJECTS_KEY = 'archseam.recentProjects';
 export const EDITOR_PREFERENCE_KEY = 'archseam.editorCommand';
 export const THEME_PALETTE_KEY = 'archseam.themePalette';
 export const COLOR_SCHEME_KEY = 'archseam.colorScheme';
+export const PANEL_SIZES_KEY = 'archseam.panelSizes';
 export const MAX_RECENT_PROJECTS = 8;
 
 export type ThemePalette = 'aqua' | 'neutral';
 export type ColorScheme = 'system' | 'dark' | 'light';
+
+export interface PanelSizeBounds {
+  default: number;
+  min: number;
+  max: number;
+}
+
+export interface PanelSizes {
+  sidebarWidth: number;
+  inspectorWidth: number;
+  bottomPanelHeight: number;
+}
+
+export const PANEL_SIZE_BOUNDS: Record<keyof PanelSizes, PanelSizeBounds> = {
+  sidebarWidth: { default: 268, min: 200, max: 480 },
+  inspectorWidth: { default: 340, min: 260, max: 600 },
+  bottomPanelHeight: { default: 210, min: 120, max: 520 },
+};
+
+export function clampPanelSize(value: number, bounds: PanelSizeBounds): number {
+  if (!Number.isFinite(value)) {
+    return bounds.default;
+  }
+  return Math.round(Math.max(bounds.min, Math.min(bounds.max, value)));
+}
 
 type KeyValueStorage = Pick<Storage, 'getItem' | 'setItem'>;
 
@@ -185,6 +211,69 @@ export function saveColorScheme(
   if (target) {
     try {
       target.setItem(COLOR_SCHEME_KEY, normalized);
+    } catch {
+      // Ignore storage quota or access errors.
+    }
+  }
+  return normalized;
+}
+
+function getDefaultPanelSizes(): PanelSizes {
+  return {
+    sidebarWidth: PANEL_SIZE_BOUNDS.sidebarWidth.default,
+    inspectorWidth: PANEL_SIZE_BOUNDS.inspectorWidth.default,
+    bottomPanelHeight: PANEL_SIZE_BOUNDS.bottomPanelHeight.default,
+  };
+}
+
+function normalizePanelSizes(raw: Partial<Record<keyof PanelSizes, unknown>>): PanelSizes {
+  return {
+    sidebarWidth: clampPanelSize(
+      typeof raw.sidebarWidth === 'number' ? raw.sidebarWidth : Number.NaN,
+      PANEL_SIZE_BOUNDS.sidebarWidth,
+    ),
+    inspectorWidth: clampPanelSize(
+      typeof raw.inspectorWidth === 'number' ? raw.inspectorWidth : Number.NaN,
+      PANEL_SIZE_BOUNDS.inspectorWidth,
+    ),
+    bottomPanelHeight: clampPanelSize(
+      typeof raw.bottomPanelHeight === 'number' ? raw.bottomPanelHeight : Number.NaN,
+      PANEL_SIZE_BOUNDS.bottomPanelHeight,
+    ),
+  };
+}
+
+/** Loads persisted shell panel dimensions, falling back to clamped defaults on missing or invalid data. */
+export function loadPanelSizes(storage?: KeyValueStorage | null): PanelSizes {
+  const target = resolveStorage(storage);
+  if (!target) {
+    return getDefaultPanelSizes();
+  }
+  try {
+    const raw = target.getItem(PANEL_SIZES_KEY);
+    if (!raw) {
+      return getDefaultPanelSizes();
+    }
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') {
+      return getDefaultPanelSizes();
+    }
+    return normalizePanelSizes(parsed as Partial<Record<keyof PanelSizes, unknown>>);
+  } catch {
+    return getDefaultPanelSizes();
+  }
+}
+
+/** Clamps and persists shell panel dimensions. */
+export function savePanelSizes(
+  sizes: PanelSizes,
+  storage?: KeyValueStorage | null,
+): PanelSizes {
+  const normalized = normalizePanelSizes(sizes);
+  const target = resolveStorage(storage);
+  if (target) {
+    try {
+      target.setItem(PANEL_SIZES_KEY, JSON.stringify(normalized));
     } catch {
       // Ignore storage quota or access errors.
     }
