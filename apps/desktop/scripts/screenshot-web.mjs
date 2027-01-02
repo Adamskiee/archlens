@@ -209,6 +209,9 @@ function buildTauriStubScript({ state, sampleData }) {
     }
 
     const expandedSet = new Set(Array.isArray(expandedList) ? expandedList : []);
+    if (!domainFilter && expandedSet.size === 0 && sampleData.collapsedView) {
+      return sampleData.collapsedView;
+    }
     const allClusters = sampleData.clusters;
     const allNodes = sampleData.nodes;
     const allEdges = sampleData.edges;
@@ -305,6 +308,9 @@ function buildTauriStubScript({ state, sampleData }) {
   const buildNodeDetails = (nodeId) => {
     if (!isSample) {
       return null;
+    }
+    if (sampleData.nodeDetails && sampleData.nodeDetails[nodeId]) {
+      return sampleData.nodeDetails[nodeId];
     }
     const node = sampleData.nodes.find((n) => n.id === nodeId);
     if (!node) {

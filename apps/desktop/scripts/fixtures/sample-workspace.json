@@ -1,0 +1,2883 @@
+{
+  "project_summary": {
+    "project_root": "/workspace/acme-commerce",
+    "node_count": 15,
+    "edge_count": 29,
+    "cluster_count": 5,
+    "cache_path": "/workspace/acme-commerce/.archseam/cache.json",
+    "from_cache": false,
+    "updated_files": 15,
+    "removed_files": 0,
+    "reused_files": 0,
+    "diagnostic_count": 3,
+    "error_count": 0,
+    "warning_count": 3
+  },
+  "graph": {
+    "nodes": [
+      {
+        "id": "class:App\\Domains\\Auth\\PermissionGuardService",
+        "label": "PermissionGuardService",
+        "layer": "service",
+        "domain": "Auth",
+        "file": "app/Domains/Auth/PermissionGuardService.php",
+        "line": 5,
+        "signals": {
+          "has_lifecycle_hook": false,
+          "uses_transaction": false,
+          "uses_row_lock": false,
+          "uses_after_commit": false,
+          "extensions": {}
+        },
+        "symbols": [
+          {
+            "name": "PermissionGuardService",
+            "kind": "class",
+            "visibility": "public",
+            "signature": "class PermissionGuardService",
+            "line": 5
+          },
+          {
+            "name": "maxAttempts",
+            "kind": "property",
+            "visibility": "public",
+            "signature": "public int $maxAttempts = 5",
+            "line": 7
+          },
+          {
+            "name": "assertCanCheckout",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function assertCanCheckout(): void",
+            "line": 9
+          }
+        ]
+      },
+      {
+        "id": "class:App\\Domains\\Billing\\LedgerService",
+        "label": "LedgerService",
+        "layer": "service",
+        "domain": "Billing",
+        "file": "app/Domains/Billing/LedgerService.php",
+        "line": 7,
+        "signals": {
+          "has_lifecycle_hook": false,
+          "uses_transaction": false,
+          "uses_row_lock": false,
+          "uses_after_commit": false,
+          "extensions": {}
+        },
+        "symbols": [
+          {
+            "name": "LedgerService",
+            "kind": "class",
+            "visibility": "public",
+            "signature": "class LedgerService",
+            "line": 7
+          },
+          {
+            "name": "ledgerName",
+            "kind": "property",
+            "visibility": "public",
+            "signature": "public string $ledgerName = 'primary'",
+            "line": 9
+          },
+          {
+            "name": "recordEntry",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function recordEntry(Payment $payment): void",
+            "line": 11
+          }
+        ]
+      },
+      {
+        "id": "class:App\\Domains\\Billing\\PaymentChargeService",
+        "label": "PaymentChargeService",
+        "layer": "service",
+        "domain": "Billing",
+        "file": "app/Domains/Billing/PaymentChargeService.php",
+        "line": 9,
+        "signals": {
+          "has_lifecycle_hook": false,
+          "uses_transaction": true,
+          "uses_row_lock": true,
+          "uses_after_commit": false,
+          "extensions": {}
+        },
+        "symbols": [
+          {
+            "name": "PaymentChargeService",
+            "kind": "class",
+            "visibility": "public",
+            "signature": "class PaymentChargeService",
+            "line": 9
+          },
+          {
+            "name": "__construct",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function __construct( private LedgerService $ledger, )",
+            "line": 11
+          },
+          {
+            "name": "authorize",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function authorize(Order $order): Payment",
+            "line": 15
+          },
+          {
+            "name": "capture",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function capture(Payment $payment): void",
+            "line": 22
+          }
+        ]
+      },
+      {
+        "id": "class:App\\Domains\\Inventory\\StockReservationService",
+        "label": "StockReservationService",
+        "layer": "service",
+        "domain": "Inventory",
+        "file": "app/Domains/Inventory/StockReservationService.php",
+        "line": 10,
+        "signals": {
+          "has_lifecycle_hook": false,
+          "uses_transaction": true,
+          "uses_row_lock": true,
+          "uses_after_commit": true,
+          "extensions": {}
+        },
+        "symbols": [
+          {
+            "name": "StockReservationService",
+            "kind": "class",
+            "visibility": "public",
+            "signature": "class StockReservationService",
+            "line": 10
+          },
+          {
+            "name": "ttlSeconds",
+            "kind": "property",
+            "visibility": "public",
+            "signature": "public int $ttlSeconds = 900",
+            "line": 12
+          },
+          {
+            "name": "reserve",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function reserve(Order $order): void",
+            "line": 14
+          },
+          {
+            "name": "release",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function release(Order $order): void",
+            "line": 22
+          }
+        ]
+      },
+      {
+        "id": "class:App\\Domains\\Orders\\OrderCheckoutService",
+        "label": "OrderCheckoutService",
+        "layer": "service",
+        "domain": "Orders",
+        "file": "app/Domains/Orders/OrderCheckoutService.php",
+        "line": 12,
+        "signals": {
+          "has_lifecycle_hook": false,
+          "uses_transaction": true,
+          "uses_row_lock": true,
+          "uses_after_commit": true,
+          "extensions": {}
+        },
+        "symbols": [
+          {
+            "name": "OrderCheckoutService",
+            "kind": "class",
+            "visibility": "public",
+            "signature": "final class OrderCheckoutService",
+            "line": 12
+          },
+          {
+            "name": "__construct",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function __construct( private PaymentChargeService $payments, private StockReservationService $stock, )",
+            "line": 14
+          },
+          {
+            "name": "placeOrder",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function placeOrder(Order $order): Order",
+            "line": 19
+          },
+          {
+            "name": "cancelOrder",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function cancelOrder(Order $order): void",
+            "line": 33
+          }
+        ]
+      },
+      {
+        "id": "class:App\\Events\\OrderPlaced",
+        "label": "OrderPlaced",
+        "layer": "event",
+        "domain": "Orders",
+        "file": "app/Events/OrderPlaced.php",
+        "line": 7,
+        "signals": {
+          "has_lifecycle_hook": false,
+          "uses_transaction": false,
+          "uses_row_lock": false,
+          "uses_after_commit": false,
+          "extensions": {}
+        },
+        "symbols": [
+          {
+            "name": "OrderPlaced",
+            "kind": "class",
+            "visibility": "public",
+            "signature": "class OrderPlaced",
+            "line": 7
+          },
+          {
+            "name": "__construct",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function __construct( public Order $order, )",
+            "line": 9
+          }
+        ]
+      },
+      {
+        "id": "class:App\\Events\\StockReserved",
+        "label": "StockReserved",
+        "layer": "event",
+        "domain": "Inventory",
+        "file": "app/Events/StockReserved.php",
+        "line": 7,
+        "signals": {
+          "has_lifecycle_hook": false,
+          "uses_transaction": false,
+          "uses_row_lock": false,
+          "uses_after_commit": false,
+          "extensions": {}
+        },
+        "symbols": [
+          {
+            "name": "StockReserved",
+            "kind": "class",
+            "visibility": "public",
+            "signature": "class StockReserved",
+            "line": 7
+          },
+          {
+            "name": "__construct",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function __construct( public Order $order, )",
+            "line": 9
+          }
+        ]
+      },
+      {
+        "id": "class:App\\Http\\Controllers\\OrderController",
+        "label": "OrderController",
+        "layer": "controller",
+        "domain": "Orders",
+        "file": "app/Http/Controllers/OrderController.php",
+        "line": 9,
+        "signals": {
+          "has_lifecycle_hook": false,
+          "uses_transaction": false,
+          "uses_row_lock": false,
+          "uses_after_commit": false,
+          "extensions": {}
+        },
+        "symbols": [
+          {
+            "name": "OrderController",
+            "kind": "class",
+            "visibility": "public",
+            "signature": "class OrderController",
+            "line": 9
+          },
+          {
+            "name": "__construct",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function __construct( private OrderCheckoutService $checkout, private PermissionGuardService $guard, )",
+            "line": 11
+          },
+          {
+            "name": "store",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function store(Order $order): void",
+            "line": 16
+          },
+          {
+            "name": "cancel",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function cancel(Order $order): void",
+            "line": 22
+          }
+        ]
+      },
+      {
+        "id": "class:App\\Http\\Middleware\\VerifySessionMiddleware",
+        "label": "VerifySessionMiddleware",
+        "layer": "middleware",
+        "domain": "Auth",
+        "file": "app/Http/Middleware/VerifySessionMiddleware.php",
+        "line": 7,
+        "signals": {
+          "has_lifecycle_hook": false,
+          "uses_transaction": false,
+          "uses_row_lock": false,
+          "uses_after_commit": false,
+          "extensions": {}
+        },
+        "symbols": [
+          {
+            "name": "VerifySessionMiddleware",
+            "kind": "class",
+            "visibility": "public",
+            "signature": "class VerifySessionMiddleware",
+            "line": 7
+          },
+          {
+            "name": "__construct",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function __construct( private PermissionGuardService $guard, )",
+            "line": 9
+          },
+          {
+            "name": "handle",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function handle(): void",
+            "line": 13
+          }
+        ]
+      },
+      {
+        "id": "class:App\\Jobs\\DispatchOrderFulfillmentJob",
+        "label": "DispatchOrderFulfillmentJob",
+        "layer": "job",
+        "domain": "Orders",
+        "file": "app/Jobs/DispatchOrderFulfillmentJob.php",
+        "line": 9,
+        "signals": {
+          "has_lifecycle_hook": false,
+          "uses_transaction": true,
+          "uses_row_lock": false,
+          "uses_after_commit": false,
+          "extensions": {}
+        },
+        "symbols": [
+          {
+            "name": "DispatchOrderFulfillmentJob",
+            "kind": "class",
+            "visibility": "public",
+            "signature": "class DispatchOrderFulfillmentJob",
+            "line": 9
+          },
+          {
+            "name": "__construct",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function __construct( public Order $order, )",
+            "line": 11
+          },
+          {
+            "name": "handle",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function handle(StockReservationService $stock): void",
+            "line": 15
+          }
+        ]
+      },
+      {
+        "id": "class:App\\Jobs\\SendReceiptEmailJob",
+        "label": "SendReceiptEmailJob",
+        "layer": "job",
+        "domain": "Notifications",
+        "file": "app/Jobs/SendReceiptEmailJob.php",
+        "line": 7,
+        "signals": {
+          "has_lifecycle_hook": false,
+          "uses_transaction": false,
+          "uses_row_lock": false,
+          "uses_after_commit": false,
+          "extensions": {}
+        },
+        "symbols": [
+          {
+            "name": "SendReceiptEmailJob",
+            "kind": "class",
+            "visibility": "public",
+            "signature": "class SendReceiptEmailJob",
+            "line": 7
+          },
+          {
+            "name": "__construct",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function __construct( public Order $order, )",
+            "line": 9
+          },
+          {
+            "name": "handle",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function handle(): void",
+            "line": 13
+          }
+        ]
+      },
+      {
+        "id": "class:App\\Listeners\\OrderConfirmationListener",
+        "label": "OrderConfirmationListener",
+        "layer": "listener",
+        "domain": "Notifications",
+        "file": "app/Listeners/OrderConfirmationListener.php",
+        "line": 8,
+        "signals": {
+          "has_lifecycle_hook": false,
+          "uses_transaction": false,
+          "uses_row_lock": false,
+          "uses_after_commit": false,
+          "extensions": {}
+        },
+        "symbols": [
+          {
+            "name": "OrderConfirmationListener",
+            "kind": "class",
+            "visibility": "public",
+            "signature": "class OrderConfirmationListener",
+            "line": 8
+          },
+          {
+            "name": "handle",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function handle(OrderPlaced $event): void",
+            "line": 10
+          }
+        ]
+      },
+      {
+        "id": "class:App\\Models\\Order",
+        "label": "Order",
+        "layer": "model",
+        "domain": "Orders",
+        "file": "app/Models/Order.php",
+        "line": 7,
+        "signals": {
+          "has_lifecycle_hook": true,
+          "uses_transaction": false,
+          "uses_row_lock": false,
+          "uses_after_commit": false,
+          "extensions": {
+            "laravel": {
+              "fillable": [
+                "customer_id",
+                "total_cents",
+                "status"
+              ]
+            }
+          }
+        },
+        "symbols": [
+          {
+            "name": "Order",
+            "kind": "class",
+            "visibility": "public",
+            "signature": "class Order extends Model",
+            "line": 7
+          },
+          {
+            "name": "fillable",
+            "kind": "property",
+            "visibility": "protected",
+            "signature": "protected $fillable = ['customer_id', 'total_cents', 'status']",
+            "line": 9
+          },
+          {
+            "name": "booted",
+            "kind": "method",
+            "visibility": "protected",
+            "signature": "protected static function booted(): void",
+            "line": 11
+          },
+          {
+            "name": "items",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function items(): array",
+            "line": 18
+          }
+        ]
+      },
+      {
+        "id": "class:App\\Models\\Payment",
+        "label": "Payment",
+        "layer": "model",
+        "domain": "Billing",
+        "file": "app/Models/Payment.php",
+        "line": 7,
+        "signals": {
+          "has_lifecycle_hook": false,
+          "uses_transaction": false,
+          "uses_row_lock": false,
+          "uses_after_commit": false,
+          "extensions": {
+            "laravel": {
+              "fillable": [
+                "order_id",
+                "amount_cents",
+                "status"
+              ]
+            }
+          }
+        },
+        "symbols": [
+          {
+            "name": "Payment",
+            "kind": "class",
+            "visibility": "public",
+            "signature": "class Payment extends Model",
+            "line": 7
+          },
+          {
+            "name": "fillable",
+            "kind": "property",
+            "visibility": "protected",
+            "signature": "protected $fillable = ['order_id', 'amount_cents', 'status']",
+            "line": 9
+          },
+          {
+            "name": "order",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function order(): void",
+            "line": 11
+          }
+        ]
+      },
+      {
+        "id": "class:App\\Models\\StockItem",
+        "label": "StockItem",
+        "layer": "model",
+        "domain": "Inventory",
+        "file": "app/Models/StockItem.php",
+        "line": 7,
+        "signals": {
+          "has_lifecycle_hook": false,
+          "uses_transaction": false,
+          "uses_row_lock": false,
+          "uses_after_commit": false,
+          "extensions": {
+            "laravel": {
+              "fillable": [
+                "sku",
+                "available_qty"
+              ]
+            }
+          }
+        },
+        "symbols": [
+          {
+            "name": "StockItem",
+            "kind": "class",
+            "visibility": "public",
+            "signature": "class StockItem extends Model",
+            "line": 7
+          },
+          {
+            "name": "fillable",
+            "kind": "property",
+            "visibility": "protected",
+            "signature": "protected $fillable = ['sku', 'available_qty']",
+            "line": 9
+          },
+          {
+            "name": "decrementAvailable",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function decrementAvailable(int $qty): void",
+            "line": 11
+          }
+        ]
+      }
+    ],
+    "edges": [
+      {
+        "from": "class:App\\Domains\\Billing\\LedgerService",
+        "to": "class:App\\Models\\Payment",
+        "kind": "type_hint",
+        "confidence": "detected",
+        "label": null,
+        "from_method": "recordEntry",
+        "file": "app/Domains/Billing/LedgerService.php",
+        "line": 11
+      },
+      {
+        "from": "class:App\\Domains\\Billing\\PaymentChargeService",
+        "to": "class:App\\Domains\\Billing\\LedgerService",
+        "kind": "type_hint",
+        "confidence": "detected",
+        "label": null,
+        "from_method": "__construct",
+        "file": "app/Domains/Billing/PaymentChargeService.php",
+        "line": 12
+      },
+      {
+        "from": "class:App\\Domains\\Billing\\PaymentChargeService",
+        "to": "class:App\\Models\\Order",
+        "kind": "type_hint",
+        "confidence": "detected",
+        "label": null,
+        "from_method": "authorize",
+        "file": "app/Domains/Billing/PaymentChargeService.php",
+        "line": 15
+      },
+      {
+        "from": "class:App\\Domains\\Billing\\PaymentChargeService",
+        "to": "class:App\\Models\\Payment",
+        "kind": "type_hint",
+        "confidence": "detected",
+        "label": null,
+        "from_method": "authorize",
+        "file": "app/Domains/Billing/PaymentChargeService.php",
+        "line": 15
+      },
+      {
+        "from": "class:App\\Domains\\Billing\\PaymentChargeService",
+        "to": "class:App\\Models\\Payment",
+        "kind": "type_hint",
+        "confidence": "detected",
+        "label": null,
+        "from_method": "capture",
+        "file": "app/Domains/Billing/PaymentChargeService.php",
+        "line": 22
+      },
+      {
+        "from": "class:App\\Domains\\Inventory\\StockReservationService",
+        "to": "class:App\\Models\\Order",
+        "kind": "type_hint",
+        "confidence": "detected",
+        "label": null,
+        "from_method": "reserve",
+        "file": "app/Domains/Inventory/StockReservationService.php",
+        "line": 14
+      },
+      {
+        "from": "class:App\\Domains\\Inventory\\StockReservationService",
+        "to": "class:App\\Events\\StockReserved",
+        "kind": "dispatches_event",
+        "confidence": "detected",
+        "label": null,
+        "from_method": "reserve",
+        "file": "app/Domains/Inventory/StockReservationService.php",
+        "line": 18
+      },
+      {
+        "from": "class:App\\Domains\\Inventory\\StockReservationService",
+        "to": "class:App\\Models\\Order",
+        "kind": "type_hint",
+        "confidence": "detected",
+        "label": null,
+        "from_method": "release",
+        "file": "app/Domains/Inventory/StockReservationService.php",
+        "line": 22
+      },
+      {
+        "from": "class:App\\Domains\\Orders\\OrderCheckoutService",
+        "to": "class:App\\Domains\\Billing\\PaymentChargeService",
+        "kind": "type_hint",
+        "confidence": "detected",
+        "label": null,
+        "from_method": "__construct",
+        "file": "app/Domains/Orders/OrderCheckoutService.php",
+        "line": 15
+      },
+      {
+        "from": "class:App\\Domains\\Orders\\OrderCheckoutService",
+        "to": "class:App\\Domains\\Inventory\\StockReservationService",
+        "kind": "type_hint",
+        "confidence": "detected",
+        "label": null,
+        "from_method": "__construct",
+        "file": "app/Domains/Orders/OrderCheckoutService.php",
+        "line": 16
+      },
+      {
+        "from": "class:App\\Domains\\Orders\\OrderCheckoutService",
+        "to": "class:App\\Models\\Order",
+        "kind": "type_hint",
+        "confidence": "detected",
+        "label": null,
+        "from_method": "placeOrder",
+        "file": "app/Domains/Orders/OrderCheckoutService.php",
+        "line": 19
+      },
+      {
+        "from": "class:App\\Domains\\Orders\\OrderCheckoutService",
+        "to": "class:App\\Jobs\\DispatchOrderFulfillmentJob",
+        "kind": "dispatches_job",
+        "confidence": "detected",
+        "label": null,
+        "from_method": "placeOrder",
+        "file": "app/Domains/Orders/OrderCheckoutService.php",
+        "line": 26
+      },
+      {
+        "from": "class:App\\Domains\\Orders\\OrderCheckoutService",
+        "to": "class:App\\Events\\OrderPlaced",
+        "kind": "dispatches_event",
+        "confidence": "detected",
+        "label": null,
+        "from_method": "placeOrder",
+        "file": "app/Domains/Orders/OrderCheckoutService.php",
+        "line": 27
+      },
+      {
+        "from": "class:App\\Domains\\Orders\\OrderCheckoutService",
+        "to": "class:App\\Models\\Order",
+        "kind": "type_hint",
+        "confidence": "detected",
+        "label": null,
+        "from_method": "cancelOrder",
+        "file": "app/Domains/Orders/OrderCheckoutService.php",
+        "line": 33
+      },
+      {
+        "from": "class:App\\Events\\OrderPlaced",
+        "to": "class:App\\Models\\Order",
+        "kind": "type_hint",
+        "confidence": "detected",
+        "label": null,
+        "from_method": "__construct",
+        "file": "app/Events/OrderPlaced.php",
+        "line": 10
+      },
+      {
+        "from": "class:App\\Events\\StockReserved",
+        "to": "class:App\\Models\\Order",
+        "kind": "type_hint",
+        "confidence": "detected",
+        "label": null,
+        "from_method": "__construct",
+        "file": "app/Events/StockReserved.php",
+        "line": 10
+      },
+      {
+        "from": "class:App\\Http\\Controllers\\OrderController",
+        "to": "class:App\\Domains\\Orders\\OrderCheckoutService",
+        "kind": "type_hint",
+        "confidence": "detected",
+        "label": null,
+        "from_method": "__construct",
+        "file": "app/Http/Controllers/OrderController.php",
+        "line": 12
+      },
+      {
+        "from": "class:App\\Http\\Controllers\\OrderController",
+        "to": "class:App\\Domains\\Auth\\PermissionGuardService",
+        "kind": "type_hint",
+        "confidence": "detected",
+        "label": null,
+        "from_method": "__construct",
+        "file": "app/Http/Controllers/OrderController.php",
+        "line": 13
+      },
+      {
+        "from": "class:App\\Http\\Controllers\\OrderController",
+        "to": "class:App\\Models\\Order",
+        "kind": "type_hint",
+        "confidence": "detected",
+        "label": null,
+        "from_method": "store",
+        "file": "app/Http/Controllers/OrderController.php",
+        "line": 16
+      },
+      {
+        "from": "class:App\\Http\\Controllers\\OrderController",
+        "to": "class:App\\Models\\Order",
+        "kind": "type_hint",
+        "confidence": "detected",
+        "label": null,
+        "from_method": "cancel",
+        "file": "app/Http/Controllers/OrderController.php",
+        "line": 22
+      },
+      {
+        "from": "class:App\\Http\\Middleware\\VerifySessionMiddleware",
+        "to": "class:App\\Domains\\Auth\\PermissionGuardService",
+        "kind": "type_hint",
+        "confidence": "detected",
+        "label": null,
+        "from_method": "__construct",
+        "file": "app/Http/Middleware/VerifySessionMiddleware.php",
+        "line": 10
+      },
+      {
+        "from": "class:App\\Jobs\\DispatchOrderFulfillmentJob",
+        "to": "class:App\\Models\\Order",
+        "kind": "type_hint",
+        "confidence": "detected",
+        "label": null,
+        "from_method": "__construct",
+        "file": "app/Jobs/DispatchOrderFulfillmentJob.php",
+        "line": 12
+      },
+      {
+        "from": "class:App\\Jobs\\DispatchOrderFulfillmentJob",
+        "to": "class:App\\Domains\\Inventory\\StockReservationService",
+        "kind": "type_hint",
+        "confidence": "detected",
+        "label": null,
+        "from_method": "handle",
+        "file": "app/Jobs/DispatchOrderFulfillmentJob.php",
+        "line": 15
+      },
+      {
+        "from": "class:App\\Jobs\\SendReceiptEmailJob",
+        "to": "class:App\\Models\\Order",
+        "kind": "type_hint",
+        "confidence": "detected",
+        "label": null,
+        "from_method": "__construct",
+        "file": "app/Jobs/SendReceiptEmailJob.php",
+        "line": 10
+      },
+      {
+        "from": "class:App\\Listeners\\OrderConfirmationListener",
+        "to": "class:App\\Events\\OrderPlaced",
+        "kind": "handles_event",
+        "confidence": "detected",
+        "label": null,
+        "from_method": "handle",
+        "file": "app/Listeners/OrderConfirmationListener.php",
+        "line": 10
+      },
+      {
+        "from": "class:App\\Listeners\\OrderConfirmationListener",
+        "to": "class:App\\Jobs\\SendReceiptEmailJob",
+        "kind": "dispatches_job",
+        "confidence": "detected",
+        "label": null,
+        "from_method": "handle",
+        "file": "app/Listeners/OrderConfirmationListener.php",
+        "line": 12
+      },
+      {
+        "from": "class:App\\Models\\Order",
+        "to": "class:Illuminate\\Database\\Eloquent\\Model",
+        "kind": "extends",
+        "confidence": "detected",
+        "label": null,
+        "from_method": null,
+        "file": "app/Models/Order.php",
+        "line": 7
+      },
+      {
+        "from": "class:App\\Models\\Payment",
+        "to": "class:Illuminate\\Database\\Eloquent\\Model",
+        "kind": "extends",
+        "confidence": "detected",
+        "label": null,
+        "from_method": null,
+        "file": "app/Models/Payment.php",
+        "line": 7
+      },
+      {
+        "from": "class:App\\Models\\StockItem",
+        "to": "class:Illuminate\\Database\\Eloquent\\Model",
+        "kind": "extends",
+        "confidence": "detected",
+        "label": null,
+        "from_method": null,
+        "file": "app/Models/StockItem.php",
+        "line": 7
+      }
+    ]
+  },
+  "collapsed_view": {
+    "clusters": [
+      {
+        "id": "domain:auth",
+        "label": "Auth",
+        "kind": "domain",
+        "expanded": false,
+        "node_count": 2,
+        "layer_counts": {
+          "middleware": 1,
+          "service": 1
+        },
+        "signal_counts": {
+          "lifecycle_hook": 0,
+          "transaction": 0,
+          "row_lock": 0,
+          "after_commit": 0
+        }
+      },
+      {
+        "id": "domain:billing",
+        "label": "Billing",
+        "kind": "domain",
+        "expanded": false,
+        "node_count": 3,
+        "layer_counts": {
+          "model": 1,
+          "service": 2
+        },
+        "signal_counts": {
+          "lifecycle_hook": 0,
+          "transaction": 1,
+          "row_lock": 1,
+          "after_commit": 0
+        }
+      },
+      {
+        "id": "domain:inventory",
+        "label": "Inventory",
+        "kind": "domain",
+        "expanded": false,
+        "node_count": 3,
+        "layer_counts": {
+          "event": 1,
+          "model": 1,
+          "service": 1
+        },
+        "signal_counts": {
+          "lifecycle_hook": 0,
+          "transaction": 1,
+          "row_lock": 1,
+          "after_commit": 1
+        }
+      },
+      {
+        "id": "domain:notifications",
+        "label": "Notifications",
+        "kind": "domain",
+        "expanded": false,
+        "node_count": 2,
+        "layer_counts": {
+          "job": 1,
+          "listener": 1
+        },
+        "signal_counts": {
+          "lifecycle_hook": 0,
+          "transaction": 0,
+          "row_lock": 0,
+          "after_commit": 0
+        }
+      },
+      {
+        "id": "domain:orders",
+        "label": "Orders",
+        "kind": "domain",
+        "expanded": false,
+        "node_count": 5,
+        "layer_counts": {
+          "controller": 1,
+          "event": 1,
+          "job": 1,
+          "model": 1,
+          "service": 1
+        },
+        "signal_counts": {
+          "lifecycle_hook": 1,
+          "transaction": 2,
+          "row_lock": 1,
+          "after_commit": 1
+        }
+      }
+    ],
+    "nodes": [],
+    "edges": [
+      {
+        "id": "domain:billing->domain:orders",
+        "from": "domain:billing",
+        "to": "domain:orders",
+        "weight": 1,
+        "kinds": [
+          "type_hint"
+        ],
+        "confidence": "detected",
+        "from_methods": [
+          "authorize"
+        ]
+      },
+      {
+        "id": "domain:inventory->domain:orders",
+        "from": "domain:inventory",
+        "to": "domain:orders",
+        "weight": 3,
+        "kinds": [
+          "type_hint"
+        ],
+        "confidence": "detected",
+        "from_methods": [
+          "__construct",
+          "release",
+          "reserve"
+        ]
+      },
+      {
+        "id": "domain:notifications->domain:orders",
+        "from": "domain:notifications",
+        "to": "domain:orders",
+        "weight": 2,
+        "kinds": [
+          "handles_event",
+          "type_hint"
+        ],
+        "confidence": "detected",
+        "from_methods": [
+          "__construct",
+          "handle"
+        ]
+      },
+      {
+        "id": "domain:orders->domain:auth",
+        "from": "domain:orders",
+        "to": "domain:auth",
+        "weight": 1,
+        "kinds": [
+          "type_hint"
+        ],
+        "confidence": "detected",
+        "from_methods": [
+          "__construct"
+        ]
+      },
+      {
+        "id": "domain:orders->domain:billing",
+        "from": "domain:orders",
+        "to": "domain:billing",
+        "weight": 1,
+        "kinds": [
+          "type_hint"
+        ],
+        "confidence": "detected",
+        "from_methods": [
+          "__construct"
+        ]
+      },
+      {
+        "id": "domain:orders->domain:inventory",
+        "from": "domain:orders",
+        "to": "domain:inventory",
+        "weight": 2,
+        "kinds": [
+          "type_hint"
+        ],
+        "confidence": "detected",
+        "from_methods": [
+          "__construct",
+          "handle"
+        ]
+      }
+    ],
+    "total_node_count": 15,
+    "total_edge_count": 29
+  },
+  "node_details": {
+    "class:App\\Domains\\Auth\\PermissionGuardService": {
+      "node": {
+        "id": "class:App\\Domains\\Auth\\PermissionGuardService",
+        "label": "PermissionGuardService",
+        "layer": "service",
+        "domain": "Auth",
+        "file": "app/Domains/Auth/PermissionGuardService.php",
+        "line": 5,
+        "signals": {
+          "has_lifecycle_hook": false,
+          "uses_transaction": false,
+          "uses_row_lock": false,
+          "uses_after_commit": false,
+          "extensions": {}
+        },
+        "symbols": [
+          {
+            "name": "PermissionGuardService",
+            "kind": "class",
+            "visibility": "public",
+            "signature": "class PermissionGuardService",
+            "line": 5
+          },
+          {
+            "name": "maxAttempts",
+            "kind": "property",
+            "visibility": "public",
+            "signature": "public int $maxAttempts = 5",
+            "line": 7
+          },
+          {
+            "name": "assertCanCheckout",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function assertCanCheckout(): void",
+            "line": 9
+          }
+        ]
+      },
+      "parent_cluster_id": "domain:auth",
+      "abs_file": "/workspace/acme-commerce/app/Domains/Auth/PermissionGuardService.php",
+      "incoming": [
+        {
+          "from": "class:App\\Http\\Controllers\\OrderController",
+          "to": "class:App\\Domains\\Auth\\PermissionGuardService",
+          "other_id": "class:App\\Http\\Controllers\\OrderController",
+          "other_label": "OrderController",
+          "other_layer": "controller",
+          "other_cluster_id": "domain:orders",
+          "kind": "type_hint",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "__construct",
+          "file": "app/Http/Controllers/OrderController.php",
+          "line": 13
+        },
+        {
+          "from": "class:App\\Http\\Middleware\\VerifySessionMiddleware",
+          "to": "class:App\\Domains\\Auth\\PermissionGuardService",
+          "other_id": "class:App\\Http\\Middleware\\VerifySessionMiddleware",
+          "other_label": "VerifySessionMiddleware",
+          "other_layer": "middleware",
+          "other_cluster_id": "domain:auth",
+          "kind": "type_hint",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "__construct",
+          "file": "app/Http/Middleware/VerifySessionMiddleware.php",
+          "line": 10
+        }
+      ],
+      "outgoing": []
+    },
+    "class:App\\Domains\\Billing\\LedgerService": {
+      "node": {
+        "id": "class:App\\Domains\\Billing\\LedgerService",
+        "label": "LedgerService",
+        "layer": "service",
+        "domain": "Billing",
+        "file": "app/Domains/Billing/LedgerService.php",
+        "line": 7,
+        "signals": {
+          "has_lifecycle_hook": false,
+          "uses_transaction": false,
+          "uses_row_lock": false,
+          "uses_after_commit": false,
+          "extensions": {}
+        },
+        "symbols": [
+          {
+            "name": "LedgerService",
+            "kind": "class",
+            "visibility": "public",
+            "signature": "class LedgerService",
+            "line": 7
+          },
+          {
+            "name": "ledgerName",
+            "kind": "property",
+            "visibility": "public",
+            "signature": "public string $ledgerName = 'primary'",
+            "line": 9
+          },
+          {
+            "name": "recordEntry",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function recordEntry(Payment $payment): void",
+            "line": 11
+          }
+        ]
+      },
+      "parent_cluster_id": "domain:billing",
+      "abs_file": "/workspace/acme-commerce/app/Domains/Billing/LedgerService.php",
+      "incoming": [
+        {
+          "from": "class:App\\Domains\\Billing\\PaymentChargeService",
+          "to": "class:App\\Domains\\Billing\\LedgerService",
+          "other_id": "class:App\\Domains\\Billing\\PaymentChargeService",
+          "other_label": "PaymentChargeService",
+          "other_layer": "service",
+          "other_cluster_id": "domain:billing",
+          "kind": "type_hint",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "__construct",
+          "file": "app/Domains/Billing/PaymentChargeService.php",
+          "line": 12
+        }
+      ],
+      "outgoing": [
+        {
+          "from": "class:App\\Domains\\Billing\\LedgerService",
+          "to": "class:App\\Models\\Payment",
+          "other_id": "class:App\\Models\\Payment",
+          "other_label": "Payment",
+          "other_layer": "model",
+          "other_cluster_id": "domain:billing",
+          "kind": "type_hint",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "recordEntry",
+          "file": "app/Domains/Billing/LedgerService.php",
+          "line": 11
+        }
+      ]
+    },
+    "class:App\\Domains\\Billing\\PaymentChargeService": {
+      "node": {
+        "id": "class:App\\Domains\\Billing\\PaymentChargeService",
+        "label": "PaymentChargeService",
+        "layer": "service",
+        "domain": "Billing",
+        "file": "app/Domains/Billing/PaymentChargeService.php",
+        "line": 9,
+        "signals": {
+          "has_lifecycle_hook": false,
+          "uses_transaction": true,
+          "uses_row_lock": true,
+          "uses_after_commit": false,
+          "extensions": {}
+        },
+        "symbols": [
+          {
+            "name": "PaymentChargeService",
+            "kind": "class",
+            "visibility": "public",
+            "signature": "class PaymentChargeService",
+            "line": 9
+          },
+          {
+            "name": "__construct",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function __construct( private LedgerService $ledger, )",
+            "line": 11
+          },
+          {
+            "name": "authorize",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function authorize(Order $order): Payment",
+            "line": 15
+          },
+          {
+            "name": "capture",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function capture(Payment $payment): void",
+            "line": 22
+          }
+        ]
+      },
+      "parent_cluster_id": "domain:billing",
+      "abs_file": "/workspace/acme-commerce/app/Domains/Billing/PaymentChargeService.php",
+      "incoming": [
+        {
+          "from": "class:App\\Domains\\Orders\\OrderCheckoutService",
+          "to": "class:App\\Domains\\Billing\\PaymentChargeService",
+          "other_id": "class:App\\Domains\\Orders\\OrderCheckoutService",
+          "other_label": "OrderCheckoutService",
+          "other_layer": "service",
+          "other_cluster_id": "domain:orders",
+          "kind": "type_hint",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "__construct",
+          "file": "app/Domains/Orders/OrderCheckoutService.php",
+          "line": 15
+        }
+      ],
+      "outgoing": [
+        {
+          "from": "class:App\\Domains\\Billing\\PaymentChargeService",
+          "to": "class:App\\Domains\\Billing\\LedgerService",
+          "other_id": "class:App\\Domains\\Billing\\LedgerService",
+          "other_label": "LedgerService",
+          "other_layer": "service",
+          "other_cluster_id": "domain:billing",
+          "kind": "type_hint",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "__construct",
+          "file": "app/Domains/Billing/PaymentChargeService.php",
+          "line": 12
+        },
+        {
+          "from": "class:App\\Domains\\Billing\\PaymentChargeService",
+          "to": "class:App\\Models\\Order",
+          "other_id": "class:App\\Models\\Order",
+          "other_label": "Order",
+          "other_layer": "model",
+          "other_cluster_id": "domain:orders",
+          "kind": "type_hint",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "authorize",
+          "file": "app/Domains/Billing/PaymentChargeService.php",
+          "line": 15
+        },
+        {
+          "from": "class:App\\Domains\\Billing\\PaymentChargeService",
+          "to": "class:App\\Models\\Payment",
+          "other_id": "class:App\\Models\\Payment",
+          "other_label": "Payment",
+          "other_layer": "model",
+          "other_cluster_id": "domain:billing",
+          "kind": "type_hint",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "authorize",
+          "file": "app/Domains/Billing/PaymentChargeService.php",
+          "line": 15
+        },
+        {
+          "from": "class:App\\Domains\\Billing\\PaymentChargeService",
+          "to": "class:App\\Models\\Payment",
+          "other_id": "class:App\\Models\\Payment",
+          "other_label": "Payment",
+          "other_layer": "model",
+          "other_cluster_id": "domain:billing",
+          "kind": "type_hint",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "capture",
+          "file": "app/Domains/Billing/PaymentChargeService.php",
+          "line": 22
+        }
+      ]
+    },
+    "class:App\\Domains\\Inventory\\StockReservationService": {
+      "node": {
+        "id": "class:App\\Domains\\Inventory\\StockReservationService",
+        "label": "StockReservationService",
+        "layer": "service",
+        "domain": "Inventory",
+        "file": "app/Domains/Inventory/StockReservationService.php",
+        "line": 10,
+        "signals": {
+          "has_lifecycle_hook": false,
+          "uses_transaction": true,
+          "uses_row_lock": true,
+          "uses_after_commit": true,
+          "extensions": {}
+        },
+        "symbols": [
+          {
+            "name": "StockReservationService",
+            "kind": "class",
+            "visibility": "public",
+            "signature": "class StockReservationService",
+            "line": 10
+          },
+          {
+            "name": "ttlSeconds",
+            "kind": "property",
+            "visibility": "public",
+            "signature": "public int $ttlSeconds = 900",
+            "line": 12
+          },
+          {
+            "name": "reserve",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function reserve(Order $order): void",
+            "line": 14
+          },
+          {
+            "name": "release",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function release(Order $order): void",
+            "line": 22
+          }
+        ]
+      },
+      "parent_cluster_id": "domain:inventory",
+      "abs_file": "/workspace/acme-commerce/app/Domains/Inventory/StockReservationService.php",
+      "incoming": [
+        {
+          "from": "class:App\\Jobs\\DispatchOrderFulfillmentJob",
+          "to": "class:App\\Domains\\Inventory\\StockReservationService",
+          "other_id": "class:App\\Jobs\\DispatchOrderFulfillmentJob",
+          "other_label": "DispatchOrderFulfillmentJob",
+          "other_layer": "job",
+          "other_cluster_id": "domain:orders",
+          "kind": "type_hint",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "handle",
+          "file": "app/Jobs/DispatchOrderFulfillmentJob.php",
+          "line": 15
+        },
+        {
+          "from": "class:App\\Domains\\Orders\\OrderCheckoutService",
+          "to": "class:App\\Domains\\Inventory\\StockReservationService",
+          "other_id": "class:App\\Domains\\Orders\\OrderCheckoutService",
+          "other_label": "OrderCheckoutService",
+          "other_layer": "service",
+          "other_cluster_id": "domain:orders",
+          "kind": "type_hint",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "__construct",
+          "file": "app/Domains/Orders/OrderCheckoutService.php",
+          "line": 16
+        }
+      ],
+      "outgoing": [
+        {
+          "from": "class:App\\Domains\\Inventory\\StockReservationService",
+          "to": "class:App\\Models\\Order",
+          "other_id": "class:App\\Models\\Order",
+          "other_label": "Order",
+          "other_layer": "model",
+          "other_cluster_id": "domain:orders",
+          "kind": "type_hint",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "release",
+          "file": "app/Domains/Inventory/StockReservationService.php",
+          "line": 22
+        },
+        {
+          "from": "class:App\\Domains\\Inventory\\StockReservationService",
+          "to": "class:App\\Models\\Order",
+          "other_id": "class:App\\Models\\Order",
+          "other_label": "Order",
+          "other_layer": "model",
+          "other_cluster_id": "domain:orders",
+          "kind": "type_hint",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "reserve",
+          "file": "app/Domains/Inventory/StockReservationService.php",
+          "line": 14
+        },
+        {
+          "from": "class:App\\Domains\\Inventory\\StockReservationService",
+          "to": "class:App\\Events\\StockReserved",
+          "other_id": "class:App\\Events\\StockReserved",
+          "other_label": "StockReserved",
+          "other_layer": "event",
+          "other_cluster_id": "domain:inventory",
+          "kind": "dispatches_event",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "reserve",
+          "file": "app/Domains/Inventory/StockReservationService.php",
+          "line": 18
+        }
+      ]
+    },
+    "class:App\\Domains\\Orders\\OrderCheckoutService": {
+      "node": {
+        "id": "class:App\\Domains\\Orders\\OrderCheckoutService",
+        "label": "OrderCheckoutService",
+        "layer": "service",
+        "domain": "Orders",
+        "file": "app/Domains/Orders/OrderCheckoutService.php",
+        "line": 12,
+        "signals": {
+          "has_lifecycle_hook": false,
+          "uses_transaction": true,
+          "uses_row_lock": true,
+          "uses_after_commit": true,
+          "extensions": {}
+        },
+        "symbols": [
+          {
+            "name": "OrderCheckoutService",
+            "kind": "class",
+            "visibility": "public",
+            "signature": "final class OrderCheckoutService",
+            "line": 12
+          },
+          {
+            "name": "__construct",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function __construct( private PaymentChargeService $payments, private StockReservationService $stock, )",
+            "line": 14
+          },
+          {
+            "name": "placeOrder",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function placeOrder(Order $order): Order",
+            "line": 19
+          },
+          {
+            "name": "cancelOrder",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function cancelOrder(Order $order): void",
+            "line": 33
+          }
+        ]
+      },
+      "parent_cluster_id": "domain:orders",
+      "abs_file": "/workspace/acme-commerce/app/Domains/Orders/OrderCheckoutService.php",
+      "incoming": [
+        {
+          "from": "class:App\\Http\\Controllers\\OrderController",
+          "to": "class:App\\Domains\\Orders\\OrderCheckoutService",
+          "other_id": "class:App\\Http\\Controllers\\OrderController",
+          "other_label": "OrderController",
+          "other_layer": "controller",
+          "other_cluster_id": "domain:orders",
+          "kind": "type_hint",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "__construct",
+          "file": "app/Http/Controllers/OrderController.php",
+          "line": 12
+        }
+      ],
+      "outgoing": [
+        {
+          "from": "class:App\\Domains\\Orders\\OrderCheckoutService",
+          "to": "class:App\\Jobs\\DispatchOrderFulfillmentJob",
+          "other_id": "class:App\\Jobs\\DispatchOrderFulfillmentJob",
+          "other_label": "DispatchOrderFulfillmentJob",
+          "other_layer": "job",
+          "other_cluster_id": "domain:orders",
+          "kind": "dispatches_job",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "placeOrder",
+          "file": "app/Domains/Orders/OrderCheckoutService.php",
+          "line": 26
+        },
+        {
+          "from": "class:App\\Domains\\Orders\\OrderCheckoutService",
+          "to": "class:App\\Models\\Order",
+          "other_id": "class:App\\Models\\Order",
+          "other_label": "Order",
+          "other_layer": "model",
+          "other_cluster_id": "domain:orders",
+          "kind": "type_hint",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "cancelOrder",
+          "file": "app/Domains/Orders/OrderCheckoutService.php",
+          "line": 33
+        },
+        {
+          "from": "class:App\\Domains\\Orders\\OrderCheckoutService",
+          "to": "class:App\\Models\\Order",
+          "other_id": "class:App\\Models\\Order",
+          "other_label": "Order",
+          "other_layer": "model",
+          "other_cluster_id": "domain:orders",
+          "kind": "type_hint",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "placeOrder",
+          "file": "app/Domains/Orders/OrderCheckoutService.php",
+          "line": 19
+        },
+        {
+          "from": "class:App\\Domains\\Orders\\OrderCheckoutService",
+          "to": "class:App\\Events\\OrderPlaced",
+          "other_id": "class:App\\Events\\OrderPlaced",
+          "other_label": "OrderPlaced",
+          "other_layer": "event",
+          "other_cluster_id": "domain:orders",
+          "kind": "dispatches_event",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "placeOrder",
+          "file": "app/Domains/Orders/OrderCheckoutService.php",
+          "line": 27
+        },
+        {
+          "from": "class:App\\Domains\\Orders\\OrderCheckoutService",
+          "to": "class:App\\Domains\\Billing\\PaymentChargeService",
+          "other_id": "class:App\\Domains\\Billing\\PaymentChargeService",
+          "other_label": "PaymentChargeService",
+          "other_layer": "service",
+          "other_cluster_id": "domain:billing",
+          "kind": "type_hint",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "__construct",
+          "file": "app/Domains/Orders/OrderCheckoutService.php",
+          "line": 15
+        },
+        {
+          "from": "class:App\\Domains\\Orders\\OrderCheckoutService",
+          "to": "class:App\\Domains\\Inventory\\StockReservationService",
+          "other_id": "class:App\\Domains\\Inventory\\StockReservationService",
+          "other_label": "StockReservationService",
+          "other_layer": "service",
+          "other_cluster_id": "domain:inventory",
+          "kind": "type_hint",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "__construct",
+          "file": "app/Domains/Orders/OrderCheckoutService.php",
+          "line": 16
+        }
+      ]
+    },
+    "class:App\\Events\\OrderPlaced": {
+      "node": {
+        "id": "class:App\\Events\\OrderPlaced",
+        "label": "OrderPlaced",
+        "layer": "event",
+        "domain": "Orders",
+        "file": "app/Events/OrderPlaced.php",
+        "line": 7,
+        "signals": {
+          "has_lifecycle_hook": false,
+          "uses_transaction": false,
+          "uses_row_lock": false,
+          "uses_after_commit": false,
+          "extensions": {}
+        },
+        "symbols": [
+          {
+            "name": "OrderPlaced",
+            "kind": "class",
+            "visibility": "public",
+            "signature": "class OrderPlaced",
+            "line": 7
+          },
+          {
+            "name": "__construct",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function __construct( public Order $order, )",
+            "line": 9
+          }
+        ]
+      },
+      "parent_cluster_id": "domain:orders",
+      "abs_file": "/workspace/acme-commerce/app/Events/OrderPlaced.php",
+      "incoming": [
+        {
+          "from": "class:App\\Domains\\Orders\\OrderCheckoutService",
+          "to": "class:App\\Events\\OrderPlaced",
+          "other_id": "class:App\\Domains\\Orders\\OrderCheckoutService",
+          "other_label": "OrderCheckoutService",
+          "other_layer": "service",
+          "other_cluster_id": "domain:orders",
+          "kind": "dispatches_event",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "placeOrder",
+          "file": "app/Domains/Orders/OrderCheckoutService.php",
+          "line": 27
+        },
+        {
+          "from": "class:App\\Listeners\\OrderConfirmationListener",
+          "to": "class:App\\Events\\OrderPlaced",
+          "other_id": "class:App\\Listeners\\OrderConfirmationListener",
+          "other_label": "OrderConfirmationListener",
+          "other_layer": "listener",
+          "other_cluster_id": "domain:notifications",
+          "kind": "handles_event",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "handle",
+          "file": "app/Listeners/OrderConfirmationListener.php",
+          "line": 10
+        }
+      ],
+      "outgoing": [
+        {
+          "from": "class:App\\Events\\OrderPlaced",
+          "to": "class:App\\Models\\Order",
+          "other_id": "class:App\\Models\\Order",
+          "other_label": "Order",
+          "other_layer": "model",
+          "other_cluster_id": "domain:orders",
+          "kind": "type_hint",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "__construct",
+          "file": "app/Events/OrderPlaced.php",
+          "line": 10
+        }
+      ]
+    },
+    "class:App\\Events\\StockReserved": {
+      "node": {
+        "id": "class:App\\Events\\StockReserved",
+        "label": "StockReserved",
+        "layer": "event",
+        "domain": "Inventory",
+        "file": "app/Events/StockReserved.php",
+        "line": 7,
+        "signals": {
+          "has_lifecycle_hook": false,
+          "uses_transaction": false,
+          "uses_row_lock": false,
+          "uses_after_commit": false,
+          "extensions": {}
+        },
+        "symbols": [
+          {
+            "name": "StockReserved",
+            "kind": "class",
+            "visibility": "public",
+            "signature": "class StockReserved",
+            "line": 7
+          },
+          {
+            "name": "__construct",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function __construct( public Order $order, )",
+            "line": 9
+          }
+        ]
+      },
+      "parent_cluster_id": "domain:inventory",
+      "abs_file": "/workspace/acme-commerce/app/Events/StockReserved.php",
+      "incoming": [
+        {
+          "from": "class:App\\Domains\\Inventory\\StockReservationService",
+          "to": "class:App\\Events\\StockReserved",
+          "other_id": "class:App\\Domains\\Inventory\\StockReservationService",
+          "other_label": "StockReservationService",
+          "other_layer": "service",
+          "other_cluster_id": "domain:inventory",
+          "kind": "dispatches_event",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "reserve",
+          "file": "app/Domains/Inventory/StockReservationService.php",
+          "line": 18
+        }
+      ],
+      "outgoing": [
+        {
+          "from": "class:App\\Events\\StockReserved",
+          "to": "class:App\\Models\\Order",
+          "other_id": "class:App\\Models\\Order",
+          "other_label": "Order",
+          "other_layer": "model",
+          "other_cluster_id": "domain:orders",
+          "kind": "type_hint",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "__construct",
+          "file": "app/Events/StockReserved.php",
+          "line": 10
+        }
+      ]
+    },
+    "class:App\\Http\\Controllers\\OrderController": {
+      "node": {
+        "id": "class:App\\Http\\Controllers\\OrderController",
+        "label": "OrderController",
+        "layer": "controller",
+        "domain": "Orders",
+        "file": "app/Http/Controllers/OrderController.php",
+        "line": 9,
+        "signals": {
+          "has_lifecycle_hook": false,
+          "uses_transaction": false,
+          "uses_row_lock": false,
+          "uses_after_commit": false,
+          "extensions": {}
+        },
+        "symbols": [
+          {
+            "name": "OrderController",
+            "kind": "class",
+            "visibility": "public",
+            "signature": "class OrderController",
+            "line": 9
+          },
+          {
+            "name": "__construct",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function __construct( private OrderCheckoutService $checkout, private PermissionGuardService $guard, )",
+            "line": 11
+          },
+          {
+            "name": "store",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function store(Order $order): void",
+            "line": 16
+          },
+          {
+            "name": "cancel",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function cancel(Order $order): void",
+            "line": 22
+          }
+        ]
+      },
+      "parent_cluster_id": "domain:orders",
+      "abs_file": "/workspace/acme-commerce/app/Http/Controllers/OrderController.php",
+      "incoming": [],
+      "outgoing": [
+        {
+          "from": "class:App\\Http\\Controllers\\OrderController",
+          "to": "class:App\\Models\\Order",
+          "other_id": "class:App\\Models\\Order",
+          "other_label": "Order",
+          "other_layer": "model",
+          "other_cluster_id": "domain:orders",
+          "kind": "type_hint",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "cancel",
+          "file": "app/Http/Controllers/OrderController.php",
+          "line": 22
+        },
+        {
+          "from": "class:App\\Http\\Controllers\\OrderController",
+          "to": "class:App\\Models\\Order",
+          "other_id": "class:App\\Models\\Order",
+          "other_label": "Order",
+          "other_layer": "model",
+          "other_cluster_id": "domain:orders",
+          "kind": "type_hint",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "store",
+          "file": "app/Http/Controllers/OrderController.php",
+          "line": 16
+        },
+        {
+          "from": "class:App\\Http\\Controllers\\OrderController",
+          "to": "class:App\\Domains\\Orders\\OrderCheckoutService",
+          "other_id": "class:App\\Domains\\Orders\\OrderCheckoutService",
+          "other_label": "OrderCheckoutService",
+          "other_layer": "service",
+          "other_cluster_id": "domain:orders",
+          "kind": "type_hint",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "__construct",
+          "file": "app/Http/Controllers/OrderController.php",
+          "line": 12
+        },
+        {
+          "from": "class:App\\Http\\Controllers\\OrderController",
+          "to": "class:App\\Domains\\Auth\\PermissionGuardService",
+          "other_id": "class:App\\Domains\\Auth\\PermissionGuardService",
+          "other_label": "PermissionGuardService",
+          "other_layer": "service",
+          "other_cluster_id": "domain:auth",
+          "kind": "type_hint",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "__construct",
+          "file": "app/Http/Controllers/OrderController.php",
+          "line": 13
+        }
+      ]
+    },
+    "class:App\\Http\\Middleware\\VerifySessionMiddleware": {
+      "node": {
+        "id": "class:App\\Http\\Middleware\\VerifySessionMiddleware",
+        "label": "VerifySessionMiddleware",
+        "layer": "middleware",
+        "domain": "Auth",
+        "file": "app/Http/Middleware/VerifySessionMiddleware.php",
+        "line": 7,
+        "signals": {
+          "has_lifecycle_hook": false,
+          "uses_transaction": false,
+          "uses_row_lock": false,
+          "uses_after_commit": false,
+          "extensions": {}
+        },
+        "symbols": [
+          {
+            "name": "VerifySessionMiddleware",
+            "kind": "class",
+            "visibility": "public",
+            "signature": "class VerifySessionMiddleware",
+            "line": 7
+          },
+          {
+            "name": "__construct",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function __construct( private PermissionGuardService $guard, )",
+            "line": 9
+          },
+          {
+            "name": "handle",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function handle(): void",
+            "line": 13
+          }
+        ]
+      },
+      "parent_cluster_id": "domain:auth",
+      "abs_file": "/workspace/acme-commerce/app/Http/Middleware/VerifySessionMiddleware.php",
+      "incoming": [],
+      "outgoing": [
+        {
+          "from": "class:App\\Http\\Middleware\\VerifySessionMiddleware",
+          "to": "class:App\\Domains\\Auth\\PermissionGuardService",
+          "other_id": "class:App\\Domains\\Auth\\PermissionGuardService",
+          "other_label": "PermissionGuardService",
+          "other_layer": "service",
+          "other_cluster_id": "domain:auth",
+          "kind": "type_hint",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "__construct",
+          "file": "app/Http/Middleware/VerifySessionMiddleware.php",
+          "line": 10
+        }
+      ]
+    },
+    "class:App\\Jobs\\DispatchOrderFulfillmentJob": {
+      "node": {
+        "id": "class:App\\Jobs\\DispatchOrderFulfillmentJob",
+        "label": "DispatchOrderFulfillmentJob",
+        "layer": "job",
+        "domain": "Orders",
+        "file": "app/Jobs/DispatchOrderFulfillmentJob.php",
+        "line": 9,
+        "signals": {
+          "has_lifecycle_hook": false,
+          "uses_transaction": true,
+          "uses_row_lock": false,
+          "uses_after_commit": false,
+          "extensions": {}
+        },
+        "symbols": [
+          {
+            "name": "DispatchOrderFulfillmentJob",
+            "kind": "class",
+            "visibility": "public",
+            "signature": "class DispatchOrderFulfillmentJob",
+            "line": 9
+          },
+          {
+            "name": "__construct",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function __construct( public Order $order, )",
+            "line": 11
+          },
+          {
+            "name": "handle",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function handle(StockReservationService $stock): void",
+            "line": 15
+          }
+        ]
+      },
+      "parent_cluster_id": "domain:orders",
+      "abs_file": "/workspace/acme-commerce/app/Jobs/DispatchOrderFulfillmentJob.php",
+      "incoming": [
+        {
+          "from": "class:App\\Domains\\Orders\\OrderCheckoutService",
+          "to": "class:App\\Jobs\\DispatchOrderFulfillmentJob",
+          "other_id": "class:App\\Domains\\Orders\\OrderCheckoutService",
+          "other_label": "OrderCheckoutService",
+          "other_layer": "service",
+          "other_cluster_id": "domain:orders",
+          "kind": "dispatches_job",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "placeOrder",
+          "file": "app/Domains/Orders/OrderCheckoutService.php",
+          "line": 26
+        }
+      ],
+      "outgoing": [
+        {
+          "from": "class:App\\Jobs\\DispatchOrderFulfillmentJob",
+          "to": "class:App\\Models\\Order",
+          "other_id": "class:App\\Models\\Order",
+          "other_label": "Order",
+          "other_layer": "model",
+          "other_cluster_id": "domain:orders",
+          "kind": "type_hint",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "__construct",
+          "file": "app/Jobs/DispatchOrderFulfillmentJob.php",
+          "line": 12
+        },
+        {
+          "from": "class:App\\Jobs\\DispatchOrderFulfillmentJob",
+          "to": "class:App\\Domains\\Inventory\\StockReservationService",
+          "other_id": "class:App\\Domains\\Inventory\\StockReservationService",
+          "other_label": "StockReservationService",
+          "other_layer": "service",
+          "other_cluster_id": "domain:inventory",
+          "kind": "type_hint",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "handle",
+          "file": "app/Jobs/DispatchOrderFulfillmentJob.php",
+          "line": 15
+        }
+      ]
+    },
+    "class:App\\Jobs\\SendReceiptEmailJob": {
+      "node": {
+        "id": "class:App\\Jobs\\SendReceiptEmailJob",
+        "label": "SendReceiptEmailJob",
+        "layer": "job",
+        "domain": "Notifications",
+        "file": "app/Jobs/SendReceiptEmailJob.php",
+        "line": 7,
+        "signals": {
+          "has_lifecycle_hook": false,
+          "uses_transaction": false,
+          "uses_row_lock": false,
+          "uses_after_commit": false,
+          "extensions": {}
+        },
+        "symbols": [
+          {
+            "name": "SendReceiptEmailJob",
+            "kind": "class",
+            "visibility": "public",
+            "signature": "class SendReceiptEmailJob",
+            "line": 7
+          },
+          {
+            "name": "__construct",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function __construct( public Order $order, )",
+            "line": 9
+          },
+          {
+            "name": "handle",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function handle(): void",
+            "line": 13
+          }
+        ]
+      },
+      "parent_cluster_id": "domain:notifications",
+      "abs_file": "/workspace/acme-commerce/app/Jobs/SendReceiptEmailJob.php",
+      "incoming": [
+        {
+          "from": "class:App\\Listeners\\OrderConfirmationListener",
+          "to": "class:App\\Jobs\\SendReceiptEmailJob",
+          "other_id": "class:App\\Listeners\\OrderConfirmationListener",
+          "other_label": "OrderConfirmationListener",
+          "other_layer": "listener",
+          "other_cluster_id": "domain:notifications",
+          "kind": "dispatches_job",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "handle",
+          "file": "app/Listeners/OrderConfirmationListener.php",
+          "line": 12
+        }
+      ],
+      "outgoing": [
+        {
+          "from": "class:App\\Jobs\\SendReceiptEmailJob",
+          "to": "class:App\\Models\\Order",
+          "other_id": "class:App\\Models\\Order",
+          "other_label": "Order",
+          "other_layer": "model",
+          "other_cluster_id": "domain:orders",
+          "kind": "type_hint",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "__construct",
+          "file": "app/Jobs/SendReceiptEmailJob.php",
+          "line": 10
+        }
+      ]
+    },
+    "class:App\\Listeners\\OrderConfirmationListener": {
+      "node": {
+        "id": "class:App\\Listeners\\OrderConfirmationListener",
+        "label": "OrderConfirmationListener",
+        "layer": "listener",
+        "domain": "Notifications",
+        "file": "app/Listeners/OrderConfirmationListener.php",
+        "line": 8,
+        "signals": {
+          "has_lifecycle_hook": false,
+          "uses_transaction": false,
+          "uses_row_lock": false,
+          "uses_after_commit": false,
+          "extensions": {}
+        },
+        "symbols": [
+          {
+            "name": "OrderConfirmationListener",
+            "kind": "class",
+            "visibility": "public",
+            "signature": "class OrderConfirmationListener",
+            "line": 8
+          },
+          {
+            "name": "handle",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function handle(OrderPlaced $event): void",
+            "line": 10
+          }
+        ]
+      },
+      "parent_cluster_id": "domain:notifications",
+      "abs_file": "/workspace/acme-commerce/app/Listeners/OrderConfirmationListener.php",
+      "incoming": [],
+      "outgoing": [
+        {
+          "from": "class:App\\Listeners\\OrderConfirmationListener",
+          "to": "class:App\\Events\\OrderPlaced",
+          "other_id": "class:App\\Events\\OrderPlaced",
+          "other_label": "OrderPlaced",
+          "other_layer": "event",
+          "other_cluster_id": "domain:orders",
+          "kind": "handles_event",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "handle",
+          "file": "app/Listeners/OrderConfirmationListener.php",
+          "line": 10
+        },
+        {
+          "from": "class:App\\Listeners\\OrderConfirmationListener",
+          "to": "class:App\\Jobs\\SendReceiptEmailJob",
+          "other_id": "class:App\\Jobs\\SendReceiptEmailJob",
+          "other_label": "SendReceiptEmailJob",
+          "other_layer": "job",
+          "other_cluster_id": "domain:notifications",
+          "kind": "dispatches_job",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "handle",
+          "file": "app/Listeners/OrderConfirmationListener.php",
+          "line": 12
+        }
+      ]
+    },
+    "class:App\\Models\\Order": {
+      "node": {
+        "id": "class:App\\Models\\Order",
+        "label": "Order",
+        "layer": "model",
+        "domain": "Orders",
+        "file": "app/Models/Order.php",
+        "line": 7,
+        "signals": {
+          "has_lifecycle_hook": true,
+          "uses_transaction": false,
+          "uses_row_lock": false,
+          "uses_after_commit": false,
+          "extensions": {
+            "laravel": {
+              "fillable": [
+                "customer_id",
+                "total_cents",
+                "status"
+              ]
+            }
+          }
+        },
+        "symbols": [
+          {
+            "name": "Order",
+            "kind": "class",
+            "visibility": "public",
+            "signature": "class Order extends Model",
+            "line": 7
+          },
+          {
+            "name": "fillable",
+            "kind": "property",
+            "visibility": "protected",
+            "signature": "protected $fillable = ['customer_id', 'total_cents', 'status']",
+            "line": 9
+          },
+          {
+            "name": "booted",
+            "kind": "method",
+            "visibility": "protected",
+            "signature": "protected static function booted(): void",
+            "line": 11
+          },
+          {
+            "name": "items",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function items(): array",
+            "line": 18
+          }
+        ]
+      },
+      "parent_cluster_id": "domain:orders",
+      "abs_file": "/workspace/acme-commerce/app/Models/Order.php",
+      "incoming": [
+        {
+          "from": "class:App\\Jobs\\DispatchOrderFulfillmentJob",
+          "to": "class:App\\Models\\Order",
+          "other_id": "class:App\\Jobs\\DispatchOrderFulfillmentJob",
+          "other_label": "DispatchOrderFulfillmentJob",
+          "other_layer": "job",
+          "other_cluster_id": "domain:orders",
+          "kind": "type_hint",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "__construct",
+          "file": "app/Jobs/DispatchOrderFulfillmentJob.php",
+          "line": 12
+        },
+        {
+          "from": "class:App\\Domains\\Orders\\OrderCheckoutService",
+          "to": "class:App\\Models\\Order",
+          "other_id": "class:App\\Domains\\Orders\\OrderCheckoutService",
+          "other_label": "OrderCheckoutService",
+          "other_layer": "service",
+          "other_cluster_id": "domain:orders",
+          "kind": "type_hint",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "cancelOrder",
+          "file": "app/Domains/Orders/OrderCheckoutService.php",
+          "line": 33
+        },
+        {
+          "from": "class:App\\Domains\\Orders\\OrderCheckoutService",
+          "to": "class:App\\Models\\Order",
+          "other_id": "class:App\\Domains\\Orders\\OrderCheckoutService",
+          "other_label": "OrderCheckoutService",
+          "other_layer": "service",
+          "other_cluster_id": "domain:orders",
+          "kind": "type_hint",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "placeOrder",
+          "file": "app/Domains/Orders/OrderCheckoutService.php",
+          "line": 19
+        },
+        {
+          "from": "class:App\\Http\\Controllers\\OrderController",
+          "to": "class:App\\Models\\Order",
+          "other_id": "class:App\\Http\\Controllers\\OrderController",
+          "other_label": "OrderController",
+          "other_layer": "controller",
+          "other_cluster_id": "domain:orders",
+          "kind": "type_hint",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "cancel",
+          "file": "app/Http/Controllers/OrderController.php",
+          "line": 22
+        },
+        {
+          "from": "class:App\\Http\\Controllers\\OrderController",
+          "to": "class:App\\Models\\Order",
+          "other_id": "class:App\\Http\\Controllers\\OrderController",
+          "other_label": "OrderController",
+          "other_layer": "controller",
+          "other_cluster_id": "domain:orders",
+          "kind": "type_hint",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "store",
+          "file": "app/Http/Controllers/OrderController.php",
+          "line": 16
+        },
+        {
+          "from": "class:App\\Events\\OrderPlaced",
+          "to": "class:App\\Models\\Order",
+          "other_id": "class:App\\Events\\OrderPlaced",
+          "other_label": "OrderPlaced",
+          "other_layer": "event",
+          "other_cluster_id": "domain:orders",
+          "kind": "type_hint",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "__construct",
+          "file": "app/Events/OrderPlaced.php",
+          "line": 10
+        },
+        {
+          "from": "class:App\\Domains\\Billing\\PaymentChargeService",
+          "to": "class:App\\Models\\Order",
+          "other_id": "class:App\\Domains\\Billing\\PaymentChargeService",
+          "other_label": "PaymentChargeService",
+          "other_layer": "service",
+          "other_cluster_id": "domain:billing",
+          "kind": "type_hint",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "authorize",
+          "file": "app/Domains/Billing/PaymentChargeService.php",
+          "line": 15
+        },
+        {
+          "from": "class:App\\Jobs\\SendReceiptEmailJob",
+          "to": "class:App\\Models\\Order",
+          "other_id": "class:App\\Jobs\\SendReceiptEmailJob",
+          "other_label": "SendReceiptEmailJob",
+          "other_layer": "job",
+          "other_cluster_id": "domain:notifications",
+          "kind": "type_hint",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "__construct",
+          "file": "app/Jobs/SendReceiptEmailJob.php",
+          "line": 10
+        },
+        {
+          "from": "class:App\\Domains\\Inventory\\StockReservationService",
+          "to": "class:App\\Models\\Order",
+          "other_id": "class:App\\Domains\\Inventory\\StockReservationService",
+          "other_label": "StockReservationService",
+          "other_layer": "service",
+          "other_cluster_id": "domain:inventory",
+          "kind": "type_hint",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "release",
+          "file": "app/Domains/Inventory/StockReservationService.php",
+          "line": 22
+        },
+        {
+          "from": "class:App\\Domains\\Inventory\\StockReservationService",
+          "to": "class:App\\Models\\Order",
+          "other_id": "class:App\\Domains\\Inventory\\StockReservationService",
+          "other_label": "StockReservationService",
+          "other_layer": "service",
+          "other_cluster_id": "domain:inventory",
+          "kind": "type_hint",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "reserve",
+          "file": "app/Domains/Inventory/StockReservationService.php",
+          "line": 14
+        },
+        {
+          "from": "class:App\\Events\\StockReserved",
+          "to": "class:App\\Models\\Order",
+          "other_id": "class:App\\Events\\StockReserved",
+          "other_label": "StockReserved",
+          "other_layer": "event",
+          "other_cluster_id": "domain:inventory",
+          "kind": "type_hint",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "__construct",
+          "file": "app/Events/StockReserved.php",
+          "line": 10
+        }
+      ],
+      "outgoing": []
+    },
+    "class:App\\Models\\Payment": {
+      "node": {
+        "id": "class:App\\Models\\Payment",
+        "label": "Payment",
+        "layer": "model",
+        "domain": "Billing",
+        "file": "app/Models/Payment.php",
+        "line": 7,
+        "signals": {
+          "has_lifecycle_hook": false,
+          "uses_transaction": false,
+          "uses_row_lock": false,
+          "uses_after_commit": false,
+          "extensions": {
+            "laravel": {
+              "fillable": [
+                "order_id",
+                "amount_cents",
+                "status"
+              ]
+            }
+          }
+        },
+        "symbols": [
+          {
+            "name": "Payment",
+            "kind": "class",
+            "visibility": "public",
+            "signature": "class Payment extends Model",
+            "line": 7
+          },
+          {
+            "name": "fillable",
+            "kind": "property",
+            "visibility": "protected",
+            "signature": "protected $fillable = ['order_id', 'amount_cents', 'status']",
+            "line": 9
+          },
+          {
+            "name": "order",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function order(): void",
+            "line": 11
+          }
+        ]
+      },
+      "parent_cluster_id": "domain:billing",
+      "abs_file": "/workspace/acme-commerce/app/Models/Payment.php",
+      "incoming": [
+        {
+          "from": "class:App\\Domains\\Billing\\LedgerService",
+          "to": "class:App\\Models\\Payment",
+          "other_id": "class:App\\Domains\\Billing\\LedgerService",
+          "other_label": "LedgerService",
+          "other_layer": "service",
+          "other_cluster_id": "domain:billing",
+          "kind": "type_hint",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "recordEntry",
+          "file": "app/Domains/Billing/LedgerService.php",
+          "line": 11
+        },
+        {
+          "from": "class:App\\Domains\\Billing\\PaymentChargeService",
+          "to": "class:App\\Models\\Payment",
+          "other_id": "class:App\\Domains\\Billing\\PaymentChargeService",
+          "other_label": "PaymentChargeService",
+          "other_layer": "service",
+          "other_cluster_id": "domain:billing",
+          "kind": "type_hint",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "authorize",
+          "file": "app/Domains/Billing/PaymentChargeService.php",
+          "line": 15
+        },
+        {
+          "from": "class:App\\Domains\\Billing\\PaymentChargeService",
+          "to": "class:App\\Models\\Payment",
+          "other_id": "class:App\\Domains\\Billing\\PaymentChargeService",
+          "other_label": "PaymentChargeService",
+          "other_layer": "service",
+          "other_cluster_id": "domain:billing",
+          "kind": "type_hint",
+          "confidence": "detected",
+          "label": null,
+          "from_method": "capture",
+          "file": "app/Domains/Billing/PaymentChargeService.php",
+          "line": 22
+        }
+      ],
+      "outgoing": []
+    },
+    "class:App\\Models\\StockItem": {
+      "node": {
+        "id": "class:App\\Models\\StockItem",
+        "label": "StockItem",
+        "layer": "model",
+        "domain": "Inventory",
+        "file": "app/Models/StockItem.php",
+        "line": 7,
+        "signals": {
+          "has_lifecycle_hook": false,
+          "uses_transaction": false,
+          "uses_row_lock": false,
+          "uses_after_commit": false,
+          "extensions": {
+            "laravel": {
+              "fillable": [
+                "sku",
+                "available_qty"
+              ]
+            }
+          }
+        },
+        "symbols": [
+          {
+            "name": "StockItem",
+            "kind": "class",
+            "visibility": "public",
+            "signature": "class StockItem extends Model",
+            "line": 7
+          },
+          {
+            "name": "fillable",
+            "kind": "property",
+            "visibility": "protected",
+            "signature": "protected $fillable = ['sku', 'available_qty']",
+            "line": 9
+          },
+          {
+            "name": "decrementAvailable",
+            "kind": "method",
+            "visibility": "public",
+            "signature": "public function decrementAvailable(int $qty): void",
+            "line": 11
+          }
+        ]
+      },
+      "parent_cluster_id": "domain:inventory",
+      "abs_file": "/workspace/acme-commerce/app/Models/StockItem.php",
+      "incoming": [],
+      "outgoing": []
+    }
+  },
+  "diagnostics": [
+    {
+      "severity": "warning",
+      "adapter": "config",
+      "path": "app/Domains/Orders/OrderCheckoutService.php",
+      "message": "boundary violation 'orders-no-direct-billing-call': class:App\\Domains\\Orders\\OrderCheckoutService (domain:Orders) -> class:App\\Domains\\Billing\\PaymentChargeService (domain:Billing) via type_hint"
+    },
+    {
+      "severity": "warning",
+      "adapter": "config",
+      "path": "app/Http/Controllers/OrderController.php",
+      "message": "boundary violation 'controllers-no-direct-model-write': class:App\\Http\\Controllers\\OrderController (layer:controller) -> class:App\\Models\\Order (layer:model) via type_hint"
+    },
+    {
+      "severity": "warning",
+      "adapter": "config",
+      "path": "app/Http/Controllers/OrderController.php",
+      "message": "boundary violation 'controllers-no-direct-model-write': class:App\\Http\\Controllers\\OrderController (layer:controller) -> class:App\\Models\\Order (layer:model) via type_hint"
+    }
+  ],
+  "source_snippets": {
+    "app/Domains/Auth/PermissionGuardService.php": [
+      "<?php",
+      "",
+      "namespace App\\Domains\\Auth;",
+      "",
+      "class PermissionGuardService",
+      "{",
+      "    public int $maxAttempts = 5;",
+      "",
+      "    public function assertCanCheckout(): void",
+      "    {",
+      "        // verify authenticated session permissions",
+      "    }",
+      "}"
+    ],
+    "app/Domains/Billing/LedgerService.php": [
+      "<?php",
+      "",
+      "namespace App\\Domains\\Billing;",
+      "",
+      "use App\\Models\\Payment;",
+      "",
+      "class LedgerService",
+      "{",
+      "    public string $ledgerName = 'primary';",
+      "",
+      "    public function recordEntry(Payment $payment): void",
+      "    {",
+      "        // record immutable ledger entry",
+      "    }",
+      "}"
+    ],
+    "app/Domains/Billing/PaymentChargeService.php": [
+      "<?php",
+      "",
+      "namespace App\\Domains\\Billing;",
+      "",
+      "use App\\Models\\Order;",
+      "use App\\Models\\Payment;",
+      "use Illuminate\\Support\\Facades\\DB;",
+      "",
+      "class PaymentChargeService",
+      "{",
+      "    public function __construct(",
+      "        private LedgerService $ledger,",
+      "    ) {}",
+      "",
+      "    public function authorize(Order $order): Payment",
+      "    {",
+      "        return DB::transaction(function () use ($order) {",
+      "            return Payment::query()->lockForUpdate()->findOrFail($order->id);",
+      "        });",
+      "    }",
+      "",
+      "    public function capture(Payment $payment): void",
+      "    {",
+      "        $this->ledger->recordEntry($payment);",
+      "    }",
+      "}"
+    ],
+    "app/Domains/Inventory/StockReservationService.php": [
+      "<?php",
+      "",
+      "namespace App\\Domains\\Inventory;",
+      "",
+      "use App\\Events\\StockReserved;",
+      "use App\\Models\\Order;",
+      "use App\\Models\\StockItem;",
+      "use Illuminate\\Support\\Facades\\DB;",
+      "",
+      "class StockReservationService",
+      "{",
+      "    public int $ttlSeconds = 900;",
+      "",
+      "    public function reserve(Order $order): void",
+      "    {",
+      "        DB::transaction(function () use ($order) {",
+      "            StockItem::query()->lockForUpdate()->findOrFail($order->id);",
+      "            DB::afterCommit(fn () => StockReserved::dispatch($order));",
+      "        });",
+      "    }",
+      "",
+      "    public function release(Order $order): void",
+      "    {",
+      "        StockItem::query()->findOrFail($order->id);",
+      "    }",
+      "}"
+    ],
+    "app/Domains/Orders/OrderCheckoutService.php": [
+      "<?php",
+      "",
+      "namespace App\\Domains\\Orders;",
+      "",
+      "use App\\Domains\\Billing\\PaymentChargeService;",
+      "use App\\Domains\\Inventory\\StockReservationService;",
+      "use App\\Events\\OrderPlaced;",
+      "use App\\Jobs\\DispatchOrderFulfillmentJob;",
+      "use App\\Models\\Order;",
+      "use Illuminate\\Support\\Facades\\DB;",
+      "",
+      "final class OrderCheckoutService",
+      "{",
+      "    public function __construct(",
+      "        private PaymentChargeService $payments,",
+      "        private StockReservationService $stock,",
+      "    ) {}",
+      "",
+      "    public function placeOrder(Order $order): Order",
+      "    {",
+      "        return DB::transaction(function () use ($order) {",
+      "            $this->stock->reserve($order);",
+      "            $order = Order::query()->lockForUpdate()->findOrFail($order->id);",
+      "            $this->payments->authorize($order);",
+      "",
+      "            DB::afterCommit(fn () => DispatchOrderFulfillmentJob::dispatch($order));",
+      "            OrderPlaced::dispatch($order);",
+      "",
+      "            return $order;",
+      "        });",
+      "    }",
+      "",
+      "    public function cancelOrder(Order $order): void",
+      "    {",
+      "        $this->stock->release($order);",
+      "    }",
+      "}"
+    ],
+    "app/Events/OrderPlaced.php": [
+      "<?php",
+      "",
+      "namespace App\\Events;",
+      "",
+      "use App\\Models\\Order;",
+      "",
+      "class OrderPlaced",
+      "{",
+      "    public function __construct(",
+      "        public Order $order,",
+      "    ) {}",
+      "}"
+    ],
+    "app/Events/StockReserved.php": [
+      "<?php",
+      "",
+      "namespace App\\Events;",
+      "",
+      "use App\\Models\\Order;",
+      "",
+      "class StockReserved",
+      "{",
+      "    public function __construct(",
+      "        public Order $order,",
+      "    ) {}",
+      "}"
+    ],
+    "app/Http/Controllers/OrderController.php": [
+      "<?php",
+      "",
+      "namespace App\\Http\\Controllers;",
+      "",
+      "use App\\Domains\\Auth\\PermissionGuardService;",
+      "use App\\Domains\\Orders\\OrderCheckoutService;",
+      "use App\\Models\\Order;",
+      "",
+      "class OrderController",
+      "{",
+      "    public function __construct(",
+      "        private OrderCheckoutService $checkout,",
+      "        private PermissionGuardService $guard,",
+      "    ) {}",
+      "",
+      "    public function store(Order $order): void",
+      "    {",
+      "        $this->guard->assertCanCheckout();",
+      "        $this->checkout->placeOrder($order);",
+      "    }",
+      "",
+      "    public function cancel(Order $order): void",
+      "    {",
+      "        $this->checkout->cancelOrder($order);",
+      "    }",
+      "}"
+    ],
+    "app/Http/Middleware/VerifySessionMiddleware.php": [
+      "<?php",
+      "",
+      "namespace App\\Http\\Middleware;",
+      "",
+      "use App\\Domains\\Auth\\PermissionGuardService;",
+      "",
+      "class VerifySessionMiddleware",
+      "{",
+      "    public function __construct(",
+      "        private PermissionGuardService $guard,",
+      "    ) {}",
+      "",
+      "    public function handle(): void",
+      "    {",
+      "        $this->guard->assertCanCheckout();",
+      "    }",
+      "}"
+    ],
+    "app/Jobs/DispatchOrderFulfillmentJob.php": [
+      "<?php",
+      "",
+      "namespace App\\Jobs;",
+      "",
+      "use App\\Domains\\Inventory\\StockReservationService;",
+      "use App\\Models\\Order;",
+      "use Illuminate\\Support\\Facades\\DB;",
+      "",
+      "class DispatchOrderFulfillmentJob",
+      "{",
+      "    public function __construct(",
+      "        public Order $order,",
+      "    ) {}",
+      "",
+      "    public function handle(StockReservationService $stock): void",
+      "    {",
+      "        DB::transaction(function () use ($stock) {",
+      "            $stock->reserve($this->order);",
+      "        });",
+      "    }",
+      "}"
+    ],
+    "app/Jobs/SendReceiptEmailJob.php": [
+      "<?php",
+      "",
+      "namespace App\\Jobs;",
+      "",
+      "use App\\Models\\Order;",
+      "",
+      "class SendReceiptEmailJob",
+      "{",
+      "    public function __construct(",
+      "        public Order $order,",
+      "    ) {}",
+      "",
+      "    public function handle(): void",
+      "    {",
+      "        // send email receipt",
+      "    }",
+      "}"
+    ],
+    "app/Listeners/OrderConfirmationListener.php": [
+      "<?php",
+      "",
+      "namespace App\\Listeners;",
+      "",
+      "use App\\Events\\OrderPlaced;",
+      "use App\\Jobs\\SendReceiptEmailJob;",
+      "",
+      "class OrderConfirmationListener",
+      "{",
+      "    public function handle(OrderPlaced $event): void",
+      "    {",
+      "        SendReceiptEmailJob::dispatch($event->order);",
+      "    }",
+      "}"
+    ],
+    "app/Models/Order.php": [
+      "<?php",
+      "",
+      "namespace App\\Models;",
+      "",
+      "use Illuminate\\Database\\Eloquent\\Model;",
+      "",
+      "class Order extends Model",
+      "{",
+      "    protected $fillable = ['customer_id', 'total_cents', 'status'];",
+      "",
+      "    protected static function booted(): void",
+      "    {",
+      "        static::created(function (Order $order): void {",
+      "            // lifecycle hook",
+      "        });",
+      "    }",
+      "",
+      "    public function items(): array",
+      "    {",
+      "        return [];",
+      "    }",
+      "}"
+    ],
+    "app/Models/Payment.php": [
+      "<?php",
+      "",
+      "namespace App\\Models;",
+      "",
+      "use Illuminate\\Database\\Eloquent\\Model;",
+      "",
+      "class Payment extends Model",
+      "{",
+      "    protected $fillable = ['order_id', 'amount_cents', 'status'];",
+      "",
+      "    public function order(): void {}",
+      "}"
+    ],
+    "app/Models/StockItem.php": [
+      "<?php",
+      "",
+      "namespace App\\Models;",
+      "",
+      "use Illuminate\\Database\\Eloquent\\Model;",
+      "",
+      "class StockItem extends Model",
+      "{",
+      "    protected $fillable = ['sku', 'available_qty'];",
+      "",
+      "    public function decrementAvailable(int $qty): void {}",
+      "}"
+    ]
+  }
+}
