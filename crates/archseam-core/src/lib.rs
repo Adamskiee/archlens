@@ -62,6 +62,7 @@ pub enum SymbolKind {
     Trait,
     Enum,
     Method,
+    Property,
     Function,
     Export,
 }
@@ -1586,6 +1587,13 @@ mod tests {
                 line: 9,
             },
             Symbol {
+                name: "currency".into(),
+                kind: SymbolKind::Property,
+                visibility: SymbolVisibility::Private,
+                signature: Some("private string $currency".into()),
+                line: 11,
+            },
+            Symbol {
                 name: "helper".into(),
                 kind: SymbolKind::Function,
                 visibility: SymbolVisibility::Private,
@@ -1610,7 +1618,9 @@ mod tests {
         assert_eq!(node_value["symbols"][0]["kind"], "class");
         assert_eq!(node_value["symbols"][0]["visibility"], "public");
         assert_eq!(node_value["symbols"][1]["visibility"], "protected");
-        assert!(node_value["symbols"][2].get("signature").is_none());
+        assert_eq!(node_value["symbols"][2]["kind"], "property");
+        assert_eq!(node_value["symbols"][2]["visibility"], "private");
+        assert!(node_value["symbols"][3].get("signature").is_none());
         let restored_node: Node = serde_json::from_str(&node_json).expect("deserialize node");
         assert_eq!(restored_node.symbols, symbols);
 
