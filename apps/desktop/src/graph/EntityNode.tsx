@@ -223,9 +223,8 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
     if (changed) {
       handleTopsRef.current = nextTops;
       setHandleTops(nextTops);
-      updateNodeInternals(node.id);
     }
-  }, [handleSymbols, node.id, symbolsExpanded, updateNodeInternals]);
+  }, [handleSymbols, symbolsExpanded]);
 
   const scheduleHandleSync = useCallback(() => {
     if (typeof requestAnimationFrame === 'undefined') {
@@ -241,6 +240,14 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
     });
   }, [measureHandlePositions]);
 
+  // Notify React Flow AFTER React commits the updated handle `top` styles to the DOM.
+  useLayoutEffect(() => {
+    if (!symbolsExpanded || Object.keys(handleTops).length === 0) {
+      return;
+    }
+    updateNodeInternals(node.id);
+  }, [handleTops, node.id, symbolsExpanded, updateNodeInternals]);
+
   useLayoutEffect(() => {
     if (!symbolsExpanded || handleSymbols.length === 0) {
       if (Object.keys(handleTopsRef.current).length > 0) {
@@ -250,7 +257,27 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
       return;
     }
     measureHandlePositions();
-  }, [handleSymbols.length, measureHandlePositions, node.id, symbolsExpanded]);
+    scheduleHandleSync();
+  }, [handleSymbols.length, measureHandlePositions, scheduleHandleSync, symbolsExpanded]);
+
+  // Re-measure when the card or symbol list resizes (fonts, flex reflow, dynamic diff markers).
+  useEffect(() => {
+    if (!symbolsExpanded || handleSymbols.length === 0 || typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    const observer = new ResizeObserver(() => {
+      scheduleHandleSync();
+    });
+    if (rootRef.current) {
+      observer.observe(rootRef.current);
+    }
+    if (symbolListRef.current) {
+      observer.observe(symbolListRef.current);
+    }
+    return () => {
+      observer.disconnect();
+    };
+  }, [handleSymbols.length, scheduleHandleSync, symbolsExpanded]);
 
   useEffect(() => {
     return () => {
