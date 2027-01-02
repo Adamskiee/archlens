@@ -402,6 +402,8 @@ export function App() {
   const settingsOpenRef = useRef(false);
   const commandPaletteOpenRef = useRef(false);
   const diagnosticsOpenRef = useRef(false);
+  const panelOpenRef = useRef(false);
+  const activePanelTabRef = useRef<BottomPanelTab>('diagnostics');
   const hasProjectRef = useRef(false);
   const searchTriggerRef = useRef<HTMLButtonElement | null>(null);
   const settingsTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -672,6 +674,14 @@ export function App() {
   useEffect(() => {
     diagnosticsOpenRef.current = diagnosticsOpen;
   }, [diagnosticsOpen]);
+
+  useEffect(() => {
+    panelOpenRef.current = panelOpen;
+  }, [panelOpen]);
+
+  useEffect(() => {
+    activePanelTabRef.current = activePanelTab;
+  }, [activePanelTab]);
 
   useEffect(() => {
     if (!recentMenuOpen) {
@@ -1701,6 +1711,20 @@ export function App() {
     });
   }, []);
 
+  const handleTogglePanel = useCallback(() => {
+    const next = !panelOpenRef.current;
+    panelOpenRef.current = next;
+    setPanelOpen(next);
+    if (!next) {
+      setDiagnosticsOpen(false);
+    } else if (activePanelTabRef.current === 'diagnostics') {
+      setDiagnosticsOpen(true);
+      if (hasProjectRef.current) {
+        void fetchDiagnosticsList();
+      }
+    }
+  }, [fetchDiagnosticsList]);
+
   const handleTogglePanelTab = useCallback(
     (tab: BottomPanelTab) => {
       if (panelOpen && activePanelTab === tab) {
@@ -1742,13 +1766,7 @@ export function App() {
 
       if (matchesShortcut(event, SHORTCUTS.togglePanel)) {
         event.preventDefault();
-        setPanelOpen((prev) => {
-          const next = !prev;
-          if (!next) {
-            setDiagnosticsOpen(false);
-          }
-          return next;
-        });
+        handleTogglePanel();
         return;
       }
 
@@ -1975,6 +1993,7 @@ export function App() {
     handleRefresh,
     handleResetLayout,
     handleToggleIsolateFocus,
+    handleTogglePanel,
     triggerViewportAction,
   ]);
 
@@ -2457,7 +2476,7 @@ export function App() {
         label: SHORTCUTS.togglePanel.label,
         category: SHORTCUTS.togglePanel.category,
         shortcut: formatShortcut(SHORTCUTS.togglePanel),
-        onSelect: () => setPanelOpen((prev) => !prev),
+        onSelect: handleTogglePanel,
       },
       {
         id: SHORTCUTS.viewExplorer.id,
@@ -2800,7 +2819,7 @@ export function App() {
             className={panelOpen ? 'arch-icon-btn arch-icon-btn--active' : 'arch-icon-btn'}
             aria-label="Toggle bottom panel"
             aria-pressed={panelOpen}
-            onClick={() => setPanelOpen((prev) => !prev)}
+            onClick={handleTogglePanel}
             title={`Toggle Bottom Panel (${formatShortcut(SHORTCUTS.togglePanel)})`}
           >
             <IconPanel />
