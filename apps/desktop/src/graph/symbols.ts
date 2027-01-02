@@ -1,12 +1,19 @@
-import type { ClusteredEdge, NodeSymbol, SymbolKind, SymbolVisibility } from '../api/tauri';
+import type {
+  ClusteredEdge,
+  ClusteredNode,
+  NodeSymbol,
+  SymbolKind,
+  SymbolVisibility,
+} from '../api/tauri';
 
-const EXPANDABLE_KINDS = new Set<SymbolKind>(['method', 'function', 'export']);
+const EXPANDABLE_KINDS = new Set<SymbolKind>(['property', 'method', 'function', 'export']);
 
 const SYMBOL_GROUP_ORDER: ReadonlyArray<{ kind: SymbolKind; label: string }> = [
   { kind: 'class', label: 'Classes' },
   { kind: 'interface', label: 'Interfaces' },
   { kind: 'trait', label: 'Traits' },
   { kind: 'enum', label: 'Enums' },
+  { kind: 'property', label: 'Properties' },
   { kind: 'method', label: 'Methods' },
   { kind: 'function', label: 'Functions' },
   { kind: 'export', label: 'Exports' },
@@ -134,6 +141,32 @@ export function findMatchingEdgeIds(
     }
   }
   return ids;
+}
+
+/** Returns the deterministic React Flow source handle ID for a symbol row. */
+export function symbolSourceHandleId(symbolName: string): string {
+  return `sym-src:${symbolName.trim()}`;
+}
+
+/** Resolves the aligned per-symbol source handle ID for an outgoing edge, or `undefined` to use the default centered handle. */
+export function resolveEdgeSourceHandle(
+  edge: ClusteredEdge,
+  sourceNode: ClusteredNode | undefined,
+  isExpanded: boolean,
+): string | undefined {
+  if (!isExpanded || !sourceNode || edge.from !== sourceNode.id) {
+    return undefined;
+  }
+  if (!edge.from_methods || edge.from_methods.length === 0) {
+    return undefined;
+  }
+  const edgeMethods = new Set(edge.from_methods.map((m) => m.trim()).filter(Boolean));
+  if (edgeMethods.size === 0) {
+    return undefined;
+  }
+  const visibleSymbols = getExpandableSymbols(sourceNode.symbols).slice(0, MAX_INLINE_SYMBOLS);
+  const matched = visibleSymbols.find((sym) => edgeMethods.has(sym.name.trim()));
+  return matched ? symbolSourceHandleId(matched.name) : undefined;
 }
 
 /** Computes the expanded card height so ELK reserves space without overlapping sibling nodes. */
