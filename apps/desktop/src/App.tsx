@@ -3129,6 +3129,7 @@ export function App() {
             defaultValue={PANEL_SIZE_BOUNDS.sidebarWidth.default}
             onChange={(next) => updatePanelSize('sidebarWidth', next)}
             onReset={() => resetPanelSize('sidebarWidth')}
+            onCollapse={() => setSidebarOpen(false)}
           />
           </>
         )}
@@ -3463,6 +3464,7 @@ export function App() {
             defaultValue={PANEL_SIZE_BOUNDS.inspectorWidth.default}
             onChange={(next) => updatePanelSize('inspectorWidth', next)}
             onReset={() => resetPanelSize('inspectorWidth')}
+            onCollapse={() => setInspectorHidden(true)}
           />
           <NodeInspector
             details={nodeDetails}

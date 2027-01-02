@@ -142,5 +142,21 @@ describe('ResizeHandle', () => {
     expect(
       shouldCollapseOnPointerDrag(startSize, startY, startY + 200, min, COLLAPSE_DRAG_THRESHOLD, true),
     ).toBe(true);
+
+    // Left sidebar (invertDelta=false): dragging left decreases clientX.
+    expect(shouldCollapseOnPointerDrag(268, 268, 160, 200, COLLAPSE_DRAG_THRESHOLD, false)).toBe(
+      true,
+    );
+    expect(shouldCollapseOnPointerDrag(268, 268, 161, 200, COLLAPSE_DRAG_THRESHOLD, false)).toBe(
+      false,
+    );
+
+    // Right inspector (invertDelta=true): dragging right increases clientX.
+    expect(shouldCollapseOnPointerDrag(340, 1100, 1220, 260, COLLAPSE_DRAG_THRESHOLD, true)).toBe(
+      true,
+    );
+    expect(shouldCollapseOnPointerDrag(340, 1100, 1219, 260, COLLAPSE_DRAG_THRESHOLD, true)).toBe(
+      false,
+    );
   });
 });
