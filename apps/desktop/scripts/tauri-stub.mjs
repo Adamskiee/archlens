@@ -1,0 +1,420 @@
+/**
+ * Shared browser init script that stubs Tauri v2 IPC (`window.__TAURI_INTERNALS__`)
+ * using mock sample project data. Used by both `screenshot-web.mjs` and Playwright E2E tests.
+ */
+export function buildTauriStubScript({ state, sampleData }) {
+  const callbacks = new Map();
+  const listeners = new Map();
+  let nextCallbackId = 1;
+  let nextEventId = 1;
+
+  const isSample = state !== 'empty' && Boolean(sampleData);
+
+  const transformCallback = (callback, once = false) => {
+    const id = nextCallbackId++;
+    callbacks.set(id, (data) => {
+      if (once) {
+        callbacks.delete(id);
+      }
+      if (typeof callback === 'function') {
+        callback(data);
+      }
+    });
+    return id;
+  };
+
+  const unregisterCallback = (id) => {
+    callbacks.delete(id);
+  };
+
+  const unregisterListener = (event, id) => {
+    const eventListeners = listeners.get(event);
+    if (eventListeners) {
+      eventListeners.delete(id);
+      if (eventListeners.size === 0) {
+        listeners.delete(event);
+      }
+    }
+  };
+
+  const emitEvent = (eventName, payload) => {
+    const eventListeners = listeners.get(eventName);
+    if (!eventListeners) {
+      return 0;
+    }
+    let delivered = 0;
+    for (const [id, handlerId] of eventListeners.entries()) {
+      const cb = callbacks.get(handlerId);
+      if (typeof cb === 'function') {
+        cb({ event: eventName, id, payload });
+        delivered += 1;
+      }
+    }
+    return delivered;
+  };
+
+  const buildClusteredGraph = (expandedList = [], domainFilter = null) => {
+    if (!isSample) {
+      return {
+        clusters: [],
+        nodes: [],
+        edges: [],
+        total_node_count: 0,
+        total_edge_count: 0,
+      };
+    }
+
+    const expandedSet = new Set(Array.isArray(expandedList) ? expandedList : []);
+    if (!domainFilter && expandedSet.size === 0 && sampleData.collapsedView) {
+      return sampleData.collapsedView;
+    }
+    const allClusters = sampleData.clusters;
+    const allNodes = sampleData.nodes;
+    const allEdges = sampleData.edges;
+    const nodeById = new Map(allNodes.map((n) => [n.id, n]));
+
+    let activeClusterIds = new Set(allClusters.map((c) => c.id));
+    if (domainFilter) {
+      const target = allClusters.find(
+        (c) => c.label.toLowerCase() === String(domainFilter).toLowerCase(),
+      );
+      if (target) {
+        const connected = new Set([target.id]);
+        for (const edge of allEdges) {
+          const fromNode = nodeById.get(edge.from);
+          const toNode = nodeById.get(edge.to);
+          if (!fromNode || !toNode) {
+            continue;
+          }
+          if (fromNode.parent_cluster_id === target.id) {
+            connected.add(toNode.parent_cluster_id);
+          } else if (toNode.parent_cluster_id === target.id) {
+            connected.add(fromNode.parent_cluster_id);
+          }
+        }
+        activeClusterIds = connected;
+      }
+    }
+
+    const clusters = allClusters
+      .filter((c) => activeClusterIds.has(c.id))
+      .map((c) => ({ ...c, expanded: expandedSet.has(c.id) }));
+
+    const nodes = allNodes.filter(
+      (n) => activeClusterIds.has(n.parent_cluster_id) && expandedSet.has(n.parent_cluster_id),
+    );
+
+    const edgeMap = new Map();
+    for (const edge of allEdges) {
+      const fromNode = nodeById.get(edge.from);
+      const toNode = nodeById.get(edge.to);
+      if (!fromNode || !toNode) {
+        continue;
+      }
+      if (
+        !activeClusterIds.has(fromNode.parent_cluster_id) ||
+        !activeClusterIds.has(toNode.parent_cluster_id)
+      ) {
+        continue;
+      }
+      const fromKey = expandedSet.has(fromNode.parent_cluster_id)
+        ? fromNode.id
+        : fromNode.parent_cluster_id;
+      const toKey = expandedSet.has(toNode.parent_cluster_id)
+        ? toNode.id
+        : toNode.parent_cluster_id;
+      if (fromKey === toKey) {
+        continue;
+      }
+      const aggId = `${fromKey}->${toKey}`;
+      let agg = edgeMap.get(aggId);
+      if (!agg) {
+        agg = {
+          id: aggId,
+          from: fromKey,
+          to: toKey,
+          weight: 0,
+          kinds: [],
+          confidence: 'detected',
+          from_methods: [],
+        };
+        edgeMap.set(aggId, agg);
+      }
+      agg.weight += 1;
+      if (!agg.kinds.includes(edge.kind)) {
+        agg.kinds.push(edge.kind);
+      }
+      if (edge.confidence === 'inferred') {
+        agg.confidence = 'inferred';
+      }
+      if (edge.from_method && !agg.from_methods.includes(edge.from_method)) {
+        agg.from_methods.push(edge.from_method);
+      }
+    }
+
+    return {
+      clusters,
+      nodes,
+      edges: Array.from(edgeMap.values()),
+      total_node_count: allNodes.length,
+      total_edge_count: allEdges.length,
+    };
+  };
+
+  const buildNodeDetails = (nodeId) => {
+    if (!isSample) {
+      return null;
+    }
+    if (sampleData.nodeDetails && Object.prototype.hasOwnProperty.call(sampleData.nodeDetails, nodeId)) {
+      return sampleData.nodeDetails[nodeId];
+    }
+    const node = sampleData.nodes.find((n) => n.id === nodeId);
+    if (!node) {
+      return null;
+    }
+    const nodeById = new Map(sampleData.nodes.map((n) => [n.id, n]));
+    const incoming = [];
+    const outgoing = [];
+    for (const edge of sampleData.edges) {
+      if (edge.to === nodeId) {
+        const other = nodeById.get(edge.from);
+        if (other) {
+          incoming.push({
+            from: edge.from,
+            to: edge.to,
+            other_id: other.id,
+            other_label: other.label,
+            other_layer: other.layer,
+            other_cluster_id: other.parent_cluster_id,
+            kind: edge.kind,
+            confidence: edge.confidence,
+            label: edge.label,
+            from_method: edge.from_method,
+            file: edge.file,
+            line: edge.line,
+          });
+        }
+      }
+      if (edge.from === nodeId) {
+        const other = nodeById.get(edge.to);
+        if (other) {
+          outgoing.push({
+            from: edge.from,
+            to: edge.to,
+            other_id: other.id,
+            other_label: other.label,
+            other_layer: other.layer,
+            other_cluster_id: other.parent_cluster_id,
+            kind: edge.kind,
+            confidence: edge.confidence,
+            label: edge.label,
+            from_method: edge.from_method,
+            file: edge.file,
+            line: edge.line,
+          });
+        }
+      }
+    }
+    return {
+      node: {
+        id: node.id,
+        label: node.label,
+        layer: node.layer,
+        domain: node.domain,
+        file: node.file,
+        line: node.line,
+        signals: node.signals,
+        symbols: node.symbols,
+      },
+      parent_cluster_id: node.parent_cluster_id,
+      abs_file: node.file ? `${sampleData.projectSummary.project_root}/${node.file}` : null,
+      incoming,
+      outgoing,
+    };
+  };
+
+  const invoke = async (cmd, args = {}) => {
+    switch (cmd) {
+      case 'plugin:event|listen': {
+        const eventId = nextEventId++;
+        const eventName = args?.event ?? '';
+        const handlerId = args?.handler;
+        if (!listeners.has(eventName)) {
+          listeners.set(eventName, new Map());
+        }
+        listeners.get(eventName).set(eventId, handlerId);
+        return eventId;
+      }
+      case 'plugin:event|unlisten': {
+        unregisterListener(args?.event ?? '', args?.eventId);
+        return null;
+      }
+      case 'plugin:event|emit':
+      case 'plugin:event|emit_to':
+        return null;
+      case 'plugin:window|set_title':
+      case 'set_recent_projects':
+      case 'plugin:clipboard-manager|write_text':
+      case 'open_in_ide':
+      case 'pick_project_directory':
+        return null;
+      case 'plugin:clipboard-manager|read_text':
+        return '';
+      case 'start_watch':
+      case 'stop_watch':
+        return false;
+      case 'open_project':
+      case 'switch_worktree':
+        return isSample ? sampleData.projectSummary : null;
+      case 'get_diagnostics':
+        return isSample ? sampleData.diagnostics : [];
+      case 'list_worktrees':
+        return isSample ? sampleData.worktrees : [];
+      case 'search_nodes': {
+        if (!isSample) {
+          return [];
+        }
+        const query = String(args?.query ?? '').trim().toLowerCase();
+        const limit = Number.isFinite(args?.limit) ? args.limit : 50;
+        return sampleData.nodes
+          .filter(
+            (n) =>
+              !query ||
+              n.label.toLowerCase().includes(query) ||
+              n.layer.toLowerCase().includes(query) ||
+              String(n.domain ?? '').toLowerCase().includes(query) ||
+              String(n.file ?? '').toLowerCase().includes(query),
+          )
+          .slice(0, limit)
+          .map((n) => ({
+            id: n.id,
+            label: n.label,
+            layer: n.layer,
+            parent_cluster_id: n.parent_cluster_id,
+            file: n.file,
+            line: n.line,
+          }));
+      }
+      case 'get_clustered_graph':
+        return buildClusteredGraph(args?.expandedClusters ?? []);
+      case 'get_feature_subgraph':
+        return buildClusteredGraph(args?.expandedClusters ?? [], args?.name ?? null);
+      case 'get_node_details':
+        return buildNodeDetails(args?.nodeId);
+      case 'get_source_snippet': {
+        if (!isSample) {
+          return null;
+        }
+        const relPath = String(args?.relPath ?? '');
+        const lines = sampleData.sourceSnippets[relPath] ?? ['// Sample source preview unavailable.'];
+        return {
+          rel_path: relPath,
+          start_line: 1,
+          end_line: lines.length,
+          total_lines: lines.length,
+          focus_line: args?.line ?? null,
+          truncated: false,
+          lines: lines.map((content, index) => ({ line_number: index + 1, content })),
+        };
+      }
+      case 'get_git_diff_overlay':
+        return isSample ? sampleData.gitDiffOverlay : null;
+      case 'get_structural_diff':
+        return isSample ? sampleData.structuralDiff : null;
+      case 'get_git_diff_hunk': {
+        if (!isSample) {
+          return null;
+        }
+        const relPath = String(args?.relPath ?? '');
+        const diff = sampleData.gitDiffHunks[relPath] ?? '';
+        return {
+          rel_path: relPath,
+          base_ref: args?.baseRef ?? 'main',
+          diff,
+          line_count: diff ? diff.split('\n').length : 0,
+          truncated: false,
+        };
+      }
+      case 'get_impact':
+        return { depths: {} };
+      case 'trace_downstream_flow':
+        return {
+          start_id: String(args?.startId ?? ''),
+          max_depth: args?.maxDepth ?? 3,
+          max_nodes: args?.maxNodes ?? 50,
+          truncated: false,
+          node_ids: [],
+          edges: [],
+          levels: {},
+          cluster_ids: [],
+        };
+      case 'find_paths':
+        return {
+          from_id: String(args?.fromId ?? ''),
+          to_id: String(args?.toId ?? ''),
+          max_depth: args?.maxDepth ?? 6,
+          max_paths: args?.maxPaths ?? 5,
+          truncated: false,
+          shortest_path: null,
+          paths: [],
+          node_ids: [],
+          cluster_ids: [],
+        };
+      case 'get_context_markdown':
+        return isSample
+          ? '# ArchSeam Sample Context\n\nSample workspace: acme-commerce\n'
+          : '';
+      default:
+        return null;
+    }
+  };
+
+  window.__TAURI_INTERNALS__ = {
+    invoke,
+    transformCallback,
+    unregisterCallback,
+    convertFileSrc: (filePath, protocol = 'asset') =>
+      `${protocol}://localhost/${encodeURIComponent(String(filePath ?? ''))}`,
+    metadata: {
+      currentWindow: { label: 'main' },
+      currentWebview: { label: 'main', windowLabel: 'main' },
+    },
+    plugins: {
+      path: {
+        sep: '/',
+        delimiter: ':',
+      },
+    },
+  };
+
+  window.__TAURI_EVENT_PLUGIN_INTERNALS__ = {
+    unregisterListener,
+  };
+
+  window.__ARCHSEAM_MOCK_EMIT__ = emitEvent;
+  window.__ARCHSEAM_MOCK_HAS_LISTENER__ = (eventName) => {
+    const eventListeners = listeners.get(eventName);
+    return Boolean(eventListeners && eventListeners.size > 0);
+  };
+
+  if (isSample) {
+    try {
+      window.localStorage.setItem(
+        'archseam.recentProjects',
+        JSON.stringify([sampleData.projectSummary.project_root]),
+      );
+    } catch {
+      // Ignore storage errors in restricted contexts.
+    }
+  }
+
+  if (!window.navigator.clipboard) {
+    Object.defineProperty(window.navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async () => undefined,
+        readText: async () => '',
+      },
+    });
+  }
+}

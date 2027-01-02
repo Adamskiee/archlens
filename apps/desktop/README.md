@@ -54,6 +54,30 @@ Run the frontend test suite with Vitest:
 npm run test
 ```
 
+Install the Playwright Chromium and WebKit browsers before running end-to-end tests:
+
+```bash
+npx playwright install chromium webkit
+```
+
+On Linux, install the required browser system libraries once if they are missing:
+
+```bash
+npx playwright install-deps chromium webkit
+```
+
+Run the Playwright end-to-end test suite against both Chromium and WebKit using mocked desktop bridge responses:
+
+```bash
+npm run test:e2e
+```
+
+To run only one browser engine locally, pass the project flag on macOS, Linux, or Windows:
+
+```bash
+npx playwright test --project=chromium
+```
+
 Check the standalone Rust backend crate from `apps/desktop/src-tauri`:
 
 ```bash

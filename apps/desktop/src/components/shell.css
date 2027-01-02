@@ -476,7 +476,7 @@
   flex: 0 0 auto;
   background: transparent;
   transition: background-color 120ms ease;
-  z-index: 10;
+  z-index: 25;
   touch-action: none;
 }
 
