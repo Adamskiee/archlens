@@ -41,11 +41,15 @@ test.describe('Per-symbol edge handles', () => {
     await mountSampleProject(page, sampleData);
     await expandCluster(page, 'Orders');
 
-    const serviceNode = page.locator('.react-flow__node[data-id="node:orders:service"]');
+    const serviceNodeId = 'class:App\\Domains\\Orders\\OrderCheckoutService';
+    const serviceNode = page.locator(`.react-flow__node[data-id="${serviceNodeId.replace(/\\/g, '\\\\')}"]`);
     await expect(serviceNode).toBeVisible();
 
-    const outgoingEdgeId = 'node:orders:service->node:orders:model';
-    await expect(page.locator(`.react-flow__edge[data-id="${outgoingEdgeId}"]`)).toBeVisible();
+    const outgoingEdgeId =
+      'class:App\\Domains\\Orders\\OrderCheckoutService->class:App\\Jobs\\DispatchOrderFulfillmentJob';
+    await expect(
+      page.locator(`.react-flow__edge[data-id="${outgoingEdgeId.replace(/\\/g, '\\\\')}"]`),
+    ).toBeVisible();
 
     // Collapsed state has no per-symbol handles.
     await expect(serviceNode.locator('.arch-handle--symbol')).toHaveCount(0);

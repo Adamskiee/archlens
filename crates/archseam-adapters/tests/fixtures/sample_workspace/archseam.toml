@@ -1,0 +1,65 @@
+[[domains]]
+prefix = "app/Domains/Orders"
+name = "Orders"
+
+[[domains]]
+prefix = "app/Http/Controllers/OrderController.php"
+name = "Orders"
+
+[[domains]]
+prefix = "app/Models/Order.php"
+name = "Orders"
+
+[[domains]]
+prefix = "app/Jobs/DispatchOrderFulfillmentJob.php"
+name = "Orders"
+
+[[domains]]
+prefix = "app/Events/OrderPlaced.php"
+name = "Orders"
+
+[[domains]]
+prefix = "app/Domains/Billing"
+name = "Billing"
+
+[[domains]]
+prefix = "app/Models/Payment.php"
+name = "Billing"
+
+[[domains]]
+prefix = "app/Domains/Inventory"
+name = "Inventory"
+
+[[domains]]
+prefix = "app/Models/StockItem.php"
+name = "Inventory"
+
+[[domains]]
+prefix = "app/Events/StockReserved.php"
+name = "Inventory"
+
+[[domains]]
+prefix = "app/Listeners/OrderConfirmationListener.php"
+name = "Notifications"
+
+[[domains]]
+prefix = "app/Jobs/SendReceiptEmailJob.php"
+name = "Notifications"
+
+[[domains]]
+prefix = "app/Http/Middleware/VerifySessionMiddleware.php"
+name = "Auth"
+
+[[domains]]
+prefix = "app/Domains/Auth"
+name = "Auth"
+
+[[boundaries]]
+name = "orders-no-direct-billing-call"
+from = "domain:Orders"
+to = "domain:Billing"
+
+[[boundaries]]
+name = "controllers-no-direct-model-write"
+from = "layer:controller"
+to = "layer:model"
