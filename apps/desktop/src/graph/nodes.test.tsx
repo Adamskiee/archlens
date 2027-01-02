@@ -3,7 +3,7 @@ import { ReactFlowProvider } from '@xyflow/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { ClusterNodeData, EntityNodeData } from './layout';
 import { ClusterNode } from './ClusterNode';
-import { EntityNode } from './EntityNode';
+import { EntityNode, clampHandleTop } from './EntityNode';
 import { NeighborPicker } from './NeighborPicker';
 
 function makeNodeProps<TType extends string, TData extends Record<string, unknown>>(
@@ -762,5 +762,16 @@ describe('ClusterNode and EntityNode rendering', () => {
     expect(expandedHtml).toContain('data-handleid="sym-src:sym0"');
     expect(expandedHtml).toContain('data-handleid="sym-src:sym7"');
     expect(expandedHtml).not.toContain('data-handleid="sym-src:sym8"');
+    // Handles must render outside the scrollable symbol list so scrollbar width/clipping cannot misalign edges.
+    expect(expandedHtml.indexOf('data-handleid="sym-src:sym0"')).toBeGreaterThan(
+      expandedHtml.indexOf('arch-entity-symbol-overflow'),
+    );
+  });
+
+  it('clamps scrolled symbol handle positions within the visible symbol list bounds', () => {
+    expect(clampHandleTop(120, 80, 260)).toBe(120);
+    expect(clampHandleTop(40, 80, 260)).toBe(80);
+    expect(clampHandleTop(320, 80, 260)).toBe(260);
+    expect(clampHandleTop(120, 200, 100)).toBe(120);
   });
 });

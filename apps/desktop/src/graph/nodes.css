@@ -81,9 +81,10 @@
 }
 
 .arch-handle--symbol {
-  top: 50%;
-  right: -13px;
-  transform: translateY(-50%);
+  position: absolute;
+  right: 0;
+  transform: translate(50%, -50%);
+  pointer-events: none;
 }
 
 .arch-entity-symbol-btn--changed {

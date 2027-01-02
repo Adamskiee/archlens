@@ -1,5 +1,5 @@
-import { memo, useContext, useEffect, useRef, useState } from 'react';
-import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Handle, Position, useUpdateNodeInternals, type Node, type NodeProps } from '@xyflow/react';
 import type { RuntimeSignals } from '../api/tauri';
 import type { EntityNodeData } from './layout';
 import {
@@ -9,11 +9,32 @@ import {
 } from './NeighborPicker';
 import {
   getExpandableSymbols,
+  INLINE_SYMBOL_HEADER_PADDING,
+  INLINE_SYMBOL_ROW_HEIGHT,
   MAX_INLINE_SYMBOLS,
   symbolSourceHandleId,
   visibilityMarker,
 } from './symbols';
+import { ENTITY_NODE_HEIGHT } from './layout';
 import './nodes.css';
+
+/** Clamps a symbol handle's vertical offset so scrolled-out rows anchor cleanly to the list edge. */
+export function clampHandleTop(rowCenterY: number, listTop: number, listBottom: number): number {
+  if (listBottom < listTop) {
+    return rowCenterY;
+  }
+  return Math.max(listTop, Math.min(listBottom, rowCenterY));
+}
+
+/** Provides an initial vertical offset for a per-symbol handle before DOM measurement runs. */
+export function estimateSymbolHandleTop(rowIndex: number): number {
+  return (
+    ENTITY_NODE_HEIGHT +
+    INLINE_SYMBOL_HEADER_PADDING * 0.25 +
+    rowIndex * INLINE_SYMBOL_ROW_HEIGHT +
+    INLINE_SYMBOL_ROW_HEIGHT / 2
+  );
+}
 
 export type EntityFlowNode = Node<EntityNodeData, 'entity'>;
 
@@ -84,8 +105,13 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
     onSelectMethod,
   } = data;
   const expandNeighbors = useContext(NeighborExpandContext);
+  const updateNodeInternals = useUpdateNodeInternals();
   const [openPicker, setOpenPicker] = useState<NeighborPickerDirection | null>(null);
+  const [handleTops, setHandleTops] = useState<Record<string, number>>({});
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const symbolListRef = useRef<HTMLDivElement | null>(null);
+  const rowRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const syncRafRef = useRef<number | null>(null);
   const incomingBadgeRef = useRef<HTMLButtonElement | null>(null);
   const outgoingBadgeRef = useRef<HTMLButtonElement | null>(null);
 
@@ -144,6 +170,82 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
   const allExpandableSymbols = getExpandableSymbols(node.symbols);
   const symbolCount = allExpandableSymbols.length;
   const expandableSymbols = symbolsExpanded ? allExpandableSymbols : [];
+  const handleSymbols = expandableSymbols.slice(0, MAX_INLINE_SYMBOLS);
+
+  const measureHandlePositions = useCallback(() => {
+    const root = rootRef.current;
+    const list = symbolListRef.current;
+    if (!root || !list || !symbolsExpanded || handleSymbols.length === 0) {
+      return;
+    }
+    const rootRect = root.getBoundingClientRect();
+    const listRect = list.getBoundingClientRect();
+    const scaleY = root.offsetHeight > 0 && rootRect.height > 0 ? rootRect.height / root.offsetHeight : 1;
+    const listTop = (listRect.top - rootRect.top) / scaleY;
+    const listBottom = (listRect.bottom - rootRect.top) / scaleY;
+
+    const nextTops: Record<string, number> = {};
+    let changed = false;
+    for (const sym of handleSymbols) {
+      const handleId = symbolSourceHandleId(sym.name);
+      const row = rowRefs.current.get(handleId);
+      if (!row) {
+        continue;
+      }
+      const rowRect = row.getBoundingClientRect();
+      const rowCenterY = (rowRect.top + rowRect.height / 2 - rootRect.top) / scaleY;
+      nextTops[handleId] = Math.round(clampHandleTop(rowCenterY, listTop, listBottom) * 10) / 10;
+    }
+
+    setHandleTops((prev) => {
+      const prevKeys = Object.keys(prev);
+      const nextKeys = Object.keys(nextTops);
+      if (prevKeys.length !== nextKeys.length) {
+        changed = true;
+      } else {
+        for (const key of nextKeys) {
+          if (prev[key] !== nextTops[key]) {
+            changed = true;
+            break;
+          }
+        }
+      }
+      return changed ? nextTops : prev;
+    });
+    if (changed) {
+      updateNodeInternals(node.id);
+    }
+  }, [handleSymbols, node.id, symbolsExpanded, updateNodeInternals]);
+
+  const scheduleHandleSync = useCallback(() => {
+    if (typeof requestAnimationFrame === 'undefined') {
+      measureHandlePositions();
+      return;
+    }
+    if (syncRafRef.current !== null) {
+      return;
+    }
+    syncRafRef.current = requestAnimationFrame(() => {
+      syncRafRef.current = null;
+      measureHandlePositions();
+    });
+  }, [measureHandlePositions]);
+
+  useLayoutEffect(() => {
+    if (!symbolsExpanded || handleSymbols.length === 0) {
+      setHandleTops({});
+      return;
+    }
+    measureHandlePositions();
+  }, [handleSymbols.length, measureHandlePositions, node.id, symbolsExpanded]);
+
+  useEffect(() => {
+    return () => {
+      if (syncRafRef.current !== null && typeof cancelAnimationFrame !== 'undefined') {
+        cancelAnimationFrame(syncRafRef.current);
+      }
+    };
+  }, []);
   const changedMethodSet = new Set(diffSpans?.changed_methods ?? []);
   const changedMethodCount = changedMethodSet.size;
   const hasOutsideChanges = Boolean(diffSpans?.has_outside_method_changes);
@@ -352,15 +454,32 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
       )}
 
       {symbolsExpanded && (expandableSymbols.length > 0 || hasOutsideChanges) && (
-        <div className="arch-entity-symbol-list nodrag" role="group" aria-label={`${node.label} symbols`}>
+        <div
+          ref={symbolListRef}
+          className="arch-entity-symbol-list nodrag"
+          role="group"
+          aria-label={`${node.label} symbols`}
+          onScroll={scheduleHandleSync}
+        >
           {expandableSymbols.map((sym, index) => {
             const marker = visibilityMarker(sym.visibility);
             const isActive = activeMethodName === sym.name;
             const isChanged = changedMethodSet.has(sym.name);
             const symbolTitle = sym.signature ?? `${marker.label} ${sym.kind} ${sym.name} (line ${sym.line})`;
+            const handleId = index < MAX_INLINE_SYMBOLS ? symbolSourceHandleId(sym.name) : null;
             return (
               <button
                 key={`${sym.kind}-${sym.name}-${sym.line}-${index}`}
+                ref={(el) => {
+                  if (!handleId) {
+                    return;
+                  }
+                  if (el) {
+                    rowRefs.current.set(handleId, el);
+                  } else {
+                    rowRefs.current.delete(handleId);
+                  }
+                }}
                 type="button"
                 className={[
                   'arch-entity-symbol-btn',
@@ -390,15 +509,6 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
                     <span className="sr-only"> changed</span>
                   </>
                 )}
-                {index < MAX_INLINE_SYMBOLS && (
-                  <Handle
-                    type="source"
-                    position={Position.Right}
-                    id={symbolSourceHandleId(sym.name)}
-                    isConnectable={false}
-                    className="arch-handle arch-handle--symbol"
-                  />
-                )}
               </button>
             );
           })}
@@ -419,6 +529,23 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
           )}
         </div>
       )}
+
+      {symbolsExpanded &&
+        handleSymbols.map((sym, index) => {
+          const handleId = symbolSourceHandleId(sym.name);
+          const top = handleTops[handleId] ?? estimateSymbolHandleTop(index);
+          return (
+            <Handle
+              key={handleId}
+              type="source"
+              position={Position.Right}
+              id={handleId}
+              isConnectable={false}
+              className="arch-handle arch-handle--symbol"
+              style={{ top: `${top}px` }}
+            />
+          );
+        })}
 
       <Handle type="source" position={Position.Right} isConnectable={false} className="arch-handle" />
       {hiddenOutgoing.length > 0 && (
