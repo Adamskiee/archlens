@@ -470,3 +470,48 @@
   color: var(--text-muted);
   font-size: 12px;
 }
+
+.arch-resize-handle {
+  position: relative;
+  flex: 0 0 auto;
+  background: transparent;
+  transition: background-color 120ms ease;
+  z-index: 10;
+  touch-action: none;
+}
+
+.arch-resize-handle--vertical {
+  width: 5px;
+  cursor: col-resize;
+  margin: 0 -2px;
+}
+
+.arch-resize-handle--horizontal {
+  height: 5px;
+  cursor: row-resize;
+  margin: -2px 0;
+}
+
+.arch-resize-handle:hover,
+.arch-resize-handle:active {
+  background: var(--accent-primary);
+}
+
+.arch-resize-handle:focus-visible {
+  background: var(--accent-primary);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -1px;
+}
+
+body.arch-resizing {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+body.arch-resizing--col {
+  cursor: col-resize;
+}
+
+body.arch-resizing--row {
+  cursor: row-resize;
+}

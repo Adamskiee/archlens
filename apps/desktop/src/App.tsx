@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
@@ -65,6 +65,7 @@ import { LargeGraphPrompt } from './components/LargeGraphPrompt';
 import { NavigationBar } from './components/NavigationBar';
 import { PrReviewPanel } from './components/PrReviewPanel';
 import { RemovedFilesBar } from './components/RemovedFilesBar';
+import { ResizeHandle } from './components/ResizeHandle';
 import { SearchModal } from './components/SearchModal';
 import { SettingsModal } from './components/SettingsModal';
 import { StructuralDiffAlerts } from './components/StructuralDiffAlerts';
@@ -148,16 +149,21 @@ import {
   type SavedView,
 } from './utils/savedViews';
 import {
+  PANEL_SIZE_BOUNDS,
+  clampPanelSize,
   loadColorScheme,
   loadEditorCommand,
+  loadPanelSizes,
   loadRecentProjects,
   loadThemePalette,
   removeRecentProject,
   saveColorScheme,
   saveEditorCommand,
+  savePanelSizes,
   saveRecentProject,
   saveThemePalette,
   type ColorScheme,
+  type PanelSizes,
   type ThemePalette,
 } from './utils/preferences';
 import {
@@ -328,6 +334,16 @@ export function App() {
   const [activeSidebarView, setActiveSidebarView] = useState<SidebarView>('explorer');
   const [panelOpen, setPanelOpen] = useState(false);
   const [activePanelTab, setActivePanelTab] = useState<BottomPanelTab>('diagnostics');
+  const [panelSizes, setPanelSizes] = useState<PanelSizes>(() => loadPanelSizes());
+  const [maxBottomHeight, setMaxBottomHeight] = useState<number>(() => {
+    if (typeof window === 'undefined') {
+      return PANEL_SIZE_BOUNDS.bottomPanelHeight.max;
+    }
+    return Math.max(
+      PANEL_SIZE_BOUNDS.bottomPanelHeight.min,
+      Math.min(PANEL_SIZE_BOUNDS.bottomPanelHeight.max, Math.floor(window.innerHeight * 0.45)),
+    );
+  });
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
   const [diagnostics, setDiagnostics] = useState<ScanDiagnostic[]>([]);
   const [diagnosticsLoading, setDiagnosticsLoading] = useState(false);
@@ -606,6 +622,52 @@ export function App() {
     mediaQuery.addEventListener('change', handleChange);
     return () => mediaQuery.removeEventListener('change', handleChange);
   }, [colorScheme]);
+
+  useEffect(() => {
+    const handleResize = () => {
+      setMaxBottomHeight(
+        Math.max(
+          PANEL_SIZE_BOUNDS.bottomPanelHeight.min,
+          Math.min(PANEL_SIZE_BOUNDS.bottomPanelHeight.max, Math.floor(window.innerHeight * 0.45)),
+        ),
+      );
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  const effectiveBottomPanelHeight = useMemo(
+    () =>
+      clampPanelSize(panelSizes.bottomPanelHeight, {
+        ...PANEL_SIZE_BOUNDS.bottomPanelHeight,
+        max: maxBottomHeight,
+      }),
+    [maxBottomHeight, panelSizes.bottomPanelHeight],
+  );
+
+  const updatePanelSize = useCallback(
+    (key: keyof PanelSizes, nextSize: number) => {
+      setPanelSizes((prev) => {
+        const bounds =
+          key === 'bottomPanelHeight'
+            ? { ...PANEL_SIZE_BOUNDS.bottomPanelHeight, max: maxBottomHeight }
+            : PANEL_SIZE_BOUNDS[key];
+        const clamped = clampPanelSize(nextSize, bounds);
+        if (prev[key] === clamped) {
+          return prev;
+        }
+        return savePanelSizes({ ...prev, [key]: clamped });
+      });
+    },
+    [maxBottomHeight],
+  );
+
+  const resetPanelSize = useCallback(
+    (key: keyof PanelSizes) => {
+      updatePanelSize(key, PANEL_SIZE_BOUNDS[key].default);
+    },
+    [updatePanelSize],
+  );
 
   useEffect(() => {
     diagnosticsOpenRef.current = diagnosticsOpen;
@@ -2780,7 +2842,12 @@ export function App() {
         />
 
         {sidebarOpen && (
-          <aside className="arch-sidebar" aria-label="Sidebar">
+          <>
+          <aside
+            className="arch-sidebar"
+            aria-label="Sidebar"
+            style={{ width: panelSizes.sidebarWidth, flexBasis: panelSizes.sidebarWidth }}
+          >
             <div className="arch-sidebar-header">
               <span>
                 {activeSidebarView === 'explorer'
@@ -3053,6 +3120,17 @@ export function App() {
               )}
             </div>
           </aside>
+          <ResizeHandle
+            orientation="vertical"
+            label="Resize sidebar"
+            value={panelSizes.sidebarWidth}
+            min={PANEL_SIZE_BOUNDS.sidebarWidth.min}
+            max={PANEL_SIZE_BOUNDS.sidebarWidth.max}
+            defaultValue={PANEL_SIZE_BOUNDS.sidebarWidth.default}
+            onChange={(next) => updatePanelSize('sidebarWidth', next)}
+            onReset={() => resetPanelSize('sidebarWidth')}
+          />
+          </>
         )}
 
         <div className="arch-main-column">
@@ -3288,7 +3366,10 @@ export function App() {
         />
       )}
 
-      <main className="arch-main">
+      <main
+        className="arch-main"
+        style={{ '--arch-inspector-width': `${panelSizes.inspectorWidth}px` } as CSSProperties}
+      >
         {loading && (
           <div className="arch-loading-pill" role="status" aria-live="polite">
             Scanning architecture graph…
@@ -3371,6 +3452,18 @@ export function App() {
         )}
 
         {selectedNodeId && !inspectorHidden && (
+          <>
+          <ResizeHandle
+            orientation="vertical"
+            invertDelta
+            label="Resize inspector"
+            value={panelSizes.inspectorWidth}
+            min={PANEL_SIZE_BOUNDS.inspectorWidth.min}
+            max={PANEL_SIZE_BOUNDS.inspectorWidth.max}
+            defaultValue={PANEL_SIZE_BOUNDS.inspectorWidth.default}
+            onChange={(next) => updatePanelSize('inspectorWidth', next)}
+            onReset={() => resetPanelSize('inspectorWidth')}
+          />
           <NodeInspector
             details={nodeDetails}
             loading={detailsLoading}
@@ -3398,11 +3491,31 @@ export function App() {
             onSelectNeighbor={handleSelectNeighbor}
             onCopyContext={handleCopyContext}
           />
+          </>
         )}
       </main>
 
           {panelOpen && (
-            <section className="arch-bottom-panel" aria-label="Bottom panel">
+            <>
+            <ResizeHandle
+              orientation="horizontal"
+              invertDelta
+              label="Resize bottom panel"
+              value={effectiveBottomPanelHeight}
+              min={PANEL_SIZE_BOUNDS.bottomPanelHeight.min}
+              max={maxBottomHeight}
+              defaultValue={PANEL_SIZE_BOUNDS.bottomPanelHeight.default}
+              onChange={(next) => updatePanelSize('bottomPanelHeight', next)}
+              onReset={() => resetPanelSize('bottomPanelHeight')}
+            />
+            <section
+              className="arch-bottom-panel"
+              aria-label="Bottom panel"
+              style={{
+                height: effectiveBottomPanelHeight,
+                flexBasis: effectiveBottomPanelHeight,
+              }}
+            >
               <div className="arch-bottom-panel-header">
                 <div className="arch-bottom-panel-tabs" role="tablist" aria-label="Panel tabs">
                   <button
@@ -3505,6 +3618,7 @@ export function App() {
                 )}
               </div>
             </section>
+            </>
           )}
         </div>
       </div>
