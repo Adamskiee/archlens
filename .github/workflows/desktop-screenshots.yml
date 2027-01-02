@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   smoke-screenshots:
-    name: Playwright Smoke Screenshots
+    name: Playwright E2E & Screenshots
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -33,18 +33,26 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ hashFiles('apps/desktop/package-lock.json') }}
-      - name: Install Playwright Chromium and OS dependencies
+      - name: Install Playwright browsers and OS dependencies
         if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: npx playwright-core install --with-deps chromium
-      - name: Install Playwright Chromium OS dependencies
+        run: npx playwright install --with-deps chromium webkit
+      - name: Install Playwright OS dependencies
         if: steps.playwright-cache.outputs.cache-hit == 'true'
-        run: npx playwright-core install-deps chromium
-      - name: Capture smoke screenshots
-        run: |
-          npm run screenshot:web -- --state sample --out /tmp/archseam-screenshots/sample.png
-          npm run screenshot:web -- --state expanded --out /tmp/archseam-screenshots/expanded.png
-          npm run screenshot:web -- --state inspector --out /tmp/archseam-screenshots/inspector.png
-          npm run screenshot:web -- --state diff --out /tmp/archseam-screenshots/diff.png
+        run: npx playwright install-deps chromium webkit
+      - name: Run Playwright E2E suite and capture screenshots
+        env:
+          E2E_SCREENSHOTS_DIR: /tmp/archseam-screenshots
+        run: npm run test:e2e
+      - name: Upload Playwright report and traces on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-and-traces
+          path: |
+            apps/desktop/playwright-report/
+            apps/desktop/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Upload smoke screenshots
         uses: actions/upload-artifact@v4
         with:
@@ -75,7 +83,7 @@ jobs:
             git checkout --orphan pr-screenshots
           fi
           mkdir -p "pr-${PR_NUMBER}"
-          cp /tmp/archseam-screenshots/sample.png /tmp/archseam-screenshots/expanded.png /tmp/archseam-screenshots/inspector.png /tmp/archseam-screenshots/diff.png "pr-${PR_NUMBER}/"
+          cp /tmp/archseam-screenshots/sample.png /tmp/archseam-screenshots/expanded.png /tmp/archseam-screenshots/inspector.png /tmp/archseam-screenshots/diff.png /tmp/archseam-screenshots/resized-panels.png /tmp/archseam-screenshots/symbol-handles.png "pr-${PR_NUMBER}/"
           git add "pr-${PR_NUMBER}"/*.png
           if ! git diff --cached --quiet; then
             git commit -m "chore(screenshots): update PR #${PR_NUMBER} screenshots (${HEAD_SHA:0:7})"
@@ -95,15 +103,17 @@ jobs:
             const runUrl = `${context.serverUrl}/${repo}/actions/runs/${context.runId}`;
             const body = [
               marker,
-              '### Desktop UI Smoke Screenshots',
+              '### Desktop UI E2E Screenshots',
               '',
-              `Captured for \`${shortSha}\`.`,
+              `Captured from passing Playwright E2E runs for \`${shortSha}\`.`,
               '',
               '| Sample (Collapsed) | Expanded Cluster |',
               '| --- | --- |',
               `| ![Sample (Collapsed)](${baseUrl}/sample.png?v=${headSha}) | ![Expanded Cluster](${baseUrl}/expanded.png?v=${headSha}) |`,
               '| **Node Inspector** | **Git Diff & Alerts** |',
               `| ![Node Inspector](${baseUrl}/inspector.png?v=${headSha}) | ![Git Diff & Alerts](${baseUrl}/diff.png?v=${headSha}) |`,
+              '| **Resized Panels** | **Expanded Symbol Handles** |',
+              `| ![Resized Panels](${baseUrl}/resized-panels.png?v=${headSha}) | ![Expanded Symbol Handles](${baseUrl}/symbol-handles.png?v=${headSha}) |`,
               '',
               `[Download workflow artifact](${runUrl})`,
             ].join('\n');

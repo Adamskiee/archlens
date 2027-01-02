@@ -1,5 +1,5 @@
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Handle, Position, useUpdateNodeInternals, type Node, type NodeProps } from '@xyflow/react';
+import { Handle, Position, useStoreApi, type Node, type NodeProps } from '@xyflow/react';
 import type { RuntimeSignals } from '../api/tauri';
 import type { EntityNodeData } from './layout';
 import {
@@ -105,7 +105,7 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
     onSelectMethod,
   } = data;
   const expandNeighbors = useContext(NeighborExpandContext);
-  const updateNodeInternals = useUpdateNodeInternals();
+  const store = useStoreApi();
   const [openPicker, setOpenPicker] = useState<NeighborPickerDirection | null>(null);
   const [handleTops, setHandleTops] = useState<Record<string, number>>({});
   const handleTopsRef = useRef<Record<string, number>>({});
@@ -254,13 +254,29 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
     });
   }, [measureHandlePositions]);
 
-  // Notify React Flow AFTER React commits the updated handle `top` styles to the DOM.
-  useLayoutEffect(() => {
-    if (!symbolsExpanded || Object.keys(handleTops).length === 0) {
+  // Notify React Flow using the DOM node element directly because useUpdateNodeInternals()
+  // does not CSS-escape backslashes in PHP namespace IDs (e.g. `class:App\Domains\...`).
+  const notifyNodeInternals = useCallback(() => {
+    const nodeElement = rootRef.current?.closest('.react-flow__node') as HTMLDivElement | null;
+    if (!nodeElement) {
       return;
     }
-    updateNodeInternals(node.id);
-  }, [handleTops, node.id, symbolsExpanded, updateNodeInternals]);
+    const { updateNodeInternals } = store.getState();
+    const updates = new Map([[node.id, { id: node.id, nodeElement, force: true }]]);
+    if (typeof requestAnimationFrame === 'undefined') {
+      updateNodeInternals(updates, { triggerFitView: false });
+      return;
+    }
+    requestAnimationFrame(() => updateNodeInternals(updates, { triggerFitView: false }));
+  }, [node.id, store]);
+
+  // Notify React Flow AFTER React commits the updated handle `top` styles (or collapse) to the DOM.
+  useLayoutEffect(() => {
+    if (symbolsExpanded && Object.keys(handleTops).length === 0) {
+      return;
+    }
+    notifyNodeInternals();
+  }, [handleTops, notifyNodeInternals, symbolsExpanded]);
 
   useLayoutEffect(() => {
     if (!symbolsExpanded || handleSymbols.length === 0) {
