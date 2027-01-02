@@ -144,6 +144,26 @@ pub(crate) fn extract_script(
                     }
                 }
             }
+            "public_field_definition" | "property_definition" => {
+                if let Some(name_node) = node.child_by_field_name("name") {
+                    if let Some(name) = node_text(name_node, bytes) {
+                        let name = name.trim();
+                        if !name.is_empty()
+                            && !symbols
+                                .iter()
+                                .any(|s| s.kind == SymbolKind::Property && s.name == name)
+                        {
+                            symbols.push(Symbol {
+                                name: name.to_string(),
+                                kind: SymbolKind::Property,
+                                visibility: extract_ts_visibility(node, bytes),
+                                signature: extract_header_signature(node, bytes),
+                                line: node_line(node, line_offset),
+                            });
+                        }
+                    }
+                }
+            }
             "function_declaration" | "generator_function_declaration" => {
                 if let Some(name_node) = node.child_by_field_name("name") {
                     if let Some(name) = node_text(name_node, bytes) {
@@ -577,8 +597,9 @@ export type { Baz } from './baz';
     }
 
     #[test]
-    fn extracts_classes_methods_functions_and_exports_with_line_offsets() {
+    fn extracts_classes_properties_methods_functions_and_exports_with_line_offsets() {
         let source = r#"export class OrderClient {
+  private readonly baseUrl: string = '/api';
   public fetchOrders(page: number): Promise<void> {
     return Promise.resolve();
   }
@@ -619,35 +640,41 @@ export { helper as publicHelper } from './helper';
                     11
                 ),
                 (
+                    "baseUrl",
+                    SymbolKind::Property,
+                    SymbolVisibility::Private,
+                    12
+                ),
+                (
                     "fetchOrders",
                     SymbolKind::Method,
                     SymbolVisibility::Public,
-                    12
+                    13
                 ),
-                ("retry", SymbolKind::Method, SymbolVisibility::Protected, 15),
+                ("retry", SymbolKind::Method, SymbolVisibility::Protected, 16),
                 (
                     "signHeader",
                     SymbolKind::Method,
                     SymbolVisibility::Private,
-                    16
+                    17
                 ),
                 (
                     "formatTotal",
                     SymbolKind::Function,
                     SymbolVisibility::Public,
-                    19
+                    20
                 ),
                 (
                     "API_VERSION",
                     SymbolKind::Export,
                     SymbolVisibility::Public,
-                    23
+                    24
                 ),
                 (
                     "publicHelper",
                     SymbolKind::Export,
                     SymbolVisibility::Public,
-                    24
+                    25
                 ),
             ]
         );

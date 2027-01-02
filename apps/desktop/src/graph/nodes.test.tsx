@@ -3,7 +3,7 @@ import { ReactFlowProvider } from '@xyflow/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { ClusterNodeData, EntityNodeData } from './layout';
 import { ClusterNode } from './ClusterNode';
-import { EntityNode } from './EntityNode';
+import { EntityNode, clampHandleTop } from './EntityNode';
 import { NeighborPicker } from './NeighborPicker';
 
 function makeNodeProps<TType extends string, TData extends Record<string, unknown>>(
@@ -706,5 +706,110 @@ describe('ClusterNode and EntityNode rendering', () => {
     expect(expandedHtml).toContain('arch-entity-diff-outside');
     expect(expandedHtml).toContain('outside methods');
     expect(expandedHtml).toContain('<span class="sr-only"> changed</span>');
+  });
+
+  it('renders per-symbol source handles when expanded capped at MAX_INLINE_SYMBOLS and omits them when collapsed', () => {
+    const symbols = Array.from({ length: 10 }, (_, idx) => ({
+      name: `sym${idx}`,
+      kind: 'method' as const,
+      visibility: 'public' as const,
+      line: idx + 1,
+    }));
+    const node = {
+      id: 'service:ManySymbols',
+      label: 'ManySymbols',
+      layer: 'service',
+      parent_cluster_id: 'domain:billing',
+      domain: 'Billing',
+      file: 'app/Services/ManySymbols.php',
+      line: 1,
+      signals: {
+        has_lifecycle_hook: false,
+        uses_transaction: false,
+        uses_row_lock: false,
+        uses_after_commit: false,
+        extensions: {},
+      },
+      symbols,
+    };
+
+    const collapsedHtml = renderToStaticMarkup(
+      <ReactFlowProvider>
+        <EntityNode
+          {...makeNodeProps('service:ManySymbols', 'entity', {
+            node,
+            dimmed: false,
+            symbolsExpanded: false,
+          } satisfies EntityNodeData)}
+        />
+      </ReactFlowProvider>,
+    );
+    expect(collapsedHtml).not.toContain('arch-handle--symbol');
+    expect(collapsedHtml).not.toContain('sym-src:');
+
+    const expandedHtml = renderToStaticMarkup(
+      <ReactFlowProvider>
+        <EntityNode
+          {...makeNodeProps('service:ManySymbols', 'entity', {
+            node,
+            dimmed: false,
+            symbolsExpanded: true,
+          } satisfies EntityNodeData)}
+        />
+      </ReactFlowProvider>,
+    );
+    expect(expandedHtml).toContain('arch-handle--symbol');
+    expect(expandedHtml).toContain('arch-handle--header');
+    expect(expandedHtml).toContain('data-handleid="sym-src:sym0"');
+    expect(expandedHtml).toContain('data-handleid="sym-src:sym7"');
+    expect(expandedHtml).toContain('data-handleid="sym-src:sym8"');
+    // Handles must render outside the scrollable symbol list so scrollbar width/clipping cannot misalign edges.
+    expect(expandedHtml.indexOf('data-handleid="sym-src:sym0"')).toBeGreaterThan(
+      expandedHtml.indexOf('arch-entity-symbol-overflow'),
+    );
+  });
+
+  it('deduplicates handle IDs when a property and method share the same name', () => {
+    const node: EntityNodeData['node'] = {
+      id: 'model:Order',
+      label: 'Order',
+      layer: 'model',
+      parent_cluster_id: 'domain:orders',
+      domain: 'Orders',
+      file: 'app/Models/Order.php',
+      line: 1,
+      signals: {
+        has_lifecycle_hook: false,
+        uses_transaction: false,
+        uses_row_lock: false,
+        uses_after_commit: false,
+        extensions: {},
+      },
+      symbols: [
+        { name: 'user', kind: 'property', visibility: 'protected', line: 10 },
+        { name: 'user', kind: 'method', visibility: 'public', line: 22 },
+      ],
+    };
+
+    const html = renderToStaticMarkup(
+      <ReactFlowProvider>
+        <EntityNode
+          {...makeNodeProps('model:Order', 'entity', {
+            node,
+            dimmed: false,
+            symbolsExpanded: true,
+          } satisfies EntityNodeData)}
+        />
+      </ReactFlowProvider>,
+    );
+    const occurrences = html.split('data-handleid="sym-src:user"').length - 1;
+    expect(occurrences).toBe(1);
+  });
+
+  it('clamps scrolled symbol handle positions within the visible symbol list bounds', () => {
+    expect(clampHandleTop(120, 80, 260)).toBe(120);
+    expect(clampHandleTop(40, 80, 260)).toBe(80);
+    expect(clampHandleTop(320, 80, 260)).toBe(260);
+    expect(clampHandleTop(120, 200, 100)).toBe(120);
   });
 });

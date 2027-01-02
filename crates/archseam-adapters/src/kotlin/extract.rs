@@ -332,6 +332,9 @@ fn extract_body_members(
         let mut body_cursor = child.walk();
         for member in child.named_children(&mut body_cursor) {
             match member.kind() {
+                "property_declaration" => {
+                    extract_property(member, bytes, symbols);
+                }
                 "function_declaration" => {
                     extract_function(member, bytes, SymbolKind::Method, has_composable, symbols);
                 }
@@ -361,6 +364,56 @@ fn extract_body_members(
             }
         }
     }
+}
+
+fn extract_property(node: TsNode<'_>, bytes: &[u8], symbols: &mut Vec<Symbol>) {
+    let mut prop_name = node
+        .child_by_field_name("name")
+        .and_then(|n| node_text(n, bytes))
+        .map(|s| s.trim().to_string());
+
+    if prop_name.is_none() {
+        let mut cursor = node.walk();
+        for child in node.named_children(&mut cursor) {
+            if child.kind() == "variable_declaration" {
+                let mut var_cursor = child.walk();
+                for sub in child.named_children(&mut var_cursor) {
+                    if sub.kind() == "simple_identifier" || sub.kind() == "identifier" {
+                        if let Some(text) = node_text(sub, bytes) {
+                            let trimmed = text.trim();
+                            if !trimmed.is_empty() {
+                                prop_name = Some(trimmed.to_string());
+                                break;
+                            }
+                        }
+                    }
+                }
+                if prop_name.is_some() {
+                    break;
+                }
+            }
+        }
+    }
+
+    let Some(name) = prop_name.filter(|s| !s.is_empty()) else {
+        return;
+    };
+
+    if symbols
+        .iter()
+        .any(|s| s.kind == SymbolKind::Property && s.name == name)
+    {
+        return;
+    }
+
+    let (visibility, _, _) = inspect_modifiers(node, bytes);
+    symbols.push(Symbol {
+        name,
+        kind: SymbolKind::Property,
+        visibility,
+        signature: extract_header_signature(node, bytes),
+        line: node_line(node),
+    });
 }
 
 fn extract_function(
@@ -572,4 +625,67 @@ fn first_error_line(root: TsNode<'_>) -> Option<u32> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extracts_kotlin_class_property_and_method_symbols() {
+        let source = r#"package com.example.billing
+
+class OrderViewModel {
+    private val repository: String = "orders"
+    protected var retryCount: Int = 0
+    val isLoading: Boolean = false
+
+    fun loadOrders() {}
+}
+"#;
+        let extracted = extract_kotlin("OrderViewModel.kt", source).expect("extract succeeds");
+        assert!(extracted.diagnostics.is_empty());
+
+        let summary: Vec<(&str, SymbolKind, SymbolVisibility, u32)> = extracted
+            .symbols
+            .iter()
+            .map(|s| (s.name.as_str(), s.kind, s.visibility, s.line))
+            .collect();
+
+        assert_eq!(
+            summary,
+            vec![
+                (
+                    "OrderViewModel",
+                    SymbolKind::Class,
+                    SymbolVisibility::Public,
+                    3
+                ),
+                (
+                    "repository",
+                    SymbolKind::Property,
+                    SymbolVisibility::Private,
+                    4
+                ),
+                (
+                    "retryCount",
+                    SymbolKind::Property,
+                    SymbolVisibility::Protected,
+                    5
+                ),
+                (
+                    "isLoading",
+                    SymbolKind::Property,
+                    SymbolVisibility::Public,
+                    6
+                ),
+                (
+                    "loadOrders",
+                    SymbolKind::Method,
+                    SymbolVisibility::Public,
+                    8
+                ),
+            ]
+        );
+    }
 }

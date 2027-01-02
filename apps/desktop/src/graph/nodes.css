@@ -76,6 +76,23 @@
   color: #92400e;
 }
 
+.arch-entity-symbol-btn {
+  position: relative;
+}
+
+.arch-handle--symbol {
+  position: absolute;
+  right: 0;
+  transform: translate(50%, -50%);
+  pointer-events: none;
+}
+
+/* Keep default fallback handles on the card header when symbols are expanded
+ * so unmatched/class-level/incoming lines never look attached to a middle symbol row. */
+.arch-handle--header {
+  top: 34px;
+}
+
 .arch-entity-symbol-btn--changed {
   border-left: 2px solid #f59e0b;
 }

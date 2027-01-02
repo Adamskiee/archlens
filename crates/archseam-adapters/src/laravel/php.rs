@@ -734,6 +734,9 @@ fn extract_property(state: &mut ExtractState<'_>, prop_node: TsNode<'_>) {
         return;
     };
 
+    let visibility = extract_php_visibility(prop_node, state.source);
+    let signature = extract_header_signature(prop_node, state.source);
+
     let mut cursor = prop_node.walk();
     for child in prop_node.children(&mut cursor) {
         if child.kind() != "property_element" {
@@ -743,6 +746,22 @@ fn extract_property(state: &mut ExtractState<'_>, prop_node: TsNode<'_>) {
             continue;
         };
         let prop_name = node_text(name_node, state.source).trim();
+        let symbol_name = prop_name.trim_start_matches('$');
+        if !symbol_name.is_empty()
+            && !ctx
+                .symbols
+                .iter()
+                .any(|s| s.kind == SymbolKind::Property && s.name == symbol_name)
+        {
+            ctx.symbols.push(Symbol {
+                name: symbol_name.to_string(),
+                kind: SymbolKind::Property,
+                visibility,
+                signature: signature.clone(),
+                line: child.start_position().row as u32 + 1,
+            });
+        }
+
         let Some(default_value) = child.child_by_field_name("default_value") else {
             continue;
         };
@@ -2005,12 +2024,16 @@ namespace App\Enums {
     }
 
     #[test]
-    fn extracts_php_class_and_method_symbols_with_visibility_signature_and_line() {
+    fn extracts_php_class_property_and_method_symbols_with_visibility_signature_and_line() {
         let code = r#"<?php
 namespace App\Services;
 
 class PaymentService extends BaseService
 {
+    private string $apiKey;
+
+    protected int $timeout = 30;
+
     public function charge(int $amount): bool
     {
         return $this->authorize($amount);
@@ -2028,7 +2051,7 @@ class PaymentService extends BaseService
         assert!(facts.diagnostics.is_empty());
         assert_eq!(facts.nodes.len(), 1);
         let node = &facts.nodes[0];
-        assert_eq!(node.symbols.len(), 4);
+        assert_eq!(node.symbols.len(), 6);
         assert_eq!(facts.symbols, node.symbols);
 
         assert_eq!(node.symbols[0].name, "PaymentService");
@@ -2040,21 +2063,35 @@ class PaymentService extends BaseService
         );
         assert_eq!(node.symbols[0].line, 4);
 
-        assert_eq!(node.symbols[1].name, "charge");
-        assert_eq!(node.symbols[1].kind, SymbolKind::Method);
-        assert_eq!(node.symbols[1].visibility, SymbolVisibility::Public);
+        assert_eq!(node.symbols[1].name, "apiKey");
+        assert_eq!(node.symbols[1].kind, SymbolKind::Property);
+        assert_eq!(node.symbols[1].visibility, SymbolVisibility::Private);
         assert_eq!(
             node.symbols[1].signature.as_deref(),
-            Some("public function charge(int $amount): bool")
+            Some("private string $apiKey")
         );
         assert_eq!(node.symbols[1].line, 6);
 
-        assert_eq!(node.symbols[2].name, "authorize");
+        assert_eq!(node.symbols[2].name, "timeout");
+        assert_eq!(node.symbols[2].kind, SymbolKind::Property);
         assert_eq!(node.symbols[2].visibility, SymbolVisibility::Protected);
-        assert_eq!(node.symbols[2].line, 11);
+        assert_eq!(node.symbols[2].line, 8);
 
-        assert_eq!(node.symbols[3].name, "logAttempt");
-        assert_eq!(node.symbols[3].visibility, SymbolVisibility::Private);
-        assert_eq!(node.symbols[3].line, 16);
+        assert_eq!(node.symbols[3].name, "charge");
+        assert_eq!(node.symbols[3].kind, SymbolKind::Method);
+        assert_eq!(node.symbols[3].visibility, SymbolVisibility::Public);
+        assert_eq!(
+            node.symbols[3].signature.as_deref(),
+            Some("public function charge(int $amount): bool")
+        );
+        assert_eq!(node.symbols[3].line, 10);
+
+        assert_eq!(node.symbols[4].name, "authorize");
+        assert_eq!(node.symbols[4].visibility, SymbolVisibility::Protected);
+        assert_eq!(node.symbols[4].line, 15);
+
+        assert_eq!(node.symbols[5].name, "logAttempt");
+        assert_eq!(node.symbols[5].visibility, SymbolVisibility::Private);
+        assert_eq!(node.symbols[5].line, 20);
     }
 }

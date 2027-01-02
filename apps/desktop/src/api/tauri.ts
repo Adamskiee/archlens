@@ -9,6 +9,7 @@ export type SymbolKind =
   | 'interface'
   | 'trait'
   | 'enum'
+  | 'property'
   | 'method'
   | 'function'
   | 'export';

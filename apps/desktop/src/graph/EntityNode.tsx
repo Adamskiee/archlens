@@ -1,5 +1,5 @@
-import { memo, useContext, useEffect, useRef, useState } from 'react';
-import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Handle, Position, useUpdateNodeInternals, type Node, type NodeProps } from '@xyflow/react';
 import type { RuntimeSignals } from '../api/tauri';
 import type { EntityNodeData } from './layout';
 import {
@@ -7,8 +7,34 @@ import {
   NeighborPicker,
   type NeighborPickerDirection,
 } from './NeighborPicker';
-import { getExpandableSymbols, MAX_INLINE_SYMBOLS, visibilityMarker } from './symbols';
+import {
+  getExpandableSymbols,
+  INLINE_SYMBOL_HEADER_PADDING,
+  INLINE_SYMBOL_ROW_HEIGHT,
+  MAX_INLINE_SYMBOLS,
+  symbolSourceHandleId,
+  visibilityMarker,
+} from './symbols';
+import { ENTITY_NODE_HEIGHT } from './layout';
 import './nodes.css';
+
+/** Clamps a symbol handle's vertical offset so scrolled-out rows anchor cleanly to the list edge. */
+export function clampHandleTop(rowCenterY: number, listTop: number, listBottom: number): number {
+  if (listBottom < listTop) {
+    return rowCenterY;
+  }
+  return Math.max(listTop, Math.min(listBottom, rowCenterY));
+}
+
+/** Provides an initial vertical offset for a per-symbol handle before DOM measurement runs. */
+export function estimateSymbolHandleTop(rowIndex: number): number {
+  return (
+    ENTITY_NODE_HEIGHT +
+    INLINE_SYMBOL_HEADER_PADDING * 0.25 +
+    rowIndex * INLINE_SYMBOL_ROW_HEIGHT +
+    INLINE_SYMBOL_ROW_HEIGHT / 2
+  );
+}
 
 export type EntityFlowNode = Node<EntityNodeData, 'entity'>;
 
@@ -79,8 +105,14 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
     onSelectMethod,
   } = data;
   const expandNeighbors = useContext(NeighborExpandContext);
+  const updateNodeInternals = useUpdateNodeInternals();
   const [openPicker, setOpenPicker] = useState<NeighborPickerDirection | null>(null);
+  const [handleTops, setHandleTops] = useState<Record<string, number>>({});
+  const handleTopsRef = useRef<Record<string, number>>({});
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const symbolListRef = useRef<HTMLDivElement | null>(null);
+  const rowRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const syncRafRef = useRef<number | null>(null);
   const incomingBadgeRef = useRef<HTMLButtonElement | null>(null);
   const outgoingBadgeRef = useRef<HTMLButtonElement | null>(null);
 
@@ -136,9 +168,138 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
       ? `${signalLabels.length} ${signalLabels.length === 1 ? 'signal' : 'signals'}: ${signalLabels.join(', ')}`
       : null;
 
-  const allExpandableSymbols = getExpandableSymbols(node.symbols);
+  const allExpandableSymbols = useMemo(
+    () => getExpandableSymbols(node.symbols),
+    [node.symbols],
+  );
   const symbolCount = allExpandableSymbols.length;
-  const expandableSymbols = symbolsExpanded ? allExpandableSymbols : [];
+  const expandableSymbols = useMemo(
+    () => (symbolsExpanded ? allExpandableSymbols : []),
+    [allExpandableSymbols, symbolsExpanded],
+  );
+  const handleSymbols = useMemo(() => {
+    const seen = new Set<string>();
+    const result: typeof expandableSymbols = [];
+    // Prefer methods/functions/exports over properties if names collide (e.g., PHP `$user` and `user()`).
+    const ordered = [...expandableSymbols].sort((a, b) => {
+      const aProp = a.kind === 'property' ? 1 : 0;
+      const bProp = b.kind === 'property' ? 1 : 0;
+      return aProp - bProp;
+    });
+    for (const sym of ordered) {
+      const id = symbolSourceHandleId(sym.name);
+      if (!seen.has(id)) {
+        seen.add(id);
+        result.push(sym);
+      }
+    }
+    return result;
+  }, [expandableSymbols]);
+
+  const measureHandlePositions = useCallback(() => {
+    const root = rootRef.current;
+    const list = symbolListRef.current;
+    if (!root || !list || !symbolsExpanded || handleSymbols.length === 0) {
+      return;
+    }
+    const rootRect = root.getBoundingClientRect();
+    const listRect = list.getBoundingClientRect();
+    const scaleY = root.offsetHeight > 0 && rootRect.height > 0 ? rootRect.height / root.offsetHeight : 1;
+    const listTop = (listRect.top - rootRect.top) / scaleY;
+    const listBottom = (listRect.bottom - rootRect.top) / scaleY;
+
+    const nextTops: Record<string, number> = {};
+    let changed = false;
+    for (const sym of handleSymbols) {
+      const handleId = symbolSourceHandleId(sym.name);
+      const row = rowRefs.current.get(handleId);
+      if (!row) {
+        continue;
+      }
+      const rowRect = row.getBoundingClientRect();
+      const rowCenterY = (rowRect.top + rowRect.height / 2 - rootRect.top) / scaleY;
+      nextTops[handleId] = Math.round(clampHandleTop(rowCenterY, listTop, listBottom) * 10) / 10;
+    }
+
+    const prev = handleTopsRef.current;
+    const prevKeys = Object.keys(prev);
+    const nextKeys = Object.keys(nextTops);
+    if (prevKeys.length !== nextKeys.length) {
+      changed = true;
+    } else {
+      for (const key of nextKeys) {
+        if (prev[key] !== nextTops[key]) {
+          changed = true;
+          break;
+        }
+      }
+    }
+    if (changed) {
+      handleTopsRef.current = nextTops;
+      setHandleTops(nextTops);
+    }
+  }, [handleSymbols, symbolsExpanded]);
+
+  const scheduleHandleSync = useCallback(() => {
+    if (typeof requestAnimationFrame === 'undefined') {
+      measureHandlePositions();
+      return;
+    }
+    if (syncRafRef.current !== null) {
+      return;
+    }
+    syncRafRef.current = requestAnimationFrame(() => {
+      syncRafRef.current = null;
+      measureHandlePositions();
+    });
+  }, [measureHandlePositions]);
+
+  // Notify React Flow AFTER React commits the updated handle `top` styles to the DOM.
+  useLayoutEffect(() => {
+    if (!symbolsExpanded || Object.keys(handleTops).length === 0) {
+      return;
+    }
+    updateNodeInternals(node.id);
+  }, [handleTops, node.id, symbolsExpanded, updateNodeInternals]);
+
+  useLayoutEffect(() => {
+    if (!symbolsExpanded || handleSymbols.length === 0) {
+      if (Object.keys(handleTopsRef.current).length > 0) {
+        handleTopsRef.current = {};
+        setHandleTops({});
+      }
+      return;
+    }
+    measureHandlePositions();
+    scheduleHandleSync();
+  }, [handleSymbols.length, measureHandlePositions, scheduleHandleSync, symbolsExpanded]);
+
+  // Re-measure when the card or symbol list resizes (fonts, flex reflow, dynamic diff markers).
+  useEffect(() => {
+    if (!symbolsExpanded || handleSymbols.length === 0 || typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    const observer = new ResizeObserver(() => {
+      scheduleHandleSync();
+    });
+    if (rootRef.current) {
+      observer.observe(rootRef.current);
+    }
+    if (symbolListRef.current) {
+      observer.observe(symbolListRef.current);
+    }
+    return () => {
+      observer.disconnect();
+    };
+  }, [handleSymbols.length, scheduleHandleSync, symbolsExpanded]);
+
+  useEffect(() => {
+    return () => {
+      if (syncRafRef.current !== null && typeof cancelAnimationFrame !== 'undefined') {
+        cancelAnimationFrame(syncRafRef.current);
+      }
+    };
+  }, []);
   const changedMethodSet = new Set(diffSpans?.changed_methods ?? []);
   const changedMethodCount = changedMethodSet.size;
   const hasOutsideChanges = Boolean(diffSpans?.has_outside_method_changes);
@@ -210,11 +371,12 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
   ].filter(Boolean);
   const nodeAriaLabel = `${node.label}, ${statusDetails.join(', ')}`;
 
+  const isCardExpanded = Boolean(
+    symbolsExpanded && (expandableSymbols.length > 0 || hasOutsideChanges),
+  );
   const rootClassName = [
     'arch-entity',
-    symbolsExpanded && (expandableSymbols.length > 0 || hasOutsideChanges)
-      ? 'arch-entity--expanded'
-      : '',
+    isCardExpanded ? 'arch-entity--expanded' : '',
     diffStatus ? `arch-entity--diff-${diffStatus}` : '',
     impactTone ? `arch-entity--impact-${impactTone}` : '',
     neighborTone ? `arch-entity--neighbor-${neighborTone}` : '',
@@ -234,7 +396,12 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
       data-accent={accentCategory}
       aria-label={nodeAriaLabel}
     >
-      <Handle type="target" position={Position.Left} isConnectable={false} className="arch-handle" />
+      <Handle
+        type="target"
+        position={Position.Left}
+        isConnectable={false}
+        className={isCardExpanded ? 'arch-handle arch-handle--header' : 'arch-handle'}
+      />
       {hiddenIncoming.length > 0 && (
         <button
           ref={incomingBadgeRef}
@@ -347,15 +514,33 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
       )}
 
       {symbolsExpanded && (expandableSymbols.length > 0 || hasOutsideChanges) && (
-        <div className="arch-entity-symbol-list nodrag" role="group" aria-label={`${node.label} symbols`}>
+        <div
+          ref={symbolListRef}
+          className="arch-entity-symbol-list nodrag"
+          role="group"
+          aria-label={`${node.label} symbols`}
+          onScroll={scheduleHandleSync}
+        >
           {expandableSymbols.map((sym, index) => {
             const marker = visibilityMarker(sym.visibility);
             const isActive = activeMethodName === sym.name;
             const isChanged = changedMethodSet.has(sym.name);
             const symbolTitle = sym.signature ?? `${marker.label} ${sym.kind} ${sym.name} (line ${sym.line})`;
+            const handleId = symbolSourceHandleId(sym.name);
+            const isHandleOwner = handleSymbols.includes(sym);
             return (
               <button
                 key={`${sym.kind}-${sym.name}-${sym.line}-${index}`}
+                ref={(el) => {
+                  if (!isHandleOwner) {
+                    return;
+                  }
+                  if (el) {
+                    rowRefs.current.set(handleId, el);
+                  } else {
+                    rowRefs.current.delete(handleId);
+                  }
+                }}
                 type="button"
                 className={[
                   'arch-entity-symbol-btn',
@@ -406,7 +591,29 @@ function EntityNodeComponent({ data }: NodeProps<EntityFlowNode>) {
         </div>
       )}
 
-      <Handle type="source" position={Position.Right} isConnectable={false} className="arch-handle" />
+      {symbolsExpanded &&
+        handleSymbols.map((sym, index) => {
+          const handleId = symbolSourceHandleId(sym.name);
+          const top = handleTops[handleId] ?? estimateSymbolHandleTop(index);
+          return (
+            <Handle
+              key={handleId}
+              type="source"
+              position={Position.Right}
+              id={handleId}
+              isConnectable={false}
+              className="arch-handle arch-handle--symbol"
+              style={{ top: `${top}px` }}
+            />
+          );
+        })}
+
+      <Handle
+        type="source"
+        position={Position.Right}
+        isConnectable={false}
+        className={isCardExpanded ? 'arch-handle arch-handle--header' : 'arch-handle'}
+      />
       {hiddenOutgoing.length > 0 && (
         <button
           ref={outgoingBadgeRef}

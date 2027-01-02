@@ -11,6 +11,8 @@ import {
   INLINE_SYMBOL_OVERFLOW_NOTE_HEIGHT,
   INLINE_SYMBOL_ROW_HEIGHT,
   MAX_INLINE_SYMBOLS,
+  resolveEdgeSourceHandle,
+  symbolSourceHandleId,
   visibilityMarker,
 } from './symbols';
 
@@ -138,5 +140,106 @@ describe('symbol helpers', () => {
         MAX_INLINE_SYMBOLS * INLINE_SYMBOL_ROW_HEIGHT +
         INLINE_SYMBOL_OVERFLOW_NOTE_HEIGHT,
     );
+  });
+
+  it('includes property symbols in expandable list and groups them under Properties', () => {
+    const withProperty: NodeSymbol[] = [
+      { name: 'OrderService', kind: 'class', visibility: 'public', line: 5 },
+      { name: 'currency', kind: 'property', visibility: 'private', line: 8 },
+      { name: 'createOrder', kind: 'method', visibility: 'public', line: 20 },
+    ];
+    expect(getExpandableSymbols(withProperty).map((s) => s.name)).toEqual([
+      'currency',
+      'createOrder',
+    ]);
+    const groups = groupSymbolsByKind(withProperty);
+    expect(groups.map((g) => g.label)).toEqual(['Classes', 'Properties', 'Methods']);
+    expect(groups[1].items.map((s) => s.name)).toEqual(['currency']);
+  });
+
+  it('builds deterministic symbol source handle IDs and resolves edge handles with fallbacks', () => {
+    expect(symbolSourceHandleId('handleOrder')).toBe('sym-src:handleOrder');
+    expect(symbolSourceHandleId('  handleOrder  ')).toBe('sym-src:handleOrder');
+
+    const manySymbols: NodeSymbol[] = Array.from({ length: MAX_INLINE_SYMBOLS + 2 }, (_, idx) => ({
+      name: `method${idx}`,
+      kind: 'method',
+      visibility: 'public',
+      line: idx + 1,
+    }));
+    const sourceNode = {
+      id: 'service:OrderService',
+      label: 'OrderService',
+      layer: 'service',
+      parent_cluster_id: 'domain:orders',
+      domain: 'Orders',
+      file: 'app/Services/OrderService.php',
+      line: 1,
+      signals: {
+        has_lifecycle_hook: false,
+        uses_transaction: false,
+        uses_row_lock: false,
+        uses_after_commit: false,
+        extensions: {},
+      },
+      symbols: manySymbols,
+    };
+
+    const matchingEdge: ClusteredEdge = {
+      id: 'e1',
+      from: 'service:OrderService',
+      to: 'model:Order',
+      weight: 1,
+      kinds: ['writes'],
+      confidence: 'detected',
+      from_methods: ['method2'],
+    };
+    expect(resolveEdgeSourceHandle(matchingEdge, sourceNode, true)).toBe('sym-src:method2');
+    expect(resolveEdgeSourceHandle(matchingEdge, sourceNode, false)).toBeUndefined();
+    expect(resolveEdgeSourceHandle(matchingEdge, undefined, true)).toBeUndefined();
+
+    const overflowEdge: ClusteredEdge = {
+      ...matchingEdge,
+      id: 'e-overflow',
+      from_methods: [`method${MAX_INLINE_SYMBOLS}`],
+    };
+    expect(resolveEdgeSourceHandle(overflowEdge, sourceNode, true)).toBe(
+      `sym-src:method${MAX_INLINE_SYMBOLS}`,
+    );
+
+    const unmatchedEdge: ClusteredEdge = {
+      ...matchingEdge,
+      id: 'e-unmatched',
+      from_methods: ['missingMethod'],
+    };
+    expect(resolveEdgeSourceHandle(unmatchedEdge, sourceNode, true)).toBeUndefined();
+
+    const wrongSourceEdge: ClusteredEdge = {
+      ...matchingEdge,
+      id: 'e-wrong',
+      from: 'service:OtherService',
+    };
+    expect(resolveEdgeSourceHandle(wrongSourceEdge, sourceNode, true)).toBeUndefined();
+
+    const noMethodsEdge: ClusteredEdge = {
+      ...matchingEdge,
+      id: 'e-none',
+      from_methods: undefined,
+    };
+    expect(resolveEdgeSourceHandle(noMethodsEdge, sourceNode, true)).toBeUndefined();
+
+    // When an aggregated edge carries multiple methods, prefer the actively selected row.
+    const multiMethodEdge: ClusteredEdge = {
+      ...matchingEdge,
+      id: 'e-multi',
+      from_methods: ['method1', 'method3'],
+    };
+    expect(resolveEdgeSourceHandle(multiMethodEdge, sourceNode, true)).toBe('sym-src:method1');
+    expect(
+      resolveEdgeSourceHandle(multiMethodEdge, sourceNode, true, {
+        nodeId: 'service:OrderService',
+        methodName: 'method3',
+      }),
+    ).toBe('sym-src:method3');
   });
 });

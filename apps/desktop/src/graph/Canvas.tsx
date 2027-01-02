@@ -150,6 +150,11 @@ function CanvasInner({
         if (!existing?.measured) {
           return node;
         }
+        // Drop stale measured dimensions when layout height/width changed (e.g., symbol expand/collapse)
+        // so React Flow immediately re-measures handle coordinates against the real DOM size.
+        if (existing.height !== node.height || existing.width !== node.width) {
+          return node;
+        }
         return { ...node, measured: existing.measured };
       });
     });
