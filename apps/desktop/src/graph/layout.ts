@@ -319,7 +319,7 @@ function mapEdge(
   const neighborEdgeDir = isNeighborActive
     ? getNeighborEdgeDirection(neighborHighlight, edge.id)
     : null;
-  const isMethodFilterActive = activeMethod !== null && !isImpactActive;
+  const isMethodFilterActive = activeMethod !== null;
   const matchesActiveMethod = isMethodFilterActive
     ? edgeMatchesMethod(edge, activeMethod.nodeId, activeMethod.methodName)
     : false;
@@ -613,7 +613,12 @@ export function applyVisualDecorations(
     const isVisible = !edgeFilter || matchesEdgeFilter(edgeData.edge, edgeFilter);
     const sourceNode = entityById.get(edgeData.edge.from);
     const isSourceExpanded = entityExpandedById.get(edgeData.edge.from) ?? false;
-    const sourceHandle = resolveEdgeSourceHandle(edgeData.edge, sourceNode, isSourceExpanded);
+    const sourceHandle = resolveEdgeSourceHandle(
+      edgeData.edge,
+      sourceNode,
+      isSourceExpanded,
+      activeMethod,
+    );
     const mapped = mapEdge(
       edgeData.edge,
       addedIds,
@@ -861,7 +866,12 @@ export async function layoutClusteredGraph(
   const flowEdges = validEdges.map((edge) => {
     const sourceNode = entityById.get(edge.from);
     const isSourceExpanded = Boolean(expandedNodeIds?.has(edge.from));
-    const sourceHandle = resolveEdgeSourceHandle(edge, sourceNode, isSourceExpanded);
+    const sourceHandle = resolveEdgeSourceHandle(
+      edge,
+      sourceNode,
+      isSourceExpanded,
+      options?.activeMethod,
+    );
     return mapEdge(
       edge,
       emptyIds,

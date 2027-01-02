@@ -153,6 +153,7 @@ export function resolveEdgeSourceHandle(
   edge: ClusteredEdge,
   sourceNode: ClusteredNode | undefined,
   isExpanded: boolean,
+  activeMethod?: ActiveMethodSelection | null,
 ): string | undefined {
   if (!isExpanded || !sourceNode || edge.from !== sourceNode.id) {
     return undefined;
@@ -165,6 +166,18 @@ export function resolveEdgeSourceHandle(
     return undefined;
   }
   const visibleSymbols = getExpandableSymbols(sourceNode.symbols).slice(0, MAX_INLINE_SYMBOLS);
+  if (
+    activeMethod &&
+    activeMethod.nodeId === sourceNode.id &&
+    edgeMethods.has(activeMethod.methodName.trim())
+  ) {
+    const activeMatch = visibleSymbols.find(
+      (sym) => sym.name.trim() === activeMethod.methodName.trim(),
+    );
+    if (activeMatch) {
+      return symbolSourceHandleId(activeMatch.name);
+    }
+  }
   const matched = visibleSymbols.find((sym) => edgeMethods.has(sym.name.trim()));
   return matched ? symbolSourceHandleId(matched.name) : undefined;
 }

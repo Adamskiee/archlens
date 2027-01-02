@@ -225,5 +225,19 @@ describe('symbol helpers', () => {
       from_methods: undefined,
     };
     expect(resolveEdgeSourceHandle(noMethodsEdge, sourceNode, true)).toBeUndefined();
+
+    // When an aggregated edge carries multiple methods, prefer the actively selected row.
+    const multiMethodEdge: ClusteredEdge = {
+      ...matchingEdge,
+      id: 'e-multi',
+      from_methods: ['method1', 'method3'],
+    };
+    expect(resolveEdgeSourceHandle(multiMethodEdge, sourceNode, true)).toBe('sym-src:method1');
+    expect(
+      resolveEdgeSourceHandle(multiMethodEdge, sourceNode, true, {
+        nodeId: 'service:OrderService',
+        methodName: 'method3',
+      }),
+    ).toBe('sym-src:method3');
   });
 });
